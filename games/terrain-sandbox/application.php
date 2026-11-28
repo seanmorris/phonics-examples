@@ -71,6 +71,8 @@ $engine->input->bindGamepad(9, []);
 $scene = new Scene($session->landscape, $session->water, $session->atmosphere, useClipmap: true, retainJourneyBinding: true);
 $scene->weather = $session->weather;
 $session->prepareMaterial = $scene->prepareMaterial(...);
+$session->prepareJourneyArrival = $scene->prepareArrival(...);
+$session->cancelJourneyArrival = $scene->discardArrival(...);
 $models = [];
 $tracers = null;
 $trailRenderer = null;
@@ -555,7 +557,7 @@ $engine->start(
 		$dirty = $dirty || $prepared || $session->dirty || $wavesChanged || $session->weather->moving($session->time,$lastRenderedTime)
 			|| $session->atmosphere->starsMoving($session->time,$lastRenderedTime);
 		$editor = $session->roadEditor;
-		if(($packet = $editor->packet($session)) !== null) $roadStatus(json_encode($packet, JSON_THROW_ON_ERROR));
+		if(($packet = $editor->encodedPacket($session)) !== null) $roadStatus($packet);
 		$mapCamera = $editor->open ? [$viewCamera->position[0], $viewCamera->position[2],
 			$viewCamera->yaw + (cos($viewCamera->pitch) < 0 ? M_PI : 0)] : null;
 		if($mapCamera !== $lastRoadCamera)

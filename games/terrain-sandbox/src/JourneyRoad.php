@@ -347,6 +347,50 @@ final class JourneyRoad
 		return $next;
 	}
 
+	/** Warm the lattice under the tires and chase camera on both sides of the crossing. */
+	public static function prepareContact(Landscape $land, float $x, float $z): \Generator
+	{
+		$step = $land->recipe()['spacing'];
+		$limit = $land->recipe()['worldSize'] / 2;
+		$cx = round($x / $step) * $step;
+		$cz = round($z / $step) * $step;
+		$radius = (int)ceil(18. / $step) + 2;
+		for($i = -$radius; $i <= $radius; $i++) {
+			$sx = $cx + $i * $step;
+			if(abs($sx) > $limit) continue;
+			for($j = -$radius; $j <= $radius; $j++) {
+				$sz = $cz + $j * $step;
+				if(abs($sz) <= $limit) $land->height($sx, $sz);
+				if(($j & 3) === 0) yield;
+			}
+		}
+	}
+
+	/** Locate the road at the rebase longitude while the car is still approaching it. */
+	public static function crossingZ(Landscape $land, float $x, float $nearZ): float
+	{
+		$best = INF;
+		$result = $nearZ;
+		foreach($land->roads() as $road) {
+			[$left,,$right] = $road['_road']['bounds'];
+			if($x < $left || $x > $right) continue;
+			$samples = $road['_road']['samples'];
+			[$ax,,$az] = $samples[0];
+			foreach($samples as [$bx,,$bz]) {
+				if(($ax <= $x && $bx > $x) || ($ax >= $x && $bx < $x)) {
+					$z = $az + ($bz - $az) * (($x - $ax) / ($bx - $ax));
+					if(abs($nearZ - $z) < $best) {
+						$best = abs($nearZ - $z);
+						$result = $z;
+					}
+				}
+				$ax = $bx;
+				$az = $bz;
+			}
+		}
+		return $result;
+	}
+
 	/** Resolve the start and first fork from the edited network. World coordinates can change when a knot is moved. */
 	public static function entrances(Landscape $land,bool $journeyStage=false): array
 	{

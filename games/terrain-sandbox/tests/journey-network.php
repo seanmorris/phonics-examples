@@ -16,6 +16,10 @@ foreach([[[$edge-650.,80.,0.],[$edge-450.,80.,0.]],
 	[[$edge-450.,80.,0.],[$edge-320.,80.,25.],[$edge-170.,80.,100.],[$edge,80.,100.]]] as $points)
 	$testLand->queue(['type'=>'road','width'=>28.,'shoulder'=>18.,'points'=>$points]);
 $testLand->commit();
+$nearEast = $edge - 5.;
+networkCheck(JourneyRoad::crossingZ($testLand, $nearEast, -20.) < -90.
+	&& JourneyRoad::crossingZ($testLand, $nearEast, 20.) > 90.
+	&& JourneyRoad::crossingZ($testLand, 0., 31.) === 31., 'Warm the nearest intersecting arm and keep the off-road prediction where no arm crosses.');
 foreach([0,1] as $exit) {
 	$car=new Car;
 	$site=$car->checkedSite($testLand,-10.,$edge-600.,0.,M_PI/2,[]);
@@ -237,6 +241,12 @@ foreach($land->roads() as $road) {
 	}
 }
 networkCheck($arm!==null && $edge!==null,'Two dry stations on the road into C.');
+$staged = null;
+$s->prepareJourneyArrival = static function(Landscape $candidate, $camera) use ($s, $land, &$staged): Generator {
+	networkCheck($s->landscape === $land && $candidate !== $land, 'The old stage stays authoritative throughout preparation.');
+	yield;
+	$staged = $candidate;
+};
 $s->car->spawn($arm,$land,$s->water->level());
 $s->input(['keys'=>['KeyW'=>true]],.01,1.);
 $s->step(1/60);
@@ -252,6 +262,13 @@ networkCheck(JourneyDriver::board($land,$held,0)?->exit===1,'Beyond the fork the
 $s->input(['actions'=>['journey-cpu']],0.,1.,0.);
 settleNetwork($s);
 $after=$s->car->state();
+networkCheck($s->landscape === $staged, 'The completed arrival candidate becomes the active stage.');
+$editor = clone $s->roadEditor;
+$expected = $editor->packet($s);
+$encoded = json_decode($s->roadEditor->encodedPacket($s), true, flags: JSON_THROW_ON_ERROR);
+networkCheck(json_decode(json_encode($expected, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR) === $encoded,
+	'The prepared road catalog exposes the same signed IDs, control points and headers.');
+$s->prepareJourneyArrival = null;
 networkCheck($s->status()['journeySquare']==='C' && $s->status()['journeyExits']===['F','G']
 	&& !$s->status()['journeyWaiting'] && $after['speed']===$held['speed']
 	&& abs($after['x']-$held['x']-$shift[0])<1.e-6 && $s->landscape->material($after['x'],$after['z'])==='road',

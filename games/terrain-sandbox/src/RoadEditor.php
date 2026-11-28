@@ -17,6 +17,9 @@ final class RoadEditor
 	private array $draft = [], $original = [], $sketchOptions = [];
 	private int $selection = -1, $generation = -1, $revision = -1, $sequence = 0, $sent = -1;
 	private bool $catalog = true, $applying = false;
+	private ?\WeakReference $encodedLand = null;
+	private int $encodedRevision = -1;
+	private string $encodedRoads = '';
 	private array $hidden = [];
 	private array $gateKey = [], $hiddenGates = [];
 	private ?Landscape $previewSource = null, $preview = null;
@@ -468,8 +471,34 @@ final class RoadEditor
 		if($this->applying) $this->applyResult($error);
 	}
 
+	/** Encode the next highway's control points off the crossing frame, a road at a time. */
+	public function prepareCatalog(Landscape $land): \Generator
+	{
+		$revision = $land->revision();
+		$encoded = [];
+		foreach($land->roadRecords() as $id => $road) {
+			$encoded[] = json_encode(['id'=>$id,'road'=>$road], JSON_THROW_ON_ERROR);
+			yield;
+		}
+		$this->encodedRoads = '[' . implode(',', $encoded) . ']';
+		$this->encodedRevision = $revision;
+		$this->encodedLand = \WeakReference::create($land);
+	}
+
+	/** Reuse prepared road bytes only for the exact revision and an empty draft list. */
+	public function encodedPacket(Session $s): ?string
+	{
+		$prepared = !$this->proposed && $this->encodedLand?->get() === $s->landscape
+			&& $this->encodedRevision === $s->landscape->revision();
+		$packet = $this->packet($s, !$prepared);
+		if($packet === null) return null;
+		if(!$prepared || !array_key_exists('journeyPlan', $packet)) return json_encode($packet, JSON_THROW_ON_ERROR);
+		$header = json_encode($packet, JSON_THROW_ON_ERROR);
+		return substr($header, 0, -1) . ',"roads":' . $this->encodedRoads . '}';
+	}
+
 	/** Send road records at revision boundaries and working geometry only when an editor input changes it. */
-	public function packet(Session $s): ?array
+	public function packet(Session $s, bool $includeRoads = true): ?array
 	{
 		if(!$this->open && !isset($s->landscape->recipe()['join'])) return null;
 		$this->sync($s);
@@ -491,8 +520,10 @@ final class RoadEditor
 			'camera'=>[$s->camera->position[0],$s->camera->position[2]],'message'=>$this->message];
 		if($this->catalog) {
 			$packet['journeyPlan']=$s->journeyPlan();
-			$packet['roads'] = [];
-			foreach($s->landscape->roadRecords()+$this->proposed as $id=>$record) $packet['roads'][] = ['id'=>$id,'road'=>$record];
+			if($includeRoads) {
+				$packet['roads'] = [];
+				foreach($s->landscape->roadRecords()+$this->proposed as $id=>$record) $packet['roads'][] = ['id'=>$id,'road'=>$record];
+			}
 		}
 		$this->sent = $this->sequence; $this->lastSketch = $s->road; $this->lastDefaults = $defaults; $this->catalog = false;
 		return $packet;

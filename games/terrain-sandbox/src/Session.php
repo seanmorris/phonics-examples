@@ -324,6 +324,9 @@ final class Session
 	private ?SurfaceLayers $previewSource = null, $previewLayers = null;
 	public ?TerrainAppearance $paint = null;
 	public ?\Closure $prepareMaterial = null;
+	/** Optional renderer preparation for an incoming journey window. */
+	public ?\Closure $prepareJourneyArrival = null, $cancelJourneyArrival = null;
+	private ?Atmosphere $arrivalSky = null;
 	private int $materialReply = 0;
 	private int $atmosphereReply = 0;
 	private string $atmosphereOrigin = 'preset';
@@ -1729,22 +1732,37 @@ final class Session
 
 	private function usePresetAtmosphere(string $preset): void
 	{
-		$air = self::PRESET_AIR[$preset];
-		$this->atmosphere->setLayers([[
-			'name'=>$air['name'], 'color'=>$air['color'], 'bottom'=>($air['bottomFt'] ?? 0) * DisplayUnits::FOOT,
-			'top'=>$air['topFt'] * DisplayUnits::FOOT, 'density'=>$air['densityPerMile'] / DisplayUnits::KM_PER_MILE,
-		]]);
+		$this->atmosphere->setLayers(self::presetAirLayers($preset));
 		$this->atmosphereOrigin = 'preset';
 		$this->dirty = true;
+	}
+
+	private static function presetAirLayers(string $preset): array
+	{
+		$air = self::PRESET_AIR[$preset];
+		return [[
+			'name'=>$air['name'], 'color'=>$air['color'], 'bottom'=>($air['bottomFt'] ?? 0) * DisplayUnits::FOOT,
+			'top'=>$air['topFt'] * DisplayUnits::FOOT, 'density'=>$air['densityPerMile'] / DisplayUnits::KM_PER_MILE,
+		]];
 	}
 
 	/** Keep authored colors and lighting when moving between preset defaults. */
 	private function switchPresetLook(string $previous, string $next): void
 	{
 		if($this->atmosphereOrigin === 'preset') $this->usePresetAtmosphere($next);
+		$changes = $this->presetLookChanges($previous, $next);
+		if(!$changes) return;
+		$this->setTerrainAppearance(new TerrainAppearance($changes + $this->settings));
+		$this->setWaterAppearance(new WaterAppearance($changes + $this->settings));
+		foreach(array_diff_key($changes, TerrainAppearance::DEFAULTS, WaterAppearance::DEFAULTS) as $key => $value)
+			$this->setting($key, $value);
+	}
+
+	private function presetLookChanges(string $previous, string $next): array
+	{
 		$from = self::PRESET_LOOK[$previous] ?? [];
 		$to = self::PRESET_LOOK[$next] ?? [];
-		if($from === $to) return;
+		if($from === $to) return [];
 		$standard = TerrainAppearance::DEFAULTS + WaterAppearance::DEFAULTS + self::SKY_DEFAULTS + ['waterChoppiness'=>100.];
 		$changes = [];
 		foreach($from + $to as $key => $_)
@@ -1754,10 +1772,7 @@ final class Session
 		// The two endpoints belong to the same blend. Keep an authored range together.
 		if(!isset($changes['rockSlopeStart'], $changes['rockSlopeEnd'])) unset($changes['rockSlopeStart'], $changes['rockSlopeEnd']);
 		if(!isset($changes['snowSlopeStart'], $changes['snowSlopeEnd'])) unset($changes['snowSlopeStart'], $changes['snowSlopeEnd']);
-		$this->setTerrainAppearance(new TerrainAppearance($changes + $this->settings));
-		$this->setWaterAppearance(new WaterAppearance($changes + $this->settings));
-		foreach(array_diff_key($changes, TerrainAppearance::DEFAULTS, WaterAppearance::DEFAULTS) as $key => $value)
-			$this->setting($key, $value);
+		return $changes;
 	}
 
 	public static function presetWaterColor(string $preset): string
@@ -2509,6 +2524,8 @@ final class Session
 	private function discardOnward(): void
 	{
 		$this->onwardWork=null;
+		$this->arrivalSky = null;
+		if($this->onwardReady && $this->cancelJourneyArrival) ($this->cancelJourneyArrival)();
 		$this->onwardReady?->close(); $this->onwardReady=null;
 		$this->nextSquare=null; $this->transfer=false;
 	}
@@ -2556,8 +2573,38 @@ final class Session
 			$this->onwardWork=(function() use($next,$highways,$child) {
 				try {
 					$this->preparedViews=yield from $highways->build($next,$child,from:$this->square,active:$this->landscape);
+					if($this->prepareJourneyArrival) {
+						$recipe = $this->landscape->recipe();
+						$shift = $this->network->translation($this->square, $child, $recipe);
+						$cross = ($recipe['worldSize'] - $recipe['join']['span']) / 2;
+						$pose = $this->car->state();
+						$carX = $cross + $shift[0];
+						$carZ = $pose['z'] + $shift[2];
+						if(abs($pose['x'] - $cross) > 128. || Car::onPavement($this->landscape, $pose['x'], $pose['z']))
+							$carZ = JourneyRoad::crossingZ($next, $carX, $carZ);
+						$camera = clone $this->camera;
+						$camera->position[0] += $carX - $pose['x'];
+						$camera->position[1] += $shift[1];
+						$camera->position[2] += $carZ - $pose['z'];
+						yield from JourneyRoad::prepareContact($next, $carX, $carZ);
+						$preset = $next->recipe()['preset'];
+						$look = $this->presetLookChanges($recipe['preset'], $preset) + $this->settings;
+						$sky = clone $this->atmosphere;
+						if($this->atmosphereOrigin === 'preset') $sky->setLayers(self::presetAirLayers($preset));
+						$sky->setHaze($look['haze']);
+						$sky->setSkyColor($look['skyColor']);
+						$sky->setHazeColor($look['hazeColor']);
+						$this->arrivalSky = yield from $sky->prepareOptics($look['elevation']);
+						yield from ($this->prepareJourneyArrival)($next, $camera);
+						yield from $this->roadEditor->prepareCatalog($next);
+					}
 					$this->onwardReady=$next;
-				} finally { if($this->onwardReady!==$next) $next->close(); }
+				} finally {
+					if($this->onwardReady !== $next) {
+						if($this->cancelJourneyArrival) ($this->cancelJourneyArrival)();
+						$next->close();
+					}
+				}
 			})();
 		}
 		// Rebase in the middle of the shared square, with real terrain on both sides.
@@ -2571,6 +2618,7 @@ final class Session
 	{
 		if($this->mode!=='car') { $this->discardOnward(); return; }
 		$next=$this->onwardReady; $this->onwardReady=null;
+		$sky = $this->arrivalSky;
 		$network=$this->network; $child=$this->nextSquare;
 		$before=$this->landscape->recipe();
 		$shift=$network->translation($this->square,$child,$before);
@@ -2593,6 +2641,7 @@ final class Session
 		$this->course=new Course($this->gateShapes);
 		$this->surfaceLayers=$this->materialPreset=$this->paint=null;
 		$this->switchPresetLook($before['preset'],$next->recipe()['preset']);
+		if($sky) $this->atmosphere->usePreparedOptics($sky);
 		$this->weather->translate($shift[0],$shift[2],$this->time);
 		$this->car->translate($shift,$next,$this->water->level());
 		foreach($shift as $axis=>$d) $this->camera->position[$axis]+=$d;
