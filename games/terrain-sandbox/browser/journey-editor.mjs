@@ -248,8 +248,19 @@ function mount(frame, canvas, signal, roadMap)
 		return thumb;
 	}
 
+	let networkDirty = true;
+
 	function renderNetwork()
 	{
+		if(!panel.open || tab.hidden)
+		{
+			networkDirty = true;
+
+			return;
+		}
+
+		networkDirty = false;
+
 		if(!network()) return;
 
 		thumbnails.length = 0;
@@ -873,7 +884,13 @@ function mount(frame, canvas, signal, roadMap)
 
 	function refresh()
 	{
-		driveButtons();
+		if(panel.open && !tab.hidden)
+		{
+			if(networkDirty) renderNetwork();
+
+			driveButtons();
+		}
+
 		const enabled = panel.open && !tab.hidden && !document.hidden;
 		const next = enabled && !busy ? spec() : null;
 
@@ -1049,13 +1066,15 @@ function mount(frame, canvas, signal, roadMap)
 
 		lastRoadMap = roads;
 
-		if(!tab.hidden && (wasBusy!==busy || previous?.preparing!==next.preparing || previous?.picking!==next.picking
+		if(panel.open && !tab.hidden && (wasBusy!==busy || previous?.preparing!==next.preparing
+			|| previous?.picking!==next.picking
 			|| previous?.canWatchJourney!==next.canWatchJourney
 				|| Boolean(previous?.journeyDriver)!==Boolean(next.journeyDriver)
 		))
 		driveButtons();
 
-		if(!tab.hidden && (shared || roadsChanged || wasBusy!==busy || previous?.generation!==next.generation
+		if(panel.open && !tab.hidden && (shared || roadsChanged || wasBusy!==busy
+			|| previous?.generation!==next.generation
 			|| previous?.revision!==next.revision
 			|| previous?.journeyReady!==next.journeyReady || previous?.journeySurveying!==next.journeySurveying
 			|| previous?.settings.waterLevel!==next.settings.waterLevel

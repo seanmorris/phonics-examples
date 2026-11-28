@@ -486,6 +486,8 @@ export function activate({module, canvas, session, services})
 	// Tabs: a click or the arrow, Home and End keys select one, and the page remembers the last for next time.
 	const tabs = [...frame.querySelectorAll('[role="tab"]')];
 
+	let selectedTab = 'landscape', refreshLab = () => {};
+
 	const selectTab = (tab, moveFocus = false) => {
 		for(const other of tabs)
 		{
@@ -496,6 +498,8 @@ export function activate({module, canvas, session, services})
 			frame.querySelector(`#${other.getAttribute('aria-controls')}`).hidden = !selected;
 		}
 
+		selectedTab = tab.dataset.tab;
+		refreshLab();
 		frame.querySelector('.lab-pages').scrollTop = 0;
 
 		if(moveFocus) tab.focus();
@@ -1265,63 +1269,124 @@ export function activate({module, canvas, session, services})
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	});
 
-	shell.status('terrainStatus', {
-		dataset: 'terrainSandbox'
-		, handler: state => {
+	let labFrame = 0, circuitDefaultsKey = '', journeySetupChanged = false;
+	const labGenerations = new Map(), tabFields = new Map();
 
-			// A vehicle retains its result on reboarding. Celebrate the crossing once, on the ride that made it.
-			const finished = state.demo.playhead === null && (latest?.demo.playhead ?? null) === null
-				&& state.race.state === 'finished' && !state.delivery && state.mode === state.race.vehicle
-				&& latest?.mode === state.mode && latest.generation === state.generation;
+	for(const field of fields)
+	{
+		const tab = field.closest('[data-tab-panel]')?.dataset.tabPanel;
 
-			if(finished && (latest.race.state !== 'finished' || latest.race.time !== state.race.time))
+		if(!tabFields.has(tab)) tabFields.set(tab, []);
+
+		tabFields.get(tab).push(field);
+	}
+
+	function queueLab()
+	{
+		if(!latest || !panel.open || labFrame) return;
+
+		labFrame = requestAnimationFrame(() => {
+			labFrame = 0;
+
+			if(panel.open && !signal.aborted) updateLab(selectedTab, latest);
+		});
+	}
+
+	refreshLab = queueLab;
+	panel.addEventListener('toggle', queueLab, {signal});
+	signal.addEventListener('abort', () => cancelAnimationFrame(labFrame), {once: true});
+
+	function updateLab(tab, state)
+	{
+		const seen = labGenerations.has(tab);
+
+		if(labGenerations.get(tab) !== state.generation)
+		{
+			const defaults = surface.presets[state.recipe.preset];
+
+			if(tab === 'landscape')
 			{
-				clearTimeout(finishTimer);
-				finishTimer = setTimeout(dismissFinish, 4000);
+				invalidateSurvey();
+				presetField.value = state.recipe.preset;
+				presetSeed = surface.presets[state.recipe.preset].seed;
+				const worldSize = frame.querySelector('[name="worldSize"]');
+				const customSize = worldSize.querySelector('[data-loaded-size]');
+				const size = String(state.recipe.join?.span ?? state.recipe.worldSize);
 
-				session.backgroundMusic.push({id: 'terrain-race-finish', src: 'music/race-finish.wav', credit: false});
+				customSize.hidden = [...worldSize.options].some(
+					option => option !== customSize && option.value === size
+				);
+
+				if(!customSize.hidden)
+				{
+					customSize.value = size;
+					customSize.textContent = distanceLabel(Number(size), 2) + ' per side';
+				}
+
+				worldSize.value = size;
+
+				for(const key of Object.keys(defaults))
+				setFieldValue(
+					frame.querySelector(`[name="${key}"]`)
+					, state.recipe[key]
+					, state.recipe[key] === defaults[key]
+				);
 			}
-			else if(!finished && finishTimer !== null)
+
+			if(tab === 'journey')
 			{
-				clearTimeout(finishTimer);
-				finishTimer = null;
+				if(state.recipe.join && (!state.journeySquare || !seen || journeySetupChanged))
+				{
+					const {span, destinations} = state.recipe.join;
+					journeyField('west').value = state.recipe.preset;
+					journeyField('span').value = String(span);
+					junction.value = state.journeySquare ? 'network' : destinations.length === 2 ? 'divide' : 'direct';
+					journeyField('east').value = destinations[0].preset;
+
+					if(destinations[1]) journeyField('south').value = destinations[1].preset;
+
+					updateJunction();
+				}
+
+				journeySetupChanged = false;
 			}
 
-			const quietPause = Boolean(state.paused && !state.menu);
-
-			if(quietPause !== Boolean(latest?.paused && !latest.menu)) music.pause(quietPause);
-
-			if(!latest || state.generation !== latest.generation
-				|| state.settings.circuitRelief !== latest.settings.circuitRelief
-				|| state.settings.circuitCauseways !== latest.settings.circuitCauseways
-			)
-				showCircuitDefaults(state.circuit.defaults);
-
-			if(latest && state.demo.world !== latest.demo.world) lastGeneration = -1;
-
-			latest = state;
-
-			if(typeof state.grass === 'number') rememberGrass(state.grass);
-
-			const loaded = loadingGeneration != null && state.generation !== loadingGeneration;
-
-			if(loaded) loadingGeneration = null;
-
-			const networkChanged = 'journeyNetwork' in state && state.journeyNetwork?.plan !== activeNetwork?.plan;
-
-			if('journeyNetwork' in state) activeNetwork = state.journeyNetwork;
-
-			if(activeNetwork && state.journeySquare && (networkChanged || loaded))
+			for(const field of tabFields.get(tab) ?? [])
 			{
-				if(loaded || networkField.value!==activeNetwork.plan) planner.adopt(state.journeySquare, loaded);
+				const name = field.dataset.value;
 
-				networkField.value = activeNetwork.plan;
-				journeyField('span').value = String(state.recipe.join?.span ?? state.recipe.worldSize);
-				junction.value = 'network';
-				showRoute(activeNetwork);
-				updateJunction();
+				if(!(name in state.settings)) continue;
+
+				const value = state.settings[name];
+
+				if(field.type === 'checkbox') field.checked = value;
+				else setFieldValue(field, value, name === 'waterLevel' && value === defaults.waterLevel);
+
+				if(checked.has(name)) field.defaultValue = field.value;
+
+				const output = frame.querySelector(`[data-output="${name}"]`);
+
+				if(output) output.textContent = readout(field.value, field.step);
 			}
 
+			if(tab === 'water')
+			{
+				fog.value = String(fogPosition(state.settings.waterFogDensity));
+				showFog(state.settings.waterFogDensity);
+			}
+
+			if(tab === 'shape') showToolControls();
+
+			if(tab === 'roads') updateCircuitFields();
+
+			labGenerations.set(tab, state.generation);
+		}
+
+		const circuit = state.circuit;
+		const editable = state.mode === 'fly' && !state.preparing && !state.picking && !circuit.searching;
+
+		if(tab === 'explore')
+		{
 			const demo = state.demo, playing = demo.playhead !== null;
 			button('beach-ball-spawn').disabled = playing;
 			controls.get('airPatrolEnabled').disabled = playing;
@@ -1342,40 +1407,32 @@ export function activate({module, canvas, session, services})
 			button('demo-hold').hidden = button('demo-take-control').hidden = !playing;
 			button('demo-hold').textContent = demo.held ? 'Continue playback' : 'Hold frame';
 			button('demo-swap').hidden = !demo.alternate || playing || demo.recording;
-			const demoStatus = frame.querySelector('[data-demo-status]');
-			demoStatus.hidden = !demo.recording && !playing;
-			const seconds = Math.floor(playing ? demo.playhead : demo.duration);
-			demoStatus.textContent = (playing ? 'Replay' : 'Recording') + ' · ' + Math.floor(seconds/60)
-				+ ':' + String(seconds%60).padStart(2, '0');
-
-			module.updateTerrainHints(state);
-
-			if(jetView !== state.jetView)
-			{
-				jetView = state.jetView;
-
-				if(!playing) rememberJet();
-			}
-
 			frame.querySelector('[data-jet-actions]').hidden = state.mode !== 'jet';
 			button('jet-view').textContent = jetView === 'chase' ? 'Cockpit · V' : 'Chase view · V';
-			const cockpit = state.mode === 'jet' && jetView === 'cockpit';
+			button('pause').textContent = state.paused ? 'Resume · P' : 'Pause · P';
+			button('craft').hidden = state.mode === 'craft';
+			button('jet').hidden = state.mode === 'jet';
+			button('car').hidden = state.mode === 'car';
+			button('car').disabled = state.findingCarSite;
+			button('delivery').disabled = Boolean(state.cpuDriver || state.journeyDriver) || state.findingCarSite
+				|| state.race.state === 'running';
 
-			if(frame.classList.contains('in-cockpit') !== cockpit)
-			{
-				if(cockpit)
-				{
-					panelBeforeCockpit = panel.open;
-					panel.open = false;
-				}
-				else panel.open = panelBeforeCockpit;
+			button('delivery').textContent = state.delivery ? 'End package run' : 'Package run';
+			button('fly').hidden = state.mode === 'fly' && !state.findingCarSite;
+		}
 
-				frame.classList.toggle('in-cockpit', cockpit);
-			}
+		if(tab === 'surface')
+		{
+			if(materials.show(state)) queueLab();
+		}
 
-			materials.show(state);
+		if(tab === 'sky')
+		{
 			air.show(state);
+		}
 
+		if(tab === 'weather')
+		{
 			if(state.weather)
 			{
 				for(const field of weatherFields)
@@ -1402,6 +1459,194 @@ export function activate({module, canvas, session, services})
 				}
 
 				holdGround.checked = state.weather.controls.hold >= 1;
+			}
+		}
+
+		if(tab === 'roads')
+		{
+			button('cpu-demo').hidden = !state.canWatchDriver && !state.cpuDriver;
+			button('cpu-demo').textContent = state.cpuDriver ? 'Stop CPU demo' : 'Watch CPU racer';
+			button('circuit-cancel').hidden = !circuit.searching && !circuit.preview;
+			button('circuit-cancel').disabled = state.preparing;
+			button('circuit-dry').disabled = !editable || !circuit.points;
+			button('circuit-flooded').disabled = !editable || circuit.floodedLevel === null;
+
+			circuitSummary.textContent = circuit.searching
+				? 'Searching the surrounding terrain…'
+				: circuit.points
+					? `${(circuit.length/MILE).toFixed(2)} mi · ${circuit.gates.length} gates`
+					+ (circuit.featureArea === null
+						? ''
+						: ` · ${(circuit.featureArea/(MILE*MILE)).toFixed(
+							1
+						)} mi² ${circuit.heightDifference < 0 ? 'lake' : 'high ground'}`
+					)
+					+ (circuit.heightDifference === null
+						? ''
+						: ` · ${Math.abs(
+							Math.round(circuit.heightDifference/FOOT)
+						)} ft ${circuit.heightDifference < 0 ? 'below' : 'above'} the route`
+					)
+					+ (circuit.startHeight === null
+						? ''
+						: ` · road starts at ${(circuit.startHeight/FOOT).toFixed(
+							1
+						)} ft`
+					)
+					+ (circuit.gradeWidth === null
+						? ''
+						: ` · apply to grade a ${Math.round(circuit.gradeWidth/FOOT)} ft road`
+					)
+					+ (circuit.floodedLevel === null
+						? ''
+						: ` · flood level ${Math.round(
+							circuit.floodedLevel/FOOT
+						)} ft`
+					)
+					: '';
+
+			const circuitKey = JSON.stringify(circuit.points);
+
+			if(circuitKey !== lastCircuit)
+			{
+				drawCircuit(circuitMap, circuit);
+				lastCircuit = circuitKey;
+			}
+
+			button('circuit-find').disabled = !editable;
+
+			const defaultsKey = [state.generation,state.settings.circuitRelief,state.settings.circuitCauseways].join(
+				','
+			);
+
+			if(defaultsKey !== circuitDefaultsKey)
+			{
+				showCircuitDefaults(circuit.defaults);
+				circuitDefaultsKey = defaultsKey;
+			}
+		}
+
+		if(tab === 'shape')
+		{
+			for(const name of ['undo', 'redo'])
+			button(name).disabled = state.preparing || state.picking && ['undo','redo','save'].includes(name);
+			frame.querySelector('[data-road-count]').textContent = `${state.roadPoints.length} control points`;
+			updateGateTool(gateTool, state);
+		}
+
+		if(tab === 'landscape')
+		{
+			for(const name of ['generate', 'load', 'save'])
+			button(name).disabled = state.preparing || state.picking && ['undo','redo','save'].includes(name);
+		}
+
+		if(tab === 'journey')
+		{
+			const stage = state.journeyBuildProgress;
+			journeyMeter.hidden = !journeyRequest;
+
+			if(stage)
+			{
+				journeyMeter.max = stage.total;
+				journeyMeter.value = stage.done + stage.fraction;
+			}
+			else journeyMeter.removeAttribute('value');
+
+			const progress = stage?.stage
+				? `Stage ${stage.stage} · ${stage.done} of ${stage.total} stages ready · ${state.journeyBuildPhase}`
+				: state.journeyBuildPhase ?? (journeyRequest ? 'Surveying the highway…' : journeyResult);
+
+			if(journeyProgress.textContent !== progress) journeyProgress.textContent = progress;
+
+			button('journey-build').textContent = journeyRequest ? 'Building journey…' : 'Build and drive';
+
+			button(
+				'journey-build'
+			).disabled = !editable || Boolean(journeyRequest) || (junction.value === 'network' && !preview?.nodes);
+		}
+	}
+
+	shell.status('terrainStatus', {
+		dataset: 'terrainSandbox'
+		, handler: state => {
+
+			// A vehicle retains its result on reboarding. Celebrate the crossing once, on the ride that made it.
+			const finished = state.demo.playhead === null && (latest?.demo.playhead ?? null) === null
+				&& state.race.state === 'finished' && !state.delivery && state.mode === state.race.vehicle
+				&& latest?.mode === state.mode && latest.generation === state.generation;
+
+			if(finished && (latest.race.state !== 'finished' || latest.race.time !== state.race.time))
+			{
+				clearTimeout(finishTimer);
+				finishTimer = setTimeout(dismissFinish, 4000);
+
+				session.backgroundMusic.push({id: 'terrain-race-finish', src: 'music/race-finish.wav', credit: false});
+			}
+			else if(!finished && finishTimer !== null)
+			{
+				clearTimeout(finishTimer);
+				finishTimer = null;
+			}
+
+			const quietPause = Boolean(state.paused && !state.menu);
+
+			if(quietPause !== Boolean(latest?.paused && !latest.menu)) music.pause(quietPause);
+
+			if(latest && state.demo.world !== latest.demo.world) labGenerations.clear();
+
+			latest = state;
+
+			if(typeof state.grass === 'number') rememberGrass(state.grass);
+
+			const loaded = loadingGeneration != null && state.generation !== loadingGeneration;
+
+			if(loaded) loadingGeneration = null;
+
+			const networkChanged = 'journeyNetwork' in state && state.journeyNetwork?.plan !== activeNetwork?.plan;
+
+			if('journeyNetwork' in state) activeNetwork = state.journeyNetwork;
+
+			if(networkChanged || loaded) journeySetupChanged = true;
+
+			if(activeNetwork && state.journeySquare && (networkChanged || loaded))
+			{
+				if(loaded || networkField.value!==activeNetwork.plan) planner.adopt(state.journeySquare, loaded);
+
+				networkField.value = activeNetwork.plan;
+				journeyField('span').value = String(state.recipe.join?.span ?? state.recipe.worldSize);
+				junction.value = 'network';
+				showRoute(activeNetwork);
+				updateJunction();
+			}
+
+			const demo = state.demo, playing = demo.playhead !== null;
+			const demoStatus = frame.querySelector('[data-demo-status]');
+			demoStatus.hidden = !demo.recording && !playing;
+			const seconds = Math.floor(playing ? demo.playhead : demo.duration);
+			demoStatus.textContent = (playing ? 'Replay' : 'Recording') + ' · ' + Math.floor(seconds/60)
+				+ ':' + String(seconds%60).padStart(2, '0');
+
+			module.updateTerrainHints(state);
+
+			if(jetView !== state.jetView)
+			{
+				jetView = state.jetView;
+
+				if(!playing) rememberJet();
+			}
+
+			const cockpit = state.mode === 'jet' && jetView === 'cockpit';
+
+			if(frame.classList.contains('in-cockpit') !== cockpit)
+			{
+				if(cockpit)
+				{
+					panelBeforeCockpit = panel.open;
+					panel.open = false;
+				}
+				else panel.open = panelBeforeCockpit;
+
+				frame.classList.toggle('in-cockpit', cockpit);
 			}
 
 			// The pause menu draws in the canvas, so screen readers hear its selected row from here.
@@ -1527,20 +1772,6 @@ export function activate({module, canvas, session, services})
 
 			status.hidden = state.race.state === 'finished' && status.textContent === state.race.message;
 
-			button('pause').textContent = state.paused ? 'Resume · P' : 'Pause · P';
-			button('craft').hidden = state.mode === 'craft';
-			button('jet').hidden = state.mode === 'jet';
-			button('car').hidden = state.mode === 'car';
-			button('car').disabled = state.findingCarSite;
-			button('cpu-demo').hidden = !state.canWatchDriver && !state.cpuDriver;
-			button('cpu-demo').textContent = state.cpuDriver ? 'Stop CPU demo' : 'Watch CPU racer';
-
-			button('delivery').disabled = Boolean(state.cpuDriver || state.journeyDriver) || state.findingCarSite
-				|| state.race.state === 'running';
-
-			button('delivery').textContent = state.delivery ? 'End package run' : 'Package run';
-			button('fly').hidden = state.mode === 'fly' && !state.findingCarSite;
-
 			const levelsPending = state.renderer.pending;
 			pending.hidden = !state.preparing && !state.picking && !state.findingCarSite && levelsPending === 0;
 
@@ -1553,12 +1784,6 @@ export function activate({module, canvas, session, services})
 				? 'level'
 				: 'levels'} remaining`;
 			else pending.textContent = 'Preparing terrain…';
-
-			for(const name of ['undo','redo','generate','load','save'])
-		button(name).disabled = state.preparing || state.picking && ['undo','redo','save'].includes(name);
-			const circuit = state.circuit;
-			const editable = state.mode === 'fly' && !state.preparing && !state.picking && !circuit.searching;
-			button('circuit-find').disabled = !editable;
 
 			if(state.journeyBuildPhase) journeyRequest = 'building';
 			else if(journeyRequest === 'sent' || journeyRequest === 'building')
@@ -1573,76 +1798,6 @@ export function activate({module, canvas, session, services})
 				journeyRequest = null;
 			}
 
-			const stage = state.journeyBuildProgress;
-			journeyMeter.hidden = !journeyRequest;
-
-			if(stage)
-			{
-				journeyMeter.max = stage.total;
-				journeyMeter.value = stage.done + stage.fraction;
-			}
-			else journeyMeter.removeAttribute('value');
-
-			const progress = stage?.stage
-				? `Stage ${stage.stage} · ${stage.done} of ${stage.total} stages ready · ${state.journeyBuildPhase}`
-				: state.journeyBuildPhase ?? (journeyRequest ? 'Surveying the highway…' : journeyResult);
-
-			if(journeyProgress.textContent !== progress) journeyProgress.textContent = progress;
-
-			button('journey-build').textContent = journeyRequest ? 'Building journey…' : 'Build and drive';
-
-			button(
-				'journey-build'
-			).disabled = !editable || Boolean(journeyRequest) || (junction.value === 'network' && !preview?.nodes);
-
-			button('circuit-cancel').hidden = !circuit.searching && !circuit.preview;
-			button('circuit-cancel').disabled = state.preparing;
-			button('circuit-dry').disabled = !editable || !circuit.points;
-			button('circuit-flooded').disabled = !editable || circuit.floodedLevel === null;
-
-			circuitSummary.textContent = circuit.searching
-				? 'Searching the surrounding terrain…'
-				: circuit.points
-					? `${(circuit.length/MILE).toFixed(2)} mi · ${circuit.gates.length} gates`
-					+ (circuit.featureArea === null
-						? ''
-						: ` · ${(circuit.featureArea/(MILE*MILE)).toFixed(
-							1
-						)} mi² ${circuit.heightDifference < 0 ? 'lake' : 'high ground'}`
-					)
-					+ (circuit.heightDifference === null
-						? ''
-						: ` · ${Math.abs(
-							Math.round(circuit.heightDifference/FOOT)
-						)} ft ${circuit.heightDifference < 0 ? 'below' : 'above'} the route`
-					)
-					+ (circuit.startHeight === null
-						? ''
-						: ` · road starts at ${(circuit.startHeight/FOOT).toFixed(
-							1
-						)} ft`
-					)
-					+ (circuit.gradeWidth === null
-						? ''
-						: ` · apply to grade a ${Math.round(circuit.gradeWidth/FOOT)} ft road`
-					)
-					+ (circuit.floodedLevel === null
-						? ''
-						: ` · flood level ${Math.round(
-							circuit.floodedLevel/FOOT
-						)} ft`
-					)
-					: '';
-
-			const circuitKey = JSON.stringify(circuit.points);
-
-			if(circuitKey !== lastCircuit)
-			{
-				drawCircuit(circuitMap, circuit);
-				lastCircuit = circuitKey;
-			}
-
-			frame.querySelector('[data-road-count]').textContent = `${state.roadPoints.length} control points`;
 			const projection = JSON.stringify([state.roadPoints, state.sketchVisible, state.camera, state.viewport]);
 
 			if(projection !== lastRoadProjection)
@@ -1658,76 +1813,8 @@ export function activate({module, canvas, session, services})
 
 			showDetail(state, mode, x, y, z);
 
-			if(state.generation !== lastGeneration)
-			{
-				invalidateSurvey();
-
-				if(state.recipe.join && (!state.journeySquare || networkChanged || loaded || lastGeneration<0))
-				{
-					const {span, destinations} = state.recipe.join;
-					journeyField('west').value = state.recipe.preset;
-					journeyField('span').value = String(span);
-					junction.value = state.journeySquare ? 'network' : destinations.length === 2 ? 'divide' : 'direct';
-					journeyField('east').value = destinations[0].preset;
-
-					if(destinations[1]) journeyField('south').value = destinations[1].preset;
-
-					updateJunction();
-				}
-
-				presetField.value = state.recipe.preset;
-				presetSeed = surface.presets[state.recipe.preset].seed;
-				const worldSize = frame.querySelector('[name="worldSize"]');
-				const customSize = worldSize.querySelector('[data-loaded-size]');
-				const size = String(state.recipe.join?.span ?? state.recipe.worldSize);
-
-				customSize.hidden = [...worldSize.options].some(
-					option => option !== customSize && option.value === size
-				);
-
-				if(!customSize.hidden)
-				{
-					customSize.value = size;
-					customSize.textContent = distanceLabel(Number(size), 2) + ' per side';
-				}
-
-				worldSize.value = size;
-
-				const defaults = surface.presets[state.recipe.preset];
-
-				for(const key of Object.keys(defaults))
-				setFieldValue(
-					frame.querySelector(`[name="${key}"]`)
-					, state.recipe[key]
-					, state.recipe[key] === defaults[key]
-				);
-
-				for(const field of fields)
-				{
-					const name = field.dataset.value;
-
-					if(!(name in state.settings)) continue;
-
-					const value = state.settings[name];
-
-					if(field.type === 'checkbox') field.checked = value;
-					else setFieldValue(field, value, name === 'waterLevel' && value === defaults.waterLevel);
-
-					if(checked.has(name)) field.defaultValue = field.value;
-
-					const output = frame.querySelector(`[data-output="${name}"]`);
-
-					if(output) output.textContent = readout(field.value, field.step);
-				}
-
-				fog.value = String(fogPosition(state.settings.waterFogDensity));
-				showFog(state.settings.waterFogDensity);
-
-				showToolControls();
-				updateCircuitFields();
-				lastGeneration = state.generation;
-			}
-
+			lastGeneration = state.generation;
+			queueLab();
 			planner.sync(state, activeNetwork, journeyRequest);
 
 			updateRace(race, state, finishTimer !== null);
@@ -1746,7 +1833,7 @@ export function activate({module, canvas, session, services})
 
 			if(!splitTime.hidden) splitTime.textContent = split.label + ' · ' + raceClock(split.seconds);
 
-			updateGateTool(gateTool, state);
+
 		}
 	});
 
@@ -2456,17 +2543,10 @@ function materialEditor(frame, push, status)
 				<small id="${id}">${help}</small></div>`;
 		});
 
-		return `<div class="terrain-layer-row"><details data-layer="${escaped(
-			row.id
-		)}"><summary>${escaped(
-			row.name
-		)}</summary>
-			<div class="terrain-grid">${fields.join('')}</div><div class="terrain-row">
+		return `<div class="terrain-grid">${fields.join('')}</div><div class="terrain-row">
 			<button data-move="-1" ${index ? '' : 'disabled'}>Move up</button>
 			<button data-move="1" ${index + 1 < rows.length ? '' : 'disabled'}>Move down</button>
-			<button data-remove ${rows.length === 1 ? 'disabled' : ''}>Remove layer</button></div></details>
-			<button type="button" class="layer-eye" data-layer-eye aria-label="${escaped(row.name)} visibility">
-			${eyeIcon}</button></div>`;
+			<button data-remove ${rows.length === 1 ? 'disabled' : ''}>Remove layer</button></div>`;
 	}
 
 	function layerControls(el, index)
@@ -2535,31 +2615,87 @@ function materialEditor(frame, push, status)
 			: `${visible ? 'Hide' : 'Show'} ${name}`;
 	}
 
-	function drawRows(rows, preset = false)
+	// Collapsed layers need only their label and eye. Keep their authored values in
+	// the model so applying, reordering and removing layers also works with closed rows.
+	let formRows = [], presetValues = false;
+	const bindings = new WeakMap();
+
+	function fillLayer(el)
 	{
-		const open = new Set([...layerBox.querySelectorAll('details[open]')].map(el => el.dataset.layer));
-		layerBox.innerHTML = rows.map(layerRow).join('');
-		configureUnits(layerBox, preset);
+		const binding = bindings.get(el);
 
-		for(const [index,el] of rowElements().entries())
-		{
-			el.open = open.has(el.dataset.layer);
-			showEye(el, !hiddenIds.includes(el.dataset.layer));
-			layerControls(el, index);
-		}
+		if(!el.open || !binding || binding.filled) return;
 
-		frame.querySelector('[data-layer-add]').disabled = rows.length>=surface.limit;
+		const {index} = binding;
+		el.insertAdjacentHTML('beforeend', layerRow(formRows[index], index, formRows));
+		configureUnits(el, presetValues);
+		layerControls(el, index);
+		binding.filled = true;
+	}
+
+	layerBox.addEventListener('toggle', event => {
+		if(event.target.matches('details[data-layer]')) fillLayer(event.target);
+	}, true
+	);
+
+	function drawRows(rows, preset = false, incremental = false)
+	{
+		formRows = rows;
+		presetValues = preset;
+		const old = new Map(rowElements().map(el => [el.dataset.layer, el]));
+
+		rows.forEach((row, index) => {
+			let el = old.get(row.id);
+
+			if(!el)
+			{
+				const wrap = document.createElement('div');
+				wrap.className = 'terrain-layer-row';
+				wrap.innerHTML
+					= '<details><summary></summary></details><button type="button" class="layer-eye" data-layer-eye>'
+						+ eyeIcon + '</button>';
+
+				el = wrap.firstElementChild;
+				el.dataset.layer = row.id;
+			}
+
+			old.delete(row.id);
+			const wrap = el.parentElement;
+
+			if(layerBox.children[index] !== wrap) layerBox.insertBefore(wrap, layerBox.children[index] ?? null);
+
+			el.firstElementChild.textContent = row.name;
+			el.nextElementSibling.setAttribute('aria-label', row.name + ' visibility');
+			showEye(el, !hiddenIds.includes(row.id));
+
+			const signature = JSON.stringify(
+				[row,index,rows.length,rows.slice(0, index).map(r => [r.id,r.name]),preset]
+			);
+
+			if(bindings.get(el)?.signature === signature) return;
+
+			const focusKey = el.contains(document.activeElement) ? document.activeElement.dataset.layerKey : null;
+			bindings.set(el, {index, signature, filled: false});
+
+			while(el.childElementCount > 1) el.lastElementChild.remove();
+
+			if(el.open && (!incremental || focusKey)) fillLayer(el);
+
+			if(focusKey) el.querySelector('[data-layer-key="' + focusKey + '"]')?.focus({preventScroll: true});
+		});
+
+		for(const el of old.values()) el.parentElement.remove();
+		frame.querySelector('[data-layer-add]').disabled = rows.length >= surface.limit;
 	}
 
 	function editorRows()
 	{
-		return rowElements().map(el => ({
-			id: el.dataset.layer
-			, ...Object.fromEntries(
-				[...el.querySelectorAll('[data-layer-key]')].map(field => [field.dataset.layerKey
-					, field.type==='number' ? metricValue(field) : field.value
-				])
-			)
+		return rowElements().map((el, index) => ({
+			...formRows[index]
+			, ...Object.fromEntries([...el.querySelectorAll('[data-layer-key]')].map(field => [
+				field.dataset.layerKey
+				, field.type === 'number' ? metricValue(field) : field.value
+			]))
 		}));
 	}
 
@@ -2708,8 +2844,28 @@ function materialEditor(frame, push, status)
 		push({type: 'surface-field',key: target.dataset.shared,value: metricValue(target)});
 	};
 
+	let lastSurface = '';
+	const surfaceTab = layerBox.closest('[data-tab-panel]');
+
+	// Reconcile a field on blur even if PHP accepted the same value it had before.
+	for(const event of ['input','focusout']) surfaceTab.addEventListener(event, () => { lastSurface = ''; });
+
 	const showSurface = state => {
 		if(!surface || !state.surfaceLayers) return;
+
+		const valuesKey = JSON.stringify(state.surfaceLayers);
+
+		const surfaceKey = JSON.stringify([state.generation
+			, state.materialReply
+			, state.surfaceOrigin
+			, state.surfacePreset
+			, state.hiddenSurfaceLayers,state.paintInks,state.surfaceFields
+		]);
+
+		if(surfaceKey === lastSurface && valuesKey === lastValues && !draft && !submitted) return;
+
+		lastSurface = surfaceKey;
+
 
 		if(editorGeneration!==state.generation || (submitted && submitted===state.materialReply))
 		{
@@ -2730,7 +2886,7 @@ function materialEditor(frame, push, status)
 			eyeKey = nextEyeKey;
 		}
 
-		const valuesKey = JSON.stringify(state.surfaceLayers);
+
 
 		if(!draft && valuesKey!==lastValues)
 		{
@@ -2745,16 +2901,20 @@ function materialEditor(frame, push, status)
 
 			if(key!==materialKey)
 			{
-				drawRows(rows, state.surfaceOrigin === 'preset');
+				drawRows(rows, state.surfaceOrigin === 'preset', true);
 				materialKey = key;
 			}
 			else
-			for(const [i,el] of rowElements().entries())
 			{
-				for(const field of el.querySelectorAll('[data-layer-key]'))
+				formRows = rows;
+
+				for(const [i,el] of rowElements().entries())
 				{
-					if(field!==document.activeElement)
-					setFieldValue(field, rows[i][field.dataset.layerKey], state.surfaceOrigin === 'preset');
+					for(const field of el.querySelectorAll('[data-layer-key]'))
+					{
+						if(field!==document.activeElement)
+						setFieldValue(field, rows[i][field.dataset.layerKey], state.surfaceOrigin === 'preset');
+					}
 				}
 			}
 		}
@@ -2790,7 +2950,18 @@ function materialEditor(frame, push, status)
 		}
 	};
 
-	return {configure, show: showSurface};
+	return {
+		configure
+
+		, show(state) {
+			showSurface(state);
+			const open = rowElements().filter(el => el.open && !bindings.get(el)?.filled);
+
+			if(open.length) fillLayer(open[0]);
+
+			return open.length > 1;
+		}
+	};
 }
 
 const INK_LABELS = {grassColor: 'Grass', rockColor: 'Rock', sandColor: 'Sand', snowColor: 'Snow', roadColor: 'Road'};

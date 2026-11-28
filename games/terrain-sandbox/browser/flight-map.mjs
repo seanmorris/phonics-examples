@@ -70,7 +70,7 @@ export function activate({module, canvas, session})
 		const circuit = state?.circuit;
 		const route = circuit?.preview ? circuit.activePoints : circuit?.active && circuit.points;
 
-		if(state?.recipe?.join && state.mode === 'car' && module.journeyMap?.generation === state.generation)
+		if(chart.journeyGeneration != null && module.journeyMap?.generation === chart.journeyGeneration)
 		{
 			ctx.save();
 			ctx.translate(mid, mid);
@@ -87,7 +87,7 @@ export function activate({module, canvas, session})
 
 			ctx.restore();
 
-			for(const [x, z] of state.journeyViews ?? [])
+			for(const [x, z] of module.journeyMap.viewpoints ?? [])
 			{
 				const [px, py] = offset(x, z);
 

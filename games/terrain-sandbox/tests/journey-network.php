@@ -280,6 +280,43 @@ $expected = $editor->packet($s);
 $encoded = json_decode($s->roadEditor->encodedPacket($s), true, flags: JSON_THROW_ON_ERROR);
 networkCheck(json_decode(json_encode($expected, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR) === $encoded,
 	'The prepared road catalog exposes the same signed IDs, control points and headers.');
+$layout = $s->journeySigns;
+$version = $layout->version;
+networkCheck($layout->sites && $layout->timingGates, 'Destination signs and timing gates exist on the entry tick.');
+for($i=0; $i<4; $i++) $layout->update($staged, $s->journeyEndpoints());
+networkCheck($version === $layout->version, 'Rendering and catch-up ticks reuse the prepared layout.');
+
+$mapEditor = new TerrainSandbox\RoadEditor;
+$starts = []; $counts = []; $mapSerial = 0;
+$records = $staged->roadRecords();
+$mapEditor->prepareMap = static function($serial, $id, $start, $json) use (&$starts, &$counts, &$mapSerial, $records) {
+	if($id === -1) { $mapSerial=$serial; return; }
+	networkCheck($mapSerial === $serial, 'Every geometry batch belongs to the same candidate.');
+	if($start === -1) { $counts[$id]=(int)$json; return; }
+	$starts[$id][] = $start;
+	$chunk = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+	$first = max(0, $start-1);
+	$size = min($counts[$id], $start+66)-$first;
+	$expected = ['points'=>array_slice($records[$id]['points'], $first, $size)];
+	if(isset($records[$id]['handles'])) $expected['handles']=array_slice($records[$id]['handles'], $first, $size);
+	networkCheck($chunk == $expected, 'Every batch includes the neighboring tangent knots, in road order.');
+};
+foreach($mapEditor->prepareCatalog($staged) as $_) {}
+$header = json_decode($mapEditor->encodedPacket($s), true, flags: JSON_THROW_ON_ERROR);
+networkCheck(!isset($header['roads']) && $header['mapSerial'] === $mapSerial && array_keys($counts) === array_keys($records),
+	'The crossing publishes just the handle for the exact catalog already received by the browser.');
+foreach($records as $id=>$record) {
+	$chunks = [];
+	for($i=0; $i<count($record['points'])-1; $i+=64) $chunks[]=$i;
+	networkCheck(($starts[$id] ?? []) === $chunks, 'The map includes every cubic span once.');
+}
+$other = new Landscape($staged->recipe());
+foreach($mapEditor->prepareCatalog($other) as $_) {}
+$mapEditor->reset();
+$header = json_decode($mapEditor->encodedPacket($s), true, flags: JSON_THROW_ON_ERROR);
+networkCheck(!isset($header['mapSerial']) && array_column($header['roads'],'id') === array_keys($records) && !isset($header['roads'][0]['road']['shoulder']),
+	'An unrelated candidate cannot replace the current stage map.');
+$other->close();
 $s->prepareJourneyArrival = null;
 networkCheck($s->status()['journeySquare']==='C' && $s->status()['journeyExits']===['F','G']
 	&& !$s->status()['journeyWaiting'] && $after['speed']===$held['speed']

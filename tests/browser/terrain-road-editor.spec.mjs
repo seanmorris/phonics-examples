@@ -71,7 +71,7 @@ test('road eyes, disclosure, deletion and undo are independent', async({page}) =
 	await first.getByRole('button',{name:'Delete road'}).click();
 	await expect(first).toHaveCount(0);
 	await expect(second).toBeVisible();
-	expect((await status()).revision).toBe(2);
+	await expect.poll(async()=>(await status()).revision).toBe(2);
 	await page.getByRole('tab',{name:'Shape',exact:true}).click();
 	await page.locator('[data-action=undo]').click();
 	await expect.poll(async()=>(await status()).revision).toBe(3);

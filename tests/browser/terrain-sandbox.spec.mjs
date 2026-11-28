@@ -3204,6 +3204,10 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 	await expect(page.locator('.terrain-sandbox [role="tab"]')).toHaveCount(9);
 	await expect(tab('landscape')).toHaveAttribute('aria-selected', 'true');
 
+	// The active landscape already has layers. Its unopened editor has no rows to reconcile.
+	expect((await status(page)).surfaceLayers.length).toBeGreaterThan(0);
+	await expect(page.locator('[data-layer-fields] [data-layer]')).toHaveCount(0);
+
 	// Arrow keys, Home and End move between tabs and wrap round; Home on a tab does not reset the camera.
 	await tab('landscape').focus();
 	await page.keyboard.press('ArrowRight');
@@ -3227,6 +3231,7 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 
 	await tab('surface').click();
 	const grass = page.locator('[data-layer="grass"]');
+	await expect(grass.locator('[data-layer-key]')).toHaveCount(0);
 	await grass.locator('summary').click();
 	await expect(page.locator('[data-layer="coastal-bands"]')).toBeVisible();
 	await expect(page.locator('[data-layer="granite-slabs"]')).toHaveCount(0);

@@ -125,6 +125,8 @@ $replyRace = vrzno_env('terrainRaceReply');
 $publishRace = vrzno_env('terrainRaceFrame');
 $online = new TerrainSandbox\CircuitOnline($session, fn($id,$json) => $replyRace($id,$json), fn($json) => $publishRace($json));
 $roadStatus = vrzno_env('terrainRoadEditor');
+$mapBatch = vrzno_env('terrainPrepareRoadMap');
+$session->roadEditor->prepareMap = static fn(...$args) => $mapBatch(...$args);
 $roadCapture = vrzno_env('terrainRoadCapture');
 $roadCamera = vrzno_env('terrainRoadCamera');
 $lastRoadCamera = null;
@@ -624,6 +626,7 @@ $engine->start(
 					$car || $waterRace ? $session->circuitChartSpan() : null, circular: $car);
 				if($span !== null)
 					$frame['map'] = ['position'=>$position,'bearing'=>$bearing,'span'=>$span,'size'=>$instrumentSize,'circular'=>$car,
+						'journeyGeneration'=>$car && isset($session->landscape->recipe()['join']) ? $session->generation : null,
 						'mileMarkers'=>$journeySigns->mileMarkers(),
 						'showRoute'=>$raceGuidance, 'markers'=>($events['sites'] ?? $session->delivery?->sites()) ?: ($target === null ? [] : [$target])];
 			}

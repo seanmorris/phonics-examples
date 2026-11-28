@@ -546,6 +546,7 @@ final class Session
 	private ?\Generator $onwardWork = null, $forkWork = null;
 	private array $forkSkies = [];
 	private ?Landscape $onwardReady = null;
+	private ?JourneySigns $onwardSigns = null;
 	private bool $transfer = false;
 
 	/** Retain one completed departure survey so Build can board the exact highway shown on its map. */
@@ -567,6 +568,7 @@ final class Session
 	}
 
 	public function journeySquare(): ?string { return $this->square; }
+	public function journeyViewpoints(): array { return $this->journeyViews; }
 	public function journeyEndpoints(): ?array { return $this->network?->endpoints[$this->square] ?? null; }
 	public function preparedJourneyRoads(string $stage): ?array
 	{
@@ -2533,6 +2535,7 @@ final class Session
 	private function discardOnward(): void
 	{
 		$this->onwardWork=null;
+		$this->onwardSigns=null;
 		$this->arrivalSky = null;
 		if($this->onwardReady && $this->cancelJourneyArrival) ($this->cancelJourneyArrival)();
 		$this->onwardReady?->close(); $this->onwardReady=null;
@@ -2633,6 +2636,9 @@ final class Session
 						yield from ($this->prepareJourneyArrival)($next, $camera);
 						yield from $this->roadEditor->prepareCatalog($next);
 					}
+					$signs = new JourneySigns;
+					yield from $signs->prepare($next, $this->network->endpoints[$child]);
+					$this->onwardSigns=$signs;
 					$this->onwardReady=$next;
 				} finally {
 					if($this->onwardReady !== $next) {
@@ -2667,7 +2673,9 @@ final class Session
 		$props=$this->balloons->beachBalls->translated($shift,$next->recipe()['worldSize']/2);
 		$clock=$this->journeyClock;
 		$marks=$this->skidMarks;
+		$signs=$this->onwardSigns;
 		$this->replace($next,$this->driveHighways);
+		$this->journeySigns=$signs;
 		$this->skidMarks=$marks; $marks->translate($shift);
 		$this->journeyClock=$clock;
 		$this->balloons->beachBalls->restore($props);

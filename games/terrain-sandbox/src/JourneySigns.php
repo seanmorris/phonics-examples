@@ -41,6 +41,15 @@ final class JourneySigns
 		$this->version++;
 	}
 
+	/** Finish the destination survey in the approach worker, before any crossing tick can use it. */
+	public function prepare(Landscape $land, ?array $endpoints): \Generator
+	{
+		do {
+			$this->update($land, $endpoints);
+			if($this->build !== null) yield;
+		} while($this->build !== null);
+	}
+
 	public static function node(array $point): string
 	{
 		// A square handoff clips and translates the same spline in two coordinate systems.

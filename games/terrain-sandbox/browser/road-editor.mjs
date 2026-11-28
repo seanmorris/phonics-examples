@@ -314,6 +314,21 @@ export function activate({canvas, module, session})
 
 	function drawOverlay(record)
 	{
+		if(record.path)
+		{
+			const zoom = scale(), [x,z] = project([0,0,0]);
+			ctx.save();
+			ctx.translate(x, z);
+			ctx.scale(zoom, zoom);
+			ctx.strokeStyle = '#e8ecdaae';
+			ctx.lineWidth = 2/zoom;
+			ctx.lineCap = ctx.lineJoin = 'round';
+			ctx.stroke(record.path);
+			ctx.restore();
+
+			return;
+		}
+
 		let entry = overlays.get(record.id);
 
 		if(entry?.key !== record.geometry)
@@ -931,8 +946,163 @@ export function activate({canvas, module, session})
 		if(id === (state.id ?? 'new') && controls.parentElement !== row) row.append(controls);
 	}
 
+	// Keep the driving map available even while the Lab is closed. Each approach slice
+	// appends at most 64 cubic spans; switching stages only publishes the finished path.
+	let staged, published, catalog, editorFrame = 0, pendingEditor;
+
+	function appendSpans(path, road, start, end)
+	{
+		if(start === 0 && road.points.length) path.moveTo(road.points[0][0], road.points[0][2]);
+
+		for(let i = start; i<end; i++)
+		{
+			const [,b,c,d] = span(road, i);
+			path.bezierCurveTo(b[0], b[2], c[0], c[2], d[0], d[2]);
+		}
+	}
+
+	module.terrainPrepareRoadMap = (serial, id, start, json) => {
+		if(id === -1)
+		{
+			staged = {serial, roads: [], path: new Path2D()};
+
+			return;
+		}
+
+		if(staged?.serial !== serial) return;
+
+		if(start === -1)
+		{
+			staged.roads.push({id, count: Number(json), path: new Path2D()});
+
+			return;
+		}
+
+		const record = staged.roads.at(-1), road = JSON.parse(json);
+		const local = start === 0 ? 0 : 1;
+		appendSpans(record.path, road, local, local + Math.min(64, record.count-1-start));
+
+		if(start+64 >= record.count-1) staged.path.addPath(record.path);
+	};
+
+	function queueEditor()
+	{
+		if(!active || editorFrame || !pendingEditor) return;
+
+		editorFrame = requestAnimationFrame(() => {
+			editorFrame = 0;
+
+			if(!active) return;
+
+			const next = pendingEditor;
+			pendingEditor = null;
+			reconcileEditor(next);
+		});
+	}
+
 	module.terrainRoadEditor = json => {
 		const next = JSON.parse(json);
+		const previous = catalog;
+
+		if(next.mapSerial)
+		{
+			if(next.mapSerial === staged?.serial) published = staged;
+
+			catalog = published;
+		}
+		else if(next.roads)
+		{
+			catalog = {roads: next.roads, path: new Path2D()};
+
+			for(const record of catalog.roads)
+			{
+				if(record.id < 0) continue;
+
+				record.path = new Path2D();
+				appendSpans(record.path, record.road, 0, record.road.points.length-1);
+				catalog.path.addPath(record.path);
+			}
+		}
+
+		const map = module.journeyMap;
+
+		if(catalog && (catalog !== previous || map?.generation !== next.generation
+			|| map.hidden.length !== next.hidden.length || next.hidden.some((id, i) => id !== map.hidden[i])
+		)){
+			let path = catalog.path;
+
+			if(next.hidden.length)
+			{
+				path = new Path2D();
+
+				for(const record of catalog.roads)
+					if(record.path && !next.hidden.includes(record.id)) path.addPath(record.path);
+			}
+
+			module.journeyMap = {
+				generation: next.generation
+				, path
+				, hidden: next.hidden
+				, viewpoints: next.viewpoints ?? map?.viewpoints
+			};
+		}
+
+		// A later delta may supersede a catalog before the next paint.
+		if(next.mapSerial || next.roads || pendingEditor?.roads) next.roads = catalog?.roads;
+
+		if(pendingEditor?.generation === next.generation && !Object.hasOwn(next, 'journeyPlan'))
+			next.journeyPlan = pendingEditor.journeyPlan;
+
+		pendingEditor = next;
+		queueEditor();
+	};
+
+	let layerFrame = 0;
+
+	function showLayers(next, switched)
+	{
+		cancelAnimationFrame(layerFrame);
+		updateLayer('new', 'New road', next.sketchPoints, switched, 0);
+		let index = 0;
+
+		function batch()
+		{
+			layerFrame = 0;
+
+			if(!active || state.generation !== next.generation) return;
+
+			const deadline = performance.now()+1;
+
+			do
+			{
+				const {id, road, count} = roads[index];
+				const name = id < 0 ? 'Circuit section ' + (-id) : 'Road ' + (id + 1);
+
+				updateLayer(
+					id
+					, name
+					, id === next.id ? next.road.points.length : count ?? road.points.length
+					, switched
+					, ++index
+				);
+			}
+			while(index < roads.length && performance.now() < deadline);
+
+			if(index < roads.length) layerFrame = requestAnimationFrame(batch);
+			else layers.inert = false;
+		}
+
+		layers.inert = false;
+
+		if(roads.length)
+		{
+			batch();
+			layers.inert = Boolean(layerFrame);
+		}
+	}
+
+	function reconcileEditor(next)
+	{
 		const replaced = !state || state.generation!==next.generation;
 		const switched = replaced || state.id!==next.id;
 
@@ -955,7 +1125,9 @@ export function activate({canvas, module, session})
 
 			for(const id of overlays.keys()) if(!activeIds.has(id)) overlays.delete(id);
 
-			for(const record of roads) record.geometry = JSON.stringify([record.road.points,record.road.handles]);
+			for(const record of roads)
+			if(!record.path)
+			record.geometry = JSON.stringify([record.road.points,record.road.handles]);
 
 			for(const [id, row] of rows)
 			if(id !== 'new' && !activeIds.has(id))
@@ -965,39 +1137,10 @@ export function activate({canvas, module, session})
 			}
 		}
 
-		if(next.roads || visibilityChanged)
-		{
-			const highway = new Path2D();
-
-			for(const {id, road} of roads)
-			{
-				if(id < 0 || hidden.has(id) || !road.points.length) continue;
-
-				highway.moveTo(road.points[0][0], road.points[0][2]);
-
-				for(let i = 0; i < road.points.length - 1; i++)
-				{
-					const [, b, c, d] = span(road, i);
-					highway.bezierCurveTo(b[0], b[2], c[0], c[2], d[0], d[2]);
-				}
-			}
-
-			module.journeyMap = {generation: next.generation, path: highway, hidden: next.hidden};
-		}
-
 		state = next;
 
 		if(next.roads || switched || visibilityChanged || count !== next.road.points.length)
-		{
-			updateLayer('new', 'New road', next.sketchPoints, switched, 0);
-
-			for(const [index, {id, road}] of roads.entries())
-			{
-				const name = id < 0 ? 'Circuit section ' + (-id) : 'Road ' + (id + 1);
-				const pointCount = id === next.id ? next.road.points.length : road.points.length;
-				updateLayer(id, name, pointCount, switched, index + 1);
-			}
-		}
+			showLayers(next, switched);
 
 		if(drag && (switched || !active)) drag = null;
 
@@ -1020,7 +1163,7 @@ export function activate({canvas, module, session})
 		else if(next.roads) setView(view.x, view.z, view.span);
 
 		inspect();
-	};
+	}
 
 	module.terrainRoadCamera = (x, z, heading) => {
 		cameraPose = [x, z, heading];
@@ -1047,8 +1190,7 @@ export function activate({canvas, module, session})
 		active = visible;
 		clearTimeout(requestTimer);
 		send(visible ? 'open' : 'close');
-
-		if(visible && state && view) setView(view.x, view.z, view.span);
+		if(visible) queueEditor();
 	}
 
 	const observer = new MutationObserver(visibility);
@@ -1075,6 +1217,9 @@ export function activate({canvas, module, session})
 		resizeObserver.disconnect();
 		clearTimeout(requestTimer);
 		cancelAnimationFrame(paintFrame);
+		cancelAnimationFrame(editorFrame);
+		cancelAnimationFrame(layerFrame);
+		delete module.terrainPrepareRoadMap;
 		delete module.journeyMap;
 		delete module.terrainRoadEditor;
 		delete module.terrainRoadCapture;

@@ -17,9 +17,10 @@ final class RoadEditor
 	private array $draft = [], $original = [], $sketchOptions = [];
 	private int $selection = -1, $generation = -1, $revision = -1, $sequence = 0, $sent = -1;
 	private bool $catalog = true, $applying = false;
-	private ?\WeakReference $encodedLand = null;
-	private int $encodedRevision = -1;
-	private string $encodedRoads = '';
+	private ?\WeakReference $mapLand = null;
+	private int $mapRevision = -1;
+	public ?\Closure $prepareMap = null;
+	private int $mapSerial = 0, $preparedMap = 0;
 	private array $hidden = [];
 	private array $gateKey = [], $hiddenGates = [];
 	private ?Landscape $previewSource = null, $preview = null;
@@ -471,30 +472,40 @@ final class RoadEditor
 		if($this->applying) $this->applyResult($error);
 	}
 
-	/** Encode the next highway's control points off the crossing frame, a road at a time. */
+	/** Prepare the next minimap in bounded curve batches, with one adjacent knot for each automatic tangent. */
 	public function prepareCatalog(Landscape $land): \Generator
 	{
+		$send = $this->prepareMap;
+		if(!$send) return;
 		$revision = $land->revision();
-		$encoded = [];
+		$serial = ++$this->mapSerial;
+		$send($serial, -1, 0, '');
 		foreach($land->roadRecords() as $id => $road) {
-			$encoded[] = json_encode(['id'=>$id,'road'=>$road], JSON_THROW_ON_ERROR);
+			$count = count($road['points']);
+			$send($serial, $id, -1, (string)$count);
+			for($start=0; $start<$count-1; $start+=64) {
+				$first = max(0, $start-1);
+				$length = min($count, $start+66)-$first;
+				$chunk = ['points'=>array_slice($road['points'], $first, $length)];
+				if(isset($road['handles'])) $chunk['handles'] = array_slice($road['handles'], $first, $length);
+				$send($serial, $id, $start, json_encode($chunk, JSON_THROW_ON_ERROR));
+				yield;
+			}
 			yield;
 		}
-		$this->encodedRoads = '[' . implode(',', $encoded) . ']';
-		$this->encodedRevision = $revision;
-		$this->encodedLand = \WeakReference::create($land);
+		$this->preparedMap = $serial;
+		$this->mapRevision = $revision;
+		$this->mapLand = \WeakReference::create($land);
 	}
 
-	/** Reuse prepared road bytes only for the exact revision and an empty draft list. */
 	public function encodedPacket(Session $s): ?string
 	{
-		$prepared = !$this->proposed && $this->encodedLand?->get() === $s->landscape
-			&& $this->encodedRevision === $s->landscape->revision();
+		$prepared = !$this->proposed && $this->mapLand?->get() === $s->landscape
+			&& $this->mapRevision === $s->landscape->revision();
 		$packet = $this->packet($s, !$prepared);
 		if($packet === null) return null;
-		if(!$prepared || !array_key_exists('journeyPlan', $packet)) return json_encode($packet, JSON_THROW_ON_ERROR);
-		$header = json_encode($packet, JSON_THROW_ON_ERROR);
-		return substr($header, 0, -1) . ',"roads":' . $this->encodedRoads . '}';
+		if($prepared && array_key_exists('journeyPlan', $packet)) $packet['mapSerial'] = $this->preparedMap;
+		return json_encode($packet, JSON_THROW_ON_ERROR);
 	}
 
 	/** Send road records at revision boundaries and working geometry only when an editor input changes it. */
@@ -520,9 +531,14 @@ final class RoadEditor
 			'camera'=>[$s->camera->position[0],$s->camera->position[2]],'message'=>$this->message];
 		if($this->catalog) {
 			$packet['journeyPlan']=$s->journeyPlan();
+			$packet['viewpoints']=$s->journeyViewpoints();
 			if($includeRoads) {
 				$packet['roads'] = [];
-				foreach($s->landscape->roadRecords()+$this->proposed as $id=>$record) $packet['roads'][] = ['id'=>$id,'road'=>$record];
+				foreach($s->landscape->roadRecords()+$this->proposed as $id=>$record) {
+					// The selected road travels separately with all of its editable properties.
+					if($this->prepareMap && !$this->open && $id >= 0) $record = array_intersect_key($record, ['points'=>true,'handles'=>true]);
+					$packet['roads'][] = ['id'=>$id,'road'=>$record];
+				}
 			}
 		}
 		$this->sent = $this->sequence; $this->lastSketch = $s->road; $this->lastDefaults = $defaults; $this->catalog = false;
