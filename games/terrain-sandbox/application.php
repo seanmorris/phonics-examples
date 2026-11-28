@@ -71,6 +71,7 @@ $engine->input->bindGamepad(9, []);
 $scene = new Scene($session->landscape, $session->water, $session->atmosphere, useClipmap: true, retainJourneyBinding: true);
 $scene->weather = $session->weather;
 $session->prepareMaterial = $scene->prepareMaterial(...);
+$session->prepareJourneyFork = $scene->prepareFork(...);
 $session->prepareJourneyArrival = $scene->prepareArrival(...);
 $session->cancelJourneyArrival = $scene->discardArrival(...);
 $models = [];

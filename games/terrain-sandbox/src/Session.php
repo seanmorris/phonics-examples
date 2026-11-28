@@ -325,7 +325,7 @@ final class Session
 	public ?TerrainAppearance $paint = null;
 	public ?\Closure $prepareMaterial = null;
 	/** Optional renderer preparation for an incoming journey window. */
-	public ?\Closure $prepareJourneyArrival = null, $cancelJourneyArrival = null;
+	public ?\Closure $prepareJourneyFork = null, $prepareJourneyArrival = null, $cancelJourneyArrival = null;
 	private ?Atmosphere $arrivalSky = null;
 	private int $materialReply = 0;
 	private int $atmosphereReply = 0;
@@ -543,7 +543,8 @@ final class Session
 	private ?string $journeyBuildPhase = null;
 	private ?JourneyNetwork $network = null, $buildingNetwork = null;
 	private ?string $square = null, $nextSquare = null;
-	private ?\Generator $onwardWork = null;
+	private ?\Generator $onwardWork = null, $forkWork = null;
+	private array $forkSkies = [];
 	private ?Landscape $onwardReady = null;
 	private bool $transfer = false;
 
@@ -574,7 +575,7 @@ final class Session
 	public function journeyVersion(): int { return $this->driveHighways?->version ?? 2; }
 	public function journeyPlan(): ?string { return $this->network?->plan; }
 	public function journeyNodes(): array { return $this->network?->nodes ?? []; }
-	public function preparingRoad(): bool { return $this->roadWork !== null || $this->journeyReady !== null || $this->onwardWork !== null || $this->transfer; }
+	public function preparingRoad(): bool { return $this->roadWork !== null || $this->journeyReady !== null || $this->forkWork !== null || $this->onwardWork !== null || $this->transfer; }
 
 	public function advanceRoadBetweenFrames(): void
 	{
@@ -1990,6 +1991,12 @@ final class Session
 								$report('Preparing pavement…');
 							};
 							$this->preparedViews=yield from $highways->prepare($next,$views,$stage,$report);
+							if($this->prepareJourneyFork) {
+								$count = count($network->nodes);
+								$this->journeyBuildProgress = ['stage'=>null, 'done'=>$count, 'total'=>$count, 'fraction'=>0.];
+								$report('Preparing fork graphics…');
+								yield from $this->prepareExits($highways, $network->start);
+							}
 						} else {
 							$this->journeyBuildProgress=['stage'=>null,'done'=>0,'total'=>1,'fraction'=>0.];
 							$this->preparedViews=$views ?? (yield from JourneyRoad::build($next,report:$report));
@@ -2028,6 +2035,7 @@ final class Session
 				$this->roadWork=(function() use($next,$highways,$stage) {
 					try {
 						$this->preparedViews=yield from $highways->build($next,$stage,from:$this->square,active:$this->landscape);
+						yield from $this->prepareExits($highways, $stage);
 						$this->journeyReady=$next;
 					} finally { if($this->journeyReady!==$next) $next->close(); }
 				})();
@@ -2148,6 +2156,7 @@ final class Session
 				$this->startCarSearch();
 				break;
 			case 'car':
+				if($this->preparing && $this->roadWork) break;
 				if($this->mode !== 'car' && $this->carSearch === null) $this->startCarSearch();
 				break;
 			case 'jet':
@@ -2530,17 +2539,50 @@ final class Session
 		$this->nextSquare=null; $this->transfer=false;
 	}
 
+	/** A leaf is already visible in its parent's window and needs no handoff. */
+	private function prepareExits(JourneyHighways $highways, string $stage): \Generator
+	{
+		$this->forkSkies = [];
+		if(!$this->prepareJourneyFork) return;
+		$node = $highways->network->nodes[$stage];
+		$recipes = [];
+		foreach($node['exits'] as $id) {
+			if($highways->network->nodes[$id]['exits']) $recipes[] = $highways->recipe($id);
+		}
+		yield from ($this->prepareJourneyFork)($recipes);
+		foreach($recipes as $recipe) {
+			$preset = $recipe['preset'];
+			if(!isset($this->forkSkies[$preset]))
+				$this->forkSkies[$preset] = yield from $this->prepareJourneySky($node['preset'], $preset);
+		}
+	}
+
+	private function prepareJourneySky(string $previous, string $preset): \Generator
+	{
+		$look = $this->presetLookChanges($previous, $preset) + $this->settings;
+		$sky = clone $this->atmosphere;
+		if($this->atmosphereOrigin === 'preset') $sky->setLayers(self::presetAirLayers($preset));
+		$sky->setHaze($look['haze']);
+		$sky->setSkyColor($look['skyColor']);
+		$sky->setHazeColor($look['hazeColor']);
+		if(isset($this->forkSkies[$preset])) $sky->usePreparedOptics($this->forkSkies[$preset]);
+		return yield from $sky->prepareOptics($look['elevation']);
+	}
+
 	private function advanceOnward(float $ms): void
 	{
-		if($this->onwardWork===null) return;
+		$work = $this->forkWork ?? $this->onwardWork;
+		if($work === null) return;
 		$deadline=hrtime(true)+$ms*1e6;
 		try {
-			while($this->onwardWork->valid() && hrtime(true)<$deadline) $this->onwardWork->next();
-			if(!$this->onwardWork->valid()) $this->onwardWork=null;
+			while($work->valid() && hrtime(true)<$deadline) $work->next();
+			if($work->valid()) return;
 		} catch(\Throwable $error) {
-			$this->onwardWork=null; $this->transfer=false;
+			if($work === $this->onwardWork) $this->transfer=false;
 			$this->message=$error->getMessage(); $this->dirty=true;
 		}
+		if($work === $this->forkWork) $this->forkWork = null;
+		else $this->onwardWork = null;
 	}
 
 	/** Both the HUD and the streaming survey follow the actual arms of an off-center fork. */
@@ -2587,14 +2629,7 @@ final class Session
 						$camera->position[1] += $shift[1];
 						$camera->position[2] += $carZ - $pose['z'];
 						yield from JourneyRoad::prepareContact($next, $carX, $carZ);
-						$preset = $next->recipe()['preset'];
-						$look = $this->presetLookChanges($recipe['preset'], $preset) + $this->settings;
-						$sky = clone $this->atmosphere;
-						if($this->atmosphereOrigin === 'preset') $sky->setLayers(self::presetAirLayers($preset));
-						$sky->setHaze($look['haze']);
-						$sky->setSkyColor($look['skyColor']);
-						$sky->setHazeColor($look['hazeColor']);
-						$this->arrivalSky = yield from $sky->prepareOptics($look['elevation']);
+						$this->arrivalSky = yield from $this->prepareJourneySky($recipe['preset'], $next->recipe()['preset']);
 						yield from ($this->prepareJourneyArrival)($next, $camera);
 						yield from $this->roadEditor->prepareCatalog($next);
 					}
@@ -2650,6 +2685,7 @@ final class Session
 		$this->tireDust = new TireDust;
 		$this->skidMarks->lift();
 		$this->message="Driving through $child."; $this->dirty=true;
+		if($this->prepareJourneyFork) $this->forkWork = $this->prepareExits($this->driveHighways, $child);
 		if($cpu) $this->startJourneyDriver();
 	}
 
@@ -2914,6 +2950,8 @@ final class Session
 	 */
 	private function replace(Landscape $landscape,?JourneyHighways $highways=null): void
 	{
+		$this->forkWork = null;
+		if(!$highways) $this->forkSkies = [];
 		if($this->highways===$this->driveHighways) $this->highways=$highways;
 		$this->driveHighways=$highways;
 		$this->journeySigns = new JourneySigns;
@@ -3339,6 +3377,10 @@ final class Session
 		$this->camera->position = array_map('floatval', $position);
 		$this->camera->yaw = (float)$yaw; $this->camera->pitch = max(-1.52, min(1.52, (float)$pitch));
 		$this->clampCamera();
+		if($highways && $this->prepareJourneyFork) {
+			$this->preparing = true;
+			$this->roadWork = $this->prepareExits($highways, $square);
+		}
 		$gates = $course->count();
 		$this->message = match($gates) {
 			0 => 'Landscape loaded, including terrain edits and environment settings.',
@@ -3580,7 +3622,8 @@ final class Session
 		foreach($this->vehicles as $id)
 			if($this->systems->registry->alive($id)) $this->systems->registry->destroy($id);
 		$this->vehicles = [];
-		$this->roadWork = null;
+		$this->roadWork = $this->forkWork = null;
+		$this->forkSkies = [];
 		$this->discardOnward();
 		$this->journeyReady?->close(); $this->journeyReady = null;
 		$this->surveyedDeparture?->close(); $this->surveyedDeparture = null; $this->highways=null;

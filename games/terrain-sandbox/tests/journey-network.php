@@ -97,6 +97,11 @@ $twins=new JourneyNetwork("A coast -> B,C\nB mountain\nC mountain");
 networkCheck($b['seed']!==$c['seed'],'Distinct stage IDs with the same preset still produce separate landscapes.');
 $s=new Session;
 $original=$s->landscape;
+$forkBatches=[];
+$s->prepareJourneyFork=static function(array $recipes) use(&$forkBatches,$s): Generator {
+	$forkBatches[]=[array_column($recipes,'preset'),$s->mode];
+	yield;
+};
 $atlas=new JourneyAtlas;
 $roads=null;
 $report=static function(int $id,string $json) use (&$roads): void {
@@ -123,6 +128,7 @@ while($s->preparingRoad()) {
 	$s->input([],0.,1.,2.);
 }
 networkCheck($s->mode==='car' && $stages['A']===0 && max($stages)>=5,'The progress count advances before boarding.');
+networkCheck($forkBatches===[[['limestone','coast'],'fly']], 'Build prepares both next-stage windows before boarding.');
 $planner=$s->highways(new JourneyNetwork($plan),16384);
 foreach($planner->network->nodes as $id=>$_) networkCheck(!empty($planner->completedRoads($id)),"Roads for $id are ready at departure.");
 $window=new \TerrainPhonics\Landscape($planner->recipe('B'));
@@ -189,8 +195,14 @@ function onward(Session $s,int $branch,string $target): void {
 }
 $shared=$sharedPavement=null;
 foreach([[0,'B',1],[1,'C',0]] as [$branch,$parent,$toF]) {
-	$s->load($initial); $s->input(['actions'=>['journey-fork']],0.,1.);
+	$s->load($initial);
+	networkCheck($s->preparing && $s->mode==='fly','Loading a journey prepares its exits before driving.');
+	settleNetwork($s);
+	networkCheck(end($forkBatches)===[['limestone','coast'],'fly'],'Restoring a journey warms the same exits as Build.');
+	$s->input(['actions'=>['journey-fork']],0.,1.);
 	onward($s,$branch,$parent);
+	settleNetwork($s);
+	networkCheck(end($forkBatches)===[['river-valley'],'car'],'After crossing, prepare the next fork and skip its terminal arm.');
 	onward($s,$toF,'F');
 	$r=$s->landscape->recipe();
 	networkCheck($r['join']['span']===16384,'Streamed squares keep the selected map width.');
@@ -208,7 +220,7 @@ foreach([[0,'B',1],[1,'C',0]] as [$branch,$parent,$toF]) {
 		foreach($approach as $i=>$point) foreach($point as $axis=>$v)
 			networkCheck(abs($v-$sharedPavement[$i][$axis])<.01,'The roads from B and C meet on the same pavement within one centimeter.');
 	}
-	$sharedPavement=$approach; $shared=$r; $file=$s->save(); $s->load($file);
+	$sharedPavement=$approach; $shared=$r; $file=$s->save(); $s->load($file); settleNetwork($s);
 	networkCheck($s->status()['journeySquare']==='F' && $s->status()['journeyExits']===['H'] && !$s->status()['journeyHasFork'],
 		'Save and load keep one onward road from the shared destination.');
 	$s->input(['actions'=>['journey-drive']],0.,1.);

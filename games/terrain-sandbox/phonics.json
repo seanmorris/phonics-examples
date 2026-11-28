@@ -159,7 +159,7 @@
   },
   "integrity": {
     "LICENSE": "sha256-vs3gOjyLmy49WMe2XKf/2eGOmBYjlsw3QFKYPB+qpHw=",
-    "application.php": "sha256-FzxhZCvOw2owNnwka7lGcOSgpVssq/G4XTybEuXpxtM=",
+    "application.php": "sha256-EOrXMtY/qg/IEZF2NHOrVtFZl/1HVsTmA7sFjt9FYyw=",
     "assets/balloon/license.txt": "sha256-ob++2jsdjl/L1b12yi+FN1gI07TOsaCfqxkXGCWoox8=",
     "assets/balloon/mesh.bin.gz": "sha256-uznxgVVl2Wu+cWyCZUJaAZw1kFLmykiPAjkngfIgJSM=",
     "assets/beach-ball/license.txt": "sha256-xErfEyveHKWdOKptS69x0YrDQ6awp7GVrpClLwkY2n0=",
@@ -276,7 +276,7 @@
     "src/SandboxMenu.php": "sha256-ZeUElaaFIP66CuHxHuzNhsQHR71M6b9MptZ5rp9b6cM=",
     "src/SeekerContact.php": "sha256-49OIIGY8tX7S+tAL6Mf2TgE6XBIt1r5zZw73iElimk0=",
     "src/SeekerMount.php": "sha256-I7+nv4VVxxLaqp0a8uo4GQbqM9BrQKT3G//gvL6HRPs=",
-    "src/Session.php": "sha256-8z2o6H5f8Uns30IcZzaicoWHUg7yRhT7M2Uh28OtZhs=",
+    "src/Session.php": "sha256-P8iNPBNp3gMZU66HANsMvxySfvrsgvHWYvYCwE9qFUU=",
     "src/SkidMarks.php": "sha256-ZADvDBsL+48GQdI1x6SJYPTmmnQXqXihhdmLEW8Vib0=",
     "src/SkidRenderer.php": "sha256-+YchYq4YZQhlihBh78WvPJCTooqZ7q/2di3Ijd9RC1o=",
     "src/SkidTile.php": "sha256-R2OOQo6yGUmBuUyXeITQpKMT7s1qpbOw6PiV0k3Aflo=",
