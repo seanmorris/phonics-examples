@@ -18,6 +18,7 @@ use TerrainPhonics\AtmosphereLayers;
 use TerrainPhonics\Recipe;
 use TerrainSandbox\BeachBalls;
 use TerrainSandbox\Car;
+use TerrainSandbox\CheckpointHud;
 use TerrainSandbox\CarEngineSound;
 use TerrainSandbox\SandboxMenu;
 use TerrainSandbox\DeliveryBeacon;
@@ -57,7 +58,6 @@ $music->playlist(json_decode(file_get_contents(__DIR__.'/assets/soundtrack.json'
 	'terrain-sandbox.music.next.v1');
 $app->browser(__DIR__ . '/browser/screen-awake.mjs');
 $app->browser(__DIR__ . '/browser/control-hints.mjs');
-$app->browser(__DIR__ . '/browser/checkpoint-hud.mjs');
 $app->browser(__DIR__ . '/browser/road-editor.mjs');
 $app->browser(__DIR__ . '/browser/flight-map.mjs');
 $app->browser(__DIR__ . '/browser/speedometer.mjs');
@@ -132,6 +132,8 @@ $roadCapture = vrzno_env('terrainRoadCapture');
 $roadCamera = vrzno_env('terrainRoadCamera');
 $lastRoadCamera = null;
 $hudShown = false;
+$checkpointHud = new CheckpointHud;
+$reducedMotion = false;
 // The panel builds its Surface tab once from the appearance settings' groups, ranges, defaults and per-style use.
 (vrzno_env('terrainSurface'))(json_encode(['masks'=>TerrainPhonics\SurfaceLayers::MASKS,'fields'=>TerrainPhonics\SurfaceLayers::FIELDS,
 	'relief'=>TerrainPhonics\SurfaceLayers::RELIEF,'channels'=>TerrainPhonics\SurfaceLayers::CHANNELS,
@@ -189,7 +191,7 @@ $advanceVerification = static function() use ($online,$window,&$verificationTime
 };
 $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	$session, $scene, &$width, &$height, &$dirty, &$generation, &$frameSeconds, &$displayTerrain, &$pendingEdit, &$hiddenGates,
-	&$heldKeys, &$heldPad, &$menuPad, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, $readInput, $startSearchTimer, &$lastAuthoringFrame,
+	&$heldKeys, &$heldPad, &$menuPad, &$reducedMotion, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, $readInput, $startSearchTimer, &$lastAuthoringFrame,
 	$pauseMenu, &$survey, &$surveyId, $journeyAtlas, $atlasResult, $online, $window, $advanceVerification, &$verificationTimer
 ): bool {
 	$frameSeconds = max(0.0, $elapsed);
@@ -265,6 +267,7 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	// The page sends the pad only when it changes; a pad at rest arrives as an empty list.
 	if(isset($input['pad'])) $heldPad = is_array($input['pad']) && array_filter($input['pad']) ? $input['pad'] : [];
 	// The page sends the pause menu's pad buttons only when they change.
+	if(isset($input['reducedMotion'])) $reducedMotion = (bool)$input['reducedMotion'];
 	if(isset($input['menuPad']) && is_array($input['menuPad'])) $menuPad = $input['menuPad'];
 	// The open pause menu takes the keys, pad and pointer itself. Only page values, such as the input device, pass.
 	$menuOpen = $pauseMenu->menu->isOpen;
@@ -443,7 +446,7 @@ $engine->start(
 	static function(Engine $engine, float $alpha) use (
 		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
-		&$carLamps, &$spotLights, &$shotAlpha, &$trailRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
+		&$carLamps, &$spotLights, &$shotAlpha, &$trailRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
 		$pauseMenu, &$displayTerrain, $journeyAtlas, $atlasResult
 	): void {
 		$tape = $liveSession->demo;
@@ -616,8 +619,6 @@ $engine->start(
 			$waterRace = $craft && $raceGuidance && $session->usingFloodedCircuit();
 			$instrumentSize = $car || $craft ? (int)round(min(320, $width*.36, $height*.40)) : null;
 			$frame = $jet || $car || $craft ? ['width'=>$width,'height'=>$height,'vehicle'=>$session->mode,'traffic'=>$traffic] : null;
-			if($frame !== null && ($split = $session->checkpointReadout($sample === null ? null : $events)) !== null)
-				$frame['checkpoint'] = $split;
 			$wide = $jet ? $session->jetWideMap : $car && $session->carWideMap;
 			$showMap = $waterRace || $wide || ($jet ? $session->jetMap : $car && $session->carMap);
 			if($showMap)
@@ -632,6 +633,10 @@ $engine->start(
 						'journeyGeneration'=>$car && isset($session->landscape->recipe()['join']) ? $session->generation : null,
 						'mileMarkers'=>$journeySigns->mileMarkers(),
 						'showRoute'=>$raceGuidance, 'markers'=>($events['sites'] ?? $session->delivery?->sites()) ?: ($target === null ? [] : [$target])];
+			}
+			if($frame !== null && (!$liveSession->menu || $pauseMenu->screenshotView())) {
+				$split = $session->checkpointReadout($sample === null ? null : $events);
+				if($split !== null) $checkpointHud->draw($split,$width,$height,$reducedMotion);
 			}
 			// The pause menu draws last, over the frozen frame and its charts.
 			$pauseMenu->render($width, $height, $session->inputTheme);
@@ -687,12 +692,15 @@ $engine->start(
 				$status['journeyNetwork'] = $lastJourneyPlan === null ? null
 					: ['plan'=>$lastJourneyPlan,'nodes'=>$session->journeyNodes()];
 			}
+			$split = $session->checkpointReadout($sample === null ? null : $events);
+			if($split !== null)
+				$status['checkpointAnnouncement'] = ($split['finish'] ? 'FINISH ' : 'CHECKPOINT ').CheckpointHud::clock($split['seconds']);
 			$publish(json_encode($status, JSON_THROW_ON_ERROR));
 			$lastStatus = $now;
 			$statusPending = $urgentStatus = false;
 		}
 	},
-	static function() use ($engine, $session, $scene, &$playback, $stopSearchTimer, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, $pauseMenu, $journeyAtlas, $window, &$verificationTimer): void {
+	static function() use ($engine, $session, $scene, &$playback, $stopSearchTimer, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$checkpointHud, $pauseMenu, $journeyAtlas, $window, &$verificationTimer): void {
 		if($verificationTimer !== null) $window->clearInterval($verificationTimer);
 		$journeyAtlas->cancel();
 		$stopSearchTimer();
@@ -705,6 +713,7 @@ $engine->start(
 		$shadow?->close();
 		$grass?->close();
 		$beacon?->close(); $arrow?->close();
+		$checkpointHud->close();
 		$pauseMenu->release();
 		$gates->release();
 		$curveSigns->close();
@@ -712,7 +721,7 @@ $engine->start(
 		$playback?->close();
 		$scene->close(); $session->close();
 	},
-	static function() use ($scene, $session, &$playback, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$dirty, $pauseMenu): void {
+	static function() use ($scene, $session, &$playback, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$dirty, &$checkpointHud, $pauseMenu): void {
 		foreach($models as $model) $model->close();
 		$models = [];
 		$tracers?->close(); $tracers = null;
@@ -726,6 +735,7 @@ $engine->start(
 		$grass = null;
 		$beacon?->close(); $beacon = null;
 		$arrow?->close(); $arrow = null;
+		$checkpointHud->close(); $checkpointHud = new CheckpointHud;
 		$pauseMenu->release();
 		$gates->release();
 		$curveSigns->close();

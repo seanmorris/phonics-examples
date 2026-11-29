@@ -1381,7 +1381,30 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 });
 
 test('the checkpoint readout wipes in, flashes the time, and clears after the finish', async({page}) => {
+	await page.emulateMedia({reducedMotion: 'no-preference'});
 	await page.setViewportSize({width: 960, height: 600});
+	// Observe the actual uniform and instanced draw issued to the terrain canvas.
+	await page.addInitScript(() => {
+		const gl = WebGL2RenderingContext.prototype;
+		const location = gl.getUniformLocation, uniform = gl.uniform3f, draw = gl.drawArraysInstanced;
+		const phases = new WeakSet();
+		let frame = null;
+		window.checkpointDraws = [];
+		gl.getUniformLocation = function(program, name) {
+			const loc = location.call(this, program, name);
+			if(loc && name === 'checkpointPhase') phases.add(loc);
+			return loc;
+		};
+		gl.uniform3f = function(loc, title, time, alpha) {
+			if(phases.has(loc)) frame = [title, time, alpha];
+			return uniform.call(this, loc, title, time, alpha);
+		};
+		gl.drawArraysInstanced = function(mode, first, count, instances) {
+			if(frame) window.checkpointDraws.push([...frame, instances]);
+			frame = null;
+			return draw.call(this, mode, first, count, instances);
+		};
+	});
 	await boot(page);
 	const world = fixture();
 	world.settings.waterLevel = -5;
@@ -1405,36 +1428,33 @@ test('the checkpoint readout wipes in, flashes the time, and clears after the fi
 	const panel = page.locator('.terrain-panel[open] > summary');
 	if(await panel.count()) await panel.click();
 	const banner = page.locator('[data-split-time]');
-	await expect(banner).toBeHidden();
-	await banner.evaluate(panel => {
-		const [title, time] = panel.querySelectorAll('canvas');
-		window.splitPhases = {};
-		new MutationObserver(() => {
-			if(panel.hidden) return;
-			const label = panel.getAttribute('aria-label').split(' ')[0];
-			const phases = window.splitPhases[label] ??= {};
-			if(title.style.clipPath.startsWith('inset(')) phases.wipeTitle = true;
-			if(time.style.clipPath.startsWith('inset(')) phases.wipeTime = true;
-			if(time.style.opacity === '0.25') phases.flash = true;
-			if(phases.flash && time.style.opacity === '1' && time.style.clipPath === 'none') phases.hold = true;
-		}).observe(panel, {subtree: true, attributes: true});
-	});
+	await expect(banner).toHaveText('');
+	await expect(banner.locator('canvas')).toHaveCount(0);
 	await view.evaluate(el => el.terrainSandboxDebug.keys({KeyW: true}));
 	try
 	{
-		await expect(banner).toHaveAttribute('aria-label', /^CHECKPOINT \d+:\d{2}\.\d{2}$/);
-		await expect(banner).toHaveAttribute('aria-label', /^FINISH \d+:\d{2}\.\d{2}$/);
+		await expect(banner).toHaveText(/^CHECKPOINT \d+:\d{2}\.\d{2}$/);
+		await expect(banner).toHaveText(/^FINISH \d+:\d{2}\.\d{2}$/);
 		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
-		await expect(banner).toBeVisible();
-		await expect(banner).toBeHidden({timeout: slow(20_000)});
+		await expect(banner).toHaveText('', {timeout: slow(20_000)});
 	}
 	finally
 	{
 		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
 	}
-	const phases = await page.evaluate(() => window.splitPhases);
-	expect(phases.CHECKPOINT.wipeTitle && phases.CHECKPOINT.wipeTime).toBe(true);
-	expect(phases.FINISH).toEqual({wipeTitle: true, wipeTime: true, flash: true, hold: true});
+	const draws = await page.evaluate(() => window.checkpointDraws);
+	// 7 clock glyphs at these times, plus the letters in CHECKPOINT or FINISH.
+	for(const label of ['CHECKPOINT', 'FINISH']) {
+		const frames = draws.filter(([, , , instances]) => instances === label.length + '0:00.00'.length);
+		expect(frames.some(([title, time]) => title > 0 && title < 1 && time < title)).toBe(true);
+		expect(frames.some(([title, time]) => title === 1 && time > 0 && time < 1)).toBe(true);
+		const flash = frames.findIndex(([, , alpha]) => alpha === .25);
+		expect(flash).toBeGreaterThan(-1);
+		expect(frames.slice(flash + 1).some(([title, time, alpha]) => title === 1 && time === 1 && alpha === 1)).toBe(true);
+	}
+	const count = draws.length;
+	await page.waitForTimeout(250);
+	expect(await page.evaluate(() => window.checkpointDraws.length)).toBe(count);
 });
 
 test('the local racer records checkpoint and finish splits in the packaged sandbox', async({page}) => {
@@ -4802,7 +4822,7 @@ test('a Journey layer plots its own square and jumps to its surveyed checkpoints
 	try
 	{
 		await expect.poll(async() => (await status(page)).journeySplit?.label).toBe('Journey split');
-		await expect(page.locator('[data-split-time]')).toHaveAttribute('aria-label', /^CHECKPOINT /);
+		await expect(page.locator('[data-split-time]')).toHaveText(/^CHECKPOINT /);
 	}
 	finally
 	{

@@ -235,6 +235,7 @@ export function activate({module, canvas, session, services})
 	const pending = frame.querySelector('[data-pending]');
 	const roadPreview = frame.querySelector('[data-road-preview]');
 	const race = frame.querySelector('[data-race]');
+	const announcement = frame.querySelector('[data-split-time]');
 	let finishTimer = null;
 
 	const credit = frame.querySelector('[data-music-credit]');
@@ -1132,6 +1133,9 @@ export function activate({module, canvas, session, services})
 	let previousMenuPad = '';
 	let backShortcut = false, musicShoulders = 0;
 
+	const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+	motionPreference.addEventListener('change', () => { previousViewport = undefined; }, {signal});
+
 	shell.bridge('terrainInput', () => {
 		const viewport = view.viewport();
 		const held = Object.keys(keys).filter(key => keys[key]).join(',');
@@ -1243,7 +1247,11 @@ export function activate({module, canvas, session, services})
 		if(journeyRequest === 'queued' && actions.some(action => action.type === 'journey-build'))
 		journeyRequest = 'sent';
 
-		if(viewport !== previousViewport) packet.viewport = JSON.parse(viewport);
+		if(viewport !== previousViewport)
+		{
+			packet.viewport = JSON.parse(viewport);
+			packet.reducedMotion = motionPreference.matches;
+		}
 
 		if(padKey !== previousPad) packet.pad = pad.some(value => value !== 0) ? pad : [];
 
@@ -1832,6 +1840,8 @@ export function activate({module, canvas, session, services})
 			planner.sync(state, activeNetwork, journeyRequest);
 
 			updateRace(race, state, finishTimer !== null);
+			const label = state.checkpointAnnouncement ?? '';
+			if(label !== announcement.textContent) announcement.textContent = label;
 		}
 	});
 
@@ -3145,10 +3155,7 @@ function markup(journeyMarkup)
 	.terrain-sandbox button,.terrain-sandbox select,.terrain-sandbox input[type=number],.terrain-sandbox input[type=text]{box-sizing:border-box;background:#244437;color:#fff;border:1px solid #658271;border-radius:6px;min-height:34px;padding:5px 9px;font:inherit}
 	.terrain-sandbox button{cursor:pointer}.terrain-sandbox button:hover{background:#355e4b}.terrain-sandbox button:disabled{opacity:.45;cursor:default}.terrain-sandbox :focus-visible{outline:2px solid #efc275;outline-offset:2px}.terrain-sandbox input{accent-color:#e5bc75}.terrain-sandbox input[type=range]{min-width:0;width:100%}@media(pointer:coarse){.terrain-sandbox input[type=range]{min-height:32px}}
 	.terrain-note{color:#bdd2c7}.terrain-check{display:flex;align-items:center;gap:8px}.terrain-hud{position:absolute;left:16px;bottom:16px;box-sizing:border-box;max-width:calc(100% - 32px);pointer-events:none;text-shadow:0 1px 4px #000;background:#102822ac;border-radius:8px;padding:10px 12px}.terrain-hud p{margin:2px 0}.terrain-hud pre{font:11px/1.5 ui-monospace,monospace;color:#c1d4c6;margin:8px 0 0;white-space:pre-wrap}.terrain-pending{color:#efc275}.terrain-race{font-variant-numeric:tabular-nums;font-weight:600;color:#fff}.terrain-sizes{white-space:pre-line}.terrain-sandbox [hidden]{display:none!important}
-	.terrain-split-time{position:absolute;z-index:1;top:calc(12px + min(166px,18.2cqh,27.2cqw));left:50%;transform:translateX(-50%);display:grid;justify-items:center;gap:clamp(2px,.5cqh,6px);pointer-events:none}
-	.terrain-split-time canvas{display:block;width:auto;max-width:90cqw;object-fit:contain}
-	.terrain-split-time canvas:first-child{height:clamp(16px,3.5cqh,32px)}
-	.terrain-split-time canvas:last-child{height:clamp(28px,6.8cqh,66px)}
+	.terrain-split-time{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 	[data-journey-sign]{color:#ffe1a2;font-weight:600}
 	[data-journey-progress]:empty,[data-journey-error]:empty{display:none}
 	.terrain-panel{
@@ -3631,5 +3638,5 @@ function markup(journeyMarkup)
 	<p class="terrain-note">D-pad ↑ boards the F5, ← boards the car and → boards the watercraft. In the F5, ↑ cycles targets. On the watercraft, ↓ returns to free flight. Novice uses RT/LT for speed. Expert uses LT/RT for rudder and Y/B for speed. Tap Back for handling, Back + ↓ for free flight, or Back + Y to reset the race. Hold Back and tap L1/LB for the previous track or R1/RB for the next. Click the right stick to return to the road during a race or landscape journey. Start opens the pause menu.</p>
 	</details><details><summary>Credits</summary><p class="terrain-note">Watercraft adapted from <a href="https://sketchfab.com/3d-models/jetski-15e79c65f67a468592cdc2ac1f5b389b" target="_blank" rel="noopener">Jetski by Futurealiti</a>  · Car adapted from <a href="https://sketchfab.com/3d-models/ferrari-testarossa-84-low-poly-2eb128eab34a4c25bfcdb2d75152d31a" target="_blank" rel="noopener">Ferrari-Testarossa-84-low-poly by XGLOL235</a> · Aircraft adapted from <a href="https://sketchfab.com/3d-models/f5-8089d66a8a8748b2a4b049b3c06f6a02" target="_blank" rel="noopener">F5 by manilov.ap</a> · <a href="https://sketchfab.com/3d-models/cc0-balloon-6068c15b20bc4d9689c72b9e15a78891" target="_blank" rel="noopener">Balloon by plaggy</a> · Adapted from <a href="https://sketchfab.com/3d-models/beach-ball-low-poly-609035202d29492bba35e1103ba27580" target="_blank" rel="noopener">Beach Ball Low-poly by MaX3Dd</a> · Race gates adapted from <a href="https://sketchfab.com/3d-models/finish-line-70aecb6bac234266bdebd22322396caa" target="_blank" rel="noopener">Finish Line by Kemal Çolak</a> and <a href="https://sketchfab.com/3d-models/davita-finish-line-2020-003d816301084f719897503bdb4ffbc3" target="_blank" rel="noopener">Davita Finish-Line 2020 by BrandXR</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. <a href="https://sketchfab.com/3d-models/heatseeker-air-air-missile-e9c5bba6f3b34f73b22961a726667856" target="_blank" rel="noopener">Projectile by Martini-SF</a> · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>. HUD reference: Airforce Delta, Konami.</p></details>
 	</section>
-	</div></div></details><p class="terrain-menu-live" data-menu-live aria-live="polite"></p><output class="terrain-demo-status" data-demo-status aria-live="off" hidden></output><output class="terrain-split-time" data-split-time hidden><canvas aria-hidden="true"></canvas><canvas aria-hidden="true"></canvas></output><div class="terrain-hud"><p data-journey-sign hidden></p><p data-status role="status">Preparing the landscape…</p><p class="terrain-race" data-race hidden></p><p class="terrain-pending" data-pending>Preparing terrain…</p><pre data-diagnostics></pre></div>`;
+	</div></div></details><p class="terrain-menu-live" data-menu-live aria-live="polite"></p><output class="terrain-demo-status" data-demo-status aria-live="off" hidden></output><output class="terrain-split-time" data-split-time aria-live="polite" aria-atomic="true"></output><div class="terrain-hud"><p data-journey-sign hidden></p><p data-status role="status">Preparing the landscape…</p><p class="terrain-race" data-race hidden></p><p class="terrain-pending" data-pending>Preparing terrain…</p><pre data-diagnostics></pre></div>`;
 }
