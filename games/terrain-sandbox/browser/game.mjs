@@ -1750,6 +1750,7 @@ export function activate({module, canvas, session, services})
 				worldSize.value = size;
 
 				const fields = shorelineFields({...defaults, ...state.recipe});
+
 				for(const key of Object.keys(defaults))
 				setFieldValue(
 					frame.querySelector(`[name="${key}"]`)
@@ -2534,14 +2535,16 @@ function raceClock(seconds, digits = 2)
 	return minutes ? `${minutes}:${rest.padStart(digits + 3, '0')}` : `${rest} s`;
 }
 
-/** Read only the recipe controls; presentation settings travel through their own input channel. */
+/** Present the inland bearing as a shoreline angle on the map. */
 function shorelineFields(recipe)
 {
 	// The recipe stores an inland bearing in seed space. The Lab shows the shoreline in world space.
 	const angle = recipe.coastBearing + recipe.domainRotation - 90;
+
 	return {...recipe, coastBearing: angle % 360};
 }
 
+/** Read the recipe controls in the units used by the engine. */
 function generationValues(frame)
 {
 	const result = {
@@ -3598,6 +3601,7 @@ function markup(journeyMarkup, grassMarkup)
 		, ['autumn-folds', 'Autumn Folds']
 		, ['namib-coast', 'Namib Coast']
 		, ['black-sand-coast', 'Black Sand Coast']
+
 		, ['yardang-desert', 'Yardang Desert']
 		, ['rice-terraces', 'Rice Terraces']
 		, ['boreal-lakes', 'Boreal Lakes']

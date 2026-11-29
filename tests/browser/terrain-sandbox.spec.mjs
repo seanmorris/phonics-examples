@@ -4323,15 +4323,18 @@ test('a coastal angle and offset survive reload and reset on a new canyon', asyn
 	const offset = page.getByLabel('Shoreline offset · mi');
 	await expect(angle).toHaveValue('0');
 	await expect(offset).toHaveValue('0');
+
 	await angle.fill('27');
 	await offset.fill('0.5');
 	await press(page, 'generate');
 	await expect.poll(async() => (await status(page)).recipe.coastBearing).toBe(27);
 	const document = await save(page);
 	expect(document.landscape.recipe.coastOffset).toBeCloseTo(804.672, 6);
+
 	await load(page, document);
 	await expect(angle).toHaveValue('27');
 	await expect(offset).toHaveValue('0.5');
+
 	await page.locator('[name="preset"]').selectOption('canyon');
 	await press(page, 'generate');
 	await expect.poll(async() => (await status(page)).recipe.surround).toBe('plateau');
