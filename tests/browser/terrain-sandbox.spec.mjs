@@ -21,16 +21,20 @@ const control = (page, action) => page.locator(`.terrain-sandbox [data-action="$
  */
 const field = async (page, selector) => {
 	const control = page.locator(selector).first();
-	const section = await control.evaluate(element => element.closest('[role="tabpanel"]')?.id ?? '');
 
-	if(section)
+	const [section, inLab] = await control.evaluate(
+		element => [element.closest('[role="tabpanel"]')?.id ?? '', Boolean(element.closest('.terrain-panel'))]
+	);
+
+	// The foot of the bar holds controls that belong to no page. They only need the bar open.
+	if(inLab)
 	{
 		const collapsed = page.locator('.terrain-panel:not([open]) > summary');
 
 		if(await collapsed.count()) await collapsed.click();
-
-		await labTab(page, page.locator(`.terrain-sandbox [aria-controls="${section}"]`));
 	}
+
+	if(section) await labTab(page, page.locator(`.terrain-sandbox [aria-controls="${section}"]`));
 
 	return page.locator(selector);
 };
@@ -160,7 +164,7 @@ async function save(page)
 
 async function stroke(page, tool, x = .5, y = .5)
 {
-	await (await field(page, '[data-value="tool"]')).selectOption(tool);
+	await (await field(page, `[data-tool-pick="${tool}"]`)).click();
 	await expect.poll(async() => (await status(page)).settings.tool).toBe(tool);
 	const before = (await status(page)).revision;
 	await page.locator('.terrain-panel > summary').click();
@@ -2280,7 +2284,7 @@ test.describe('on a touchscreen', () => {
 	test('a finger drags to look, taps to use the tool, and reads a touch hint', async({page}) => {
 		await page.goto('/games/terrain-sandbox/');
 		await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
-		await (await field(page, '[data-value="tool"]')).selectOption('raise');
+		await (await field(page, '[data-tool-pick="raise"]')).click();
 		await page.locator('.terrain-panel > summary').click();
 		const box = await canvas(page).boundingBox();
 		const x = box.x + box.width / 2, y = box.y + box.height * .6;
@@ -2963,7 +2967,7 @@ test('terrain brushes, undo, roads, files, and craft share complete terrain revi
 	await stroke(page, 'smooth', .55, .4);
 	await stroke(page, 'flatten', .45, .6);
 	await stroke(page, 'lower', .5, .5);
-	await (await field(page, '[data-value="tool"]')).selectOption('road');
+	await (await field(page, '[data-tool-pick="road"]')).click();
 	await expect.poll(async() => (await status(page)).settings.tool).toBe('road');
 	await page.locator('.terrain-panel > summary').click();
 	const box = await canvas(page).boundingBox();
@@ -3229,22 +3233,31 @@ test('gates and balloons are placed from Play, and Settings holds the controls, 
 
 	// The Drive page does the same for balloons, and choosing one tool lets go of the other.
 	await pick('gate').click();
-	await labPage(page, 'Explore');
+	await labPage(page, 'Drive');
 	await expect(page.locator('[data-balloon-tool]')).toBeHidden();
 	await pick('balloon').click();
 	await expect.poll(async() => (await status(page)).settings.tool).toBe('balloon');
 	await expect(page.locator('[data-balloon-tool] [data-value="balloonTool"]')).toBeVisible();
 	await expect(pick('gate')).toHaveAttribute('aria-pressed', 'false');
 
-	// The Sculpt page's list offers the sculpting tools only, and still shows whichever tool is in hand.
-	await labPage(page, 'Shape');
+	// The Sculpt page shows its tools as a row of buttons, of which one at most is pressed. They hold their tool when
+	// pressed again, and Move view lets go of any tool.
+	await labPage(page, 'Sculpt');
+	const tools = page.locator('#terrain-section-shape .lab-tools [data-tool-pick]');
+	await expect(tools).toHaveText(['Move view', 'Raise', 'Lower', 'Flatten', 'Smooth', 'Crater', 'Paint', 'Road points']);
+	await expect(tool).toBeHidden();
 	await expect(tool).toHaveValue('balloon');
-	await expect(tool.locator('option:not([hidden])')).toHaveText(
-		['Navigate', 'Raise', 'Lower', 'Flatten', 'Smooth', 'Crater', 'Paint material', 'Road control points']
-	);
-	await tool.selectOption('raise');
+	await expect(page.locator('#terrain-section-shape [data-tool-pick][aria-pressed="true"]')).toHaveCount(0);
+	await pick('raise').click();
+	await expect.poll(async() => (await status(page)).settings.tool).toBe('raise');
+	await expect(pick('raise')).toHaveAttribute('aria-pressed', 'true');
 	await expect(pick('balloon')).toHaveAttribute('aria-pressed', 'false');
-	await tool.selectOption('navigate');
+	await pick('raise').click();
+	await expect(pick('raise')).toHaveAttribute('aria-pressed', 'true');
+	await pick('navigate').click();
+	await expect.poll(async() => (await status(page)).settings.tool).toBe('navigate');
+	await expect(pick('navigate')).toHaveAttribute('aria-pressed', 'true');
+	await expect(pick('raise')).toHaveAttribute('aria-pressed', 'false');
 
 	// Demos have a page of their own.
 	await labPage(page, 'Demos');
@@ -3266,6 +3279,62 @@ test('gates and balloons are placed from Play, and Settings holds the controls, 
 	await expect(transport).toBeVisible();
 	await labPage(page, 'Weather');
 	await expect(transport).toBeVisible();
+});
+
+test('the foot of the Lab keeps the file and the view in reach and lists what waits to be applied', async({page}) => {
+	test.setTimeout(slow(180_000));
+	await boot(page);
+	await load(page, fixture());
+	const foot = page.locator('.terrain-sandbox .lab-foot');
+	const waiting = foot.locator('[data-lab-waiting]');
+
+	// Save, Load and Home view are on every page, and nothing waits at first.
+	for(const name of ['Weather', 'Race', 'Settings', 'Landscape'])
+	{
+		await labPage(page, name);
+		await expect(foot.getByRole('button')).toHaveText(['Save file', 'Load file', 'Home view']);
+	}
+
+	await expect(waiting).toBeHidden();
+	await expect(page.locator('#terrain-section-landscape [data-action="generate"]')).toBeVisible();
+	await expect(page.locator('#terrain-section-landscape [data-action="save"]')).toHaveCount(0);
+
+	// A changed landform setting waits for Generate, and says so on every page. Putting it back stops the wait.
+	const seed = page.locator('[name="seed"]');
+	const first = await seed.inputValue();
+	await seed.fill('another-shore');
+	const landform = waiting.locator('[data-waiting="landform"]');
+	await expect(landform).toBeVisible();
+	await expect(landform).toContainText('Landform settings changed');
+	await seed.fill(first);
+	await expect(waiting).toBeHidden();
+	await seed.fill('another-shore');
+	await labPage(page, 'Sky');
+	await expect(landform).toBeVisible();
+
+	// Its button generates from where you are, and the new land has nothing waiting.
+	const generation = (await status(page)).generation;
+	await landform.getByRole('button', {name: 'Generate now', exact: true}).click();
+	await expect.poll(async() => (await status(page)).generation, {timeout: slow(90_000)}).toBe(generation + 1);
+	expect((await status(page)).recipe.seed).toBe('another-shore');
+	await expect(waiting).toBeHidden();
+
+	// Material layers that were edited wait for Apply layers, and the foot applies them too.
+	await labPage(page, 'Surface');
+	await page.locator('[data-layer-add]').click();
+	const layers = waiting.locator('[data-waiting="layers"]');
+	await expect(layers).toBeVisible();
+	const count = (await status(page)).surfaceLayers.length;
+	await labPage(page, 'Weather');
+	await layers.getByRole('button', {name: 'Apply', exact: true}).click();
+	await expect.poll(async() => (await status(page)).surfaceLayers.length).toBe(count + 1);
+	await expect(waiting).toBeHidden();
+
+	// Save works from any page, with the bar open or sent away.
+	await page.locator('.terrain-panel > summary').click();
+	await expect(page.locator('.terrain-panel')).not.toHaveAttribute('open', '');
+	const file = await save(page);
+	expect(file.landscape.recipe.seed).toBe('another-shore');
 });
 
 test('surface title-bar eyes toggle the rendered layer independently of its editor', async({page}) => {

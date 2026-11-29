@@ -9,7 +9,7 @@ Start with these:
 1. **Pick a landscape.** On the **Landscape** tab, choose one of 28 presets and select **Generate**.
 2. **Drive it.** Under **Play → Drive**, choose **Drive car**, or press **C**. The car reaches 240 mph. Hold the handbrake and the nitrous together to slide it through a bend without losing speed.
 3. **Race it.** In free flight, open **Roads → Circuit generator** and choose **Find circuit near camera**. The sandbox searches the terrain for a closed course. **Apply dry course** lays the road and sets the gates. **Watch CPU racer** puts the computer in the same car.
-4. **Change it.** Raise a hill, dig a crater or lay your own road under **Terrain → Shape**. The ground under your wheels changes with what you see.
+4. **Change it.** Raise a hill, dig a crater or lay your own road under **Terrain → Sculpt**. The ground under your wheels changes with what you see.
 
 [How the sandbox works](how-it-works.md) explains how PHP and the GPU share one surface, and how the computer driver plans a lap.
 
@@ -17,7 +17,7 @@ Start with these:
 
 The Landscape Lab is the bar on the right edge. A strip down its inner edge lists six areas, and the row of tabs under the title lists the pages of the area you chose.
 
-- **Terrain**: **Landscape** generates terrain and saves or loads it. **Shape** holds the sculpting and painting tools and road placement.
+- **Terrain**: **Landscape** generates terrain. **Sculpt** holds the sculpting and painting tools and road placement.
 - **Roads**: **Roads** opens a zoomable terrain map for editing a route, its curves and its elevation profile, and finds circuits. **Journey** plans a drive across several landscapes.
 - **Surface**: **Surface** sets terrain colors, relief and paint inks. **Water** sets the water.
 - **Sky**: **Sky** sets the sun, stars and atmosphere. **Weather** sets cloud, rain, snow, lightning and fireworks.
@@ -25,6 +25,10 @@ The Landscape Lab is the bar on the right edge. A strip down its inner edge list
 - **Settings**: your controls, the display and the music volume.
 
 Click an area, then a tab, or move between an area's tabs with the arrow keys, **Home** and **End**. Each area returns to the page it last showed, and the bar opens on the page you used last. Click the round handle beside the bar or press **H** to slide it away. The handle stays in the top corner, and clicking it brings the bar back. Drag the bar's inner edge to make it wider or narrower. A double click on that edge returns its own width.
+
+The foot of the bar is the same on every page. It has **Save file**, **Load file** and **Home view**. Some changes take effect only when you apply them: landform settings wait for **Generate**, edited material layers for **Apply layers**, and an edited road for **Apply road**. While one of these waits, the foot says so and offers the button, whichever page you are on.
+
+Each group of controls shows the few that most people touch. The rest are under a **More** heading that opens when you click it.
 
 The top left of the view lists the controls for what you are doing, drawn as the buttons of the device you used last: the keyboard, an Xbox, PlayStation or other gamepad, or a touchscreen. Switching devices switches the list. The F5's cockpit view hides it behind its own instruments.
 
@@ -124,7 +128,7 @@ In **Sky → Stars**, **Star brightness** also sets when the first stars appear.
 
 ## Change the weather
 
-Open **Landscape Lab → Sky → Weather** and choose **Cloudy**, **Rain**, **Snow**, or **Storm**. Cloud cover controls how much sky the deck occupies. Altitude sets its height above sea level. Wind heading is the direction the clouds and precipitation travel, with 0° pointing north. Cloud shadow sets how much direct sunlight broken cloud blocks. As cover rises from 55% to 95% the deck comes to block all of it, so under a closed deck the light is even: slopes lose their bright and dark sides, and hills stop casting sun shadows. Light through the cloud sets how much of the blocked sunlight comes back as that even light. **Storm darkness** makes the deck heavy: at 0% a closed deck is a mild overcast, and as it rises the cloud base turns toward charcoal and the land, the haze over distant ground, the horizon, and the rain all darken with it, down to near night at 100%. **Storm** starts at 65%, and the other presets return it to 0%.
+Open **Landscape Lab → Sky → Weather** and choose **Cloudy**, **Rain**, **Snow**, or **Storm**. Cloud cover controls how much sky the deck occupies. Altitude sets its height above sea level. Wind heading is the direction the clouds and precipitation travel, with 0° pointing north. The next three controls are under **More cloud settings**. Cloud shadow sets how much direct sunlight broken cloud blocks. As cover rises from 55% to 95% the deck comes to block all of it, so under a closed deck the light is even: slopes lose their bright and dark sides, and hills stop casting sun shadows. Light through the cloud sets how much of the blocked sunlight comes back as that even light. **Storm darkness** makes the deck heavy: at 0% a closed deck is a mild overcast, and as it rises the cloud base turns toward charcoal and the land, the haze over distant ground, the horizon, and the rain all darken with it, down to near night at 100%. **Storm** starts at 65%, and the other presets return it to 0%.
 
 Full rain wets dry ground in 20 seconds. Full snow covers level ground in one minute and leaves exposed rock on steep faces. Choose **Clear** to stop precipitation and watch existing snow melt and the ground dry. **Reset ground** removes both immediately. **Snow on the ground** and **Wetness of the ground** set each outright, without waiting for the weather to bring them, and the weather carries on from there. Check **Hold the ground as it is** to keep the wetness and snow where they are whatever the weather. **Most snow on roads** caps how white the pavement gets: at 100% roads fill in with the ground, and at 0% they stay clear while snow builds up beside them. Pausing freezes the weather. Landscape saves and demo recordings retain it.
 
@@ -132,7 +136,7 @@ Full rain wets dry ground in 20 seconds. Full snow covers level ground in one mi
 
 **Storm** adds lightning to heavy rain. **How often it strikes** sets the rate, and lightning needs cloud to strike from. Each bolt lands on the highest ground near where it leaves the cloud, so hilltops and ridges are hit most. While a bolt is lit the cloud around it glows, and the land and the rest of the cloud go dark against it. **Strike ahead** calls a single bolt down 1,200 meters (about three quarters of a mile) in front of the camera. A demo replays the same strikes it recorded.
 
-The rest of the Lightning controls shape the strike. **Strike lasts** stretches its flashes from 0.3 to 2 seconds. **Land and cloud darken** sets how dark everything but the lit cloud goes, and **Glow in the cloud** how brightly the cloud lights up around the bolt. **Flash lights the land** swaps the even darkening for the strike's own light: at 100% the ground facing the bolt lights up, hills and cliffs cast shadows away from it, and the rest goes dark. The car, signs, and gates are not lit by the flash. **Bolt thickness**, **Zigzag**, and **Forks** change the bolt itself: at 0% Zigzag it is a straight line, and at 0% Forks a single channel. **Reach for high ground** is how far a strike may move to find a hilltop; at 0 it lands straight below where it left the cloud. **Color** tints the bolt's glow and the lit cloud.
+The rest of the Lightning controls are under **More lightning settings** and shape the strike. **Strike lasts** stretches its flashes from 0.3 to 2 seconds. **Land and cloud darken** sets how dark everything but the lit cloud goes, and **Glow in the cloud** how brightly the cloud lights up around the bolt. **Flash lights the land** swaps the even darkening for the strike's own light: at 100% the ground facing the bolt lights up, hills and cliffs cast shadows away from it, and the rest goes dark. The car, signs, and gates are not lit by the flash. **Bolt thickness**, **Zigzag**, and **Forks** change the bolt itself: at 0% Zigzag it is a straight line, and at 0% Forks a single channel. **Reach for high ground** is how far a strike may move to find a hilltop; at 0 it lands straight below where it left the cloud. **Color** tints the bolt's glow and the lit cloud.
 
 ## Adjust the water
 

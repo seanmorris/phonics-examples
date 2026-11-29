@@ -1,6 +1,6 @@
 # Shape a landscape
 
-Choose a tool under **Shape the ground**, then click the terrain. Each click creates one transaction, allowing deliberate edits without filling history with a brush operation every frame. Right-drag still looks around.
+Choose a tool under **Terrain → Sculpt**, then click the terrain. Each click creates one transaction, allowing deliberate edits without filling history with a brush operation every frame. Right-drag still looks around.
 
 Preset landform measurements display rounded imperial values. Generate uses the original recipe for every field you leave untouched.
 
@@ -57,7 +57,7 @@ Picking distant ground can take a moment. The exact intersection search runs in 
 
 ## Grade a road
 
-Under **Terrain → Shape**, select **Road control points**, then click at least two points on the ground. Each point captures its ground elevation and the selected road offset. The points become the **New road** on the **Roads** tab; choose **Shape and apply in Roads** to set their heights, curves, banks and dimensions there.
+Under **Terrain → Sculpt**, press **Road points**, then click at least two points on the ground. Each point captures its ground elevation and the selected road offset. The points become the **New road** on the **Roads** tab; choose **Shape and apply in Roads** to set their heights, curves, banks and dimensions there.
 
 Numbered points and a connecting line preview the route in the view. They move with the camera and disappear when behind it; the overlay does not intercept clicks.
 
@@ -69,7 +69,7 @@ Open **Roads** to see the route on a north-up terrain map. The cyan dot marks th
 
 Select a numbered point to drag it or enter its coordinates. A newly placed ground point follows the terrain when dragged. Set its elevation to take control of the grade on both adjoining spans. Moving a point on an applied road keeps its elevation. **Set to ground** samples the current surface and marks the point for terrain fitting with other ground points. The square handles control the incoming and outgoing curve. Under **Curve handles**, change their horizontal or vertical offsets to shape a bend, crest or dip. Editing a handle’s vertical offset gives you control of that span. **Use automatic handle** restores the tangent on that side. In **Place points**, click a curve to insert a control point at that spot, or click open ground to extend the road. Splitting an applied curve preserves its bend, elevation and bank. A point inserted between two new ground points picks up the terrain elevation. In **Select / pan**, click the curve and choose **Split curve** for the same result.
 
-The elevation profile shows the draft before you apply it and the fitted grade afterward. Bank tilts the road across its width. **Apply road** commits the changes in the original road's place, including its charcoal pavement and 40 cm ochre centerline. The centerline alternates 10 feet of paint with a 10-foot gap along the curve. Solid white lines follow both edges of the pavement. After sunset the white lines and ochre dashes glow faintly. Undo and redo are under **Shape**. Saving the landscape preserves the points, handles and edit history.
+The elevation profile shows the draft before you apply it and the fitted grade afterward. Bank tilts the road across its width. **Apply road** commits the changes in the original road's place, including its charcoal pavement and 40 cm ochre centerline. The centerline alternates 10 feet of paint with a 10-foot gap along the curve. Solid white lines follow both edges of the pavement. After sunset the white lines and ochre dashes glow faintly. Undo and redo are under **Sculpt**. Saving the landscape preserves the points, handles and edit history.
 
 For a manual race, place at least three points along a loop at least 394 ft long. The lap can wind anywhere inside the editable map. Choose **Close loop and create circuit** to grade the road and place the start/finish gate at the first point, followed by ordered checkpoints. Each gate follows the pavement width at its crossing, with about 2.5 ft between each post and the asphalt. You can also select a saved road, reshape it, and use the same button to update its circuit. Long roads prepare over successive frames and stay together as one edit when you save or undo.
 

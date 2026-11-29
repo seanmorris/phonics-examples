@@ -3,7 +3,7 @@ import {PNG} from 'pngjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {slow} from './slow.mjs';
-import {labPage} from './lab.mjs';
+import {labPage, labTab} from './lab.mjs';
 
 const road = {type: 'road', points: [[-46,1,-32],[-8,3,-12],[0,1,35]], width: 12, shoulder: 3};
 const recipe = {preset: 'coast', seed: 'road-lab', worldSize: 256, spacing: 1, heightScale: 0, detailAmplitude: 0};
@@ -73,7 +73,7 @@ test('road eyes, disclosure, deletion and undo are independent', async({page}) =
 	await expect(first).toHaveCount(0);
 	await expect(second).toBeVisible();
 	await expect.poll(async()=>(await status()).revision).toBe(2);
-	await labPage(page, 'Shape');
+	await labPage(page, 'Sculpt');
 	await page.locator('[data-action=undo]').click();
 	await expect.poll(async()=>(await status()).revision).toBe(3);
 	await labPage(page, 'Roads');
@@ -117,7 +117,7 @@ test('a saved road can be inspected, reshaped and reopened on the terrain map', 
 	{
 		if(!await tabs.evaluate(el => el.open)) await tabs.locator('summary').first().click();
 
-		await labPage(page, name[0].toUpperCase() + name.slice(1));
+		await labTab(page, page.locator(`.terrain-sandbox [role="tab"][data-tab="${name}"]`));
 	}
 
 	await canvas.focus();

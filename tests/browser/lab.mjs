@@ -21,10 +21,12 @@ export async function labTab(page, tab)
  * Open one page of the Landscape Lab by the name its tab reads.
  *
  * @param {import('@playwright/test').Page} page The page that shows the sandbox.
- * @param {string} name The page's name, such as Weather.
+ * @param {string} name The page's name as the Lab shows it, such as Weather or Sculpt.
  * @return {Promise<import('@playwright/test').Locator>} The page's tab.
  */
 export function labPage(page, name)
 {
-	return labTab(page, page.locator(`.terrain-sandbox [role="tab"][data-tab="${name.toLowerCase()}"]`));
+	const tab = page.locator('.terrain-sandbox').getByRole('tab', {name, exact: true, includeHidden: true});
+
+	return labTab(page, tab);
 }
