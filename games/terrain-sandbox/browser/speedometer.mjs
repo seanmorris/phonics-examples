@@ -23,6 +23,7 @@ function paintFace(ctx, size, maximum, padding)
 	rim.addColorStop(0, '#6b7075');
 	rim.addColorStop(.42, '#292d31');
 	rim.addColorStop(1, '#141719');
+
 	ctx.fillStyle = rim;
 	ctx.beginPath();
 	ctx.arc(0, 0, 80, 0, 2*Math.PI);
@@ -59,6 +60,7 @@ function paintFace(ctx, size, maximum, padding)
 		const speed = tick * maximum / 24;
 		const angle = dialAngle(speed, maximum), x = Math.cos(angle), y = Math.sin(angle);
 		const major = tick%3 === 0, inner = major ? 61 : 64;
+
 		ctx.strokeStyle = major ? '#f8f9fa' : '#a9afb4';
 		ctx.lineWidth = major ? 1.5 : 1;
 		ctx.beginPath();
@@ -81,6 +83,7 @@ export function activate({module, canvas})
 	const ctx = dial.getContext('2d');
 	const face = document.createElement('canvas');
 	const faceCtx = face.getContext('2d');
+
 	dial.className = 'terrain-speedometer';
 	dial.setAttribute('role', 'img');
 	dial.hidden = true;
@@ -145,6 +148,7 @@ export function activate({module, canvas})
 		ctx.fillStyle = '#ff483f';
 		ctx.fill();
 		ctx.restore();
+
 		ctx.beginPath();
 		ctx.arc(0, 0, 5, 0, 2*Math.PI);
 		ctx.fillStyle = '#d9352e';

@@ -89,12 +89,14 @@ export function activate({module,session,canvas,signal})
 	const media = new RaceMedia(provider);
 	const {frame} = module.terrainRaceHost;
 	overlay.setGameSurface(frame);
+
 	const card = el('section'), preview = el('canvas'), description = el('p'), notice = el('p'), list = el('select');
 	const thumbnails = el('div'), landThumb = el('canvas');
 	thumbnails.className = 'terrain-race-preview';
 	thumbnails.append(landThumb, preview);
 	landThumb.hidden = true;
 	landThumb.setAttribute('aria-label', 'Landscape relief and water');
+
 	const titled = el('h2', 'Circuit racing'), actions = el('div'), ghostActions = el('div'), results = el('div');
 	card.className = 'terrain-race-card';
 	actions.className = ghostActions.className = results.className = 'terrain-race-actions';
@@ -111,18 +113,8 @@ export function activate({module,session,canvas,signal})
 	`
 	);
 
-	card.append(
-		style
-		, titled
-		, thumbnails
-		, description
-		, actions
-		, el('h3', 'Ghost challenges')
-		, list
-		, ghostActions
-		, notice
-		, results
-	);
+	card.append(style, titled, thumbnails, description, actions);
+	card.append(el('h3', 'Ghost challenges'), list, ghostActions, notice, results);
 
 	overlay.waitingCard.after(card);
 	list.setAttribute('aria-label', 'Ghost challenges');
@@ -130,6 +122,7 @@ export function activate({module,session,canvas,signal})
 	preview.width = 420;
 	preview.height = 130;
 	preview.hidden = true;
+
 	const bar = el('div'), clock = el('span');
 	bar.className = 'terrain-race-bar';
 	bar.hidden = true;
@@ -152,6 +145,7 @@ export function activate({module,session,canvas,signal})
 			}
 			catch(e)
 			{
+				// Room actions may have closed the lobby. Announce failures in the race HUD as well.
 				announce(e.message);
 			}
 			finally
@@ -294,6 +288,7 @@ export function activate({module,session,canvas,signal})
 		clearTimeout(liveState?.disconnectTimer);
 		retryFinish.hidden = true;
 		live?.close();
+
 		live = null;
 		attempt = null;
 		liveState = null;
@@ -386,16 +381,19 @@ export function activate({module,session,canvas,signal})
 	{
 		results.replaceChildren();
 		announce('Preparing starting grid…');
+
 		spec = s;
 		parent = source;
 		verified = reference;
 		run = null;
 		parentLoaded = Boolean(source&&reference);
+
 		await rpc('prepare', {spec});
 		await lobby.close();
 		attempt = 'ghost';
 		localTick = 0;
 		lastAt = 0;
+
 		bar.hidden = false;
 		frame.classList.add('terrain-online-driving');
 		frame.querySelector('.terrain-panel').open = false;
@@ -418,6 +416,7 @@ export function activate({module,session,canvas,signal})
 	lapInput.value = '1';
 	lapInput.disabled = true;
 	lapInput.setAttribute('aria-label', 'Laps in challenge copy');
+
 	lapInput.style.width = '4em';
 	finite.addEventListener('change', () => {lapInput.disabled = !finite.checked;}, {signal});
 	choice.append(finite, document.createTextNode(' Set laps for a challenge copy '), lapInput);
@@ -617,6 +616,7 @@ export function activate({module,session,canvas,signal})
 			parent = null;
 			verified = null;
 			parentLoaded = false;
+
 			showCourse(spec);
 			retained.hidden = false;
 			showResult();
@@ -627,6 +627,7 @@ export function activate({module,session,canvas,signal})
 		}
 		finally
 		{
+			// Clearing the picker lets the player retry the same file after a failed verification.
 			file.value = '';
 			repairing = null;
 		}
@@ -737,6 +738,7 @@ export function activate({module,session,canvas,signal})
 				title: 'Create live circuit race'
 				, intro: descriptor(s)
 				, values: {course: id,ref,summary: descriptor(s),laps: s.laps}
+
 				, groups: [{
 					legend: 'Race rules'
 					, summary: 'Standing start · pass-through rivals · verified finishes'
@@ -745,11 +747,13 @@ export function activate({module,session,canvas,signal})
 				}]
 			};
 		}
+
 		, describeSettings: v => String(v?.summary??'Incompatible circuit')
 		, validSettings: v => Boolean(
 			v?.ref?.version===1 && /^[0-9a-f]{64}$/.test(v.course) && Number.isInteger(v.laps) && v.laps>=1
 				&& v.laps<=20
 		)
+
 		, start: detail => enqueue(async() => {
 			await dismissAttempt();
 			announce('Preparing shared course…');
@@ -766,6 +770,7 @@ export function activate({module,session,canvas,signal})
 			parent = null;
 			verified = null;
 			run = null;
+
 			const state = liveState = {
 				detail
 				, id
@@ -811,6 +816,7 @@ export function activate({module,session,canvas,signal})
 					{
 						run = JSON.parse(saved);
 						await rpc('verify', {spec,run});
+
 						retained.hidden = false;
 						void submitDrive(state);
 					}

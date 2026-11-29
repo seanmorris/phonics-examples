@@ -154,6 +154,7 @@ export class RaceMedia
 				const response = await this.transfer('/_matrix/media/v3/upload', bytes);
 				const mxc = (await response.json()).content_uri;
 				mediaPath(mxc);
+
 				parts.push([mxc,bytes.length,await digest(bytes)]);
 				offset += bytes.length;
 			}

@@ -320,6 +320,7 @@ export function activate({canvas, module, session})
 			ctx.save();
 			ctx.translate(x, z);
 			ctx.scale(zoom, zoom);
+
 			ctx.strokeStyle = '#e8ecdaae';
 			ctx.lineWidth = 2/zoom;
 			ctx.lineCap = ctx.lineJoin = 'round';
@@ -1220,6 +1221,7 @@ export function activate({canvas, module, session})
 		cancelAnimationFrame(paintFrame);
 		cancelAnimationFrame(editorFrame);
 		cancelAnimationFrame(layerFrame);
+
 		delete module.terrainPrepareRoadMap;
 		delete module.journeyMap;
 		delete module.terrainRoadEditor;

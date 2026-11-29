@@ -40,10 +40,12 @@ export class LiveCircuit
 		this.provider = lobby.protocol.provider;
 		this.table = table;
 		this.callbacks = callbacks;
+
 		this.me = this.provider.profile().id;
 		this.driver = table.role === 'player';
 		this.host = table.players[0];
 		this.peer = table.players.find(id => id !== this.me);
+
 		this.links = new Map();
 		this.pending = new Map();
 		this.inputs = new Map();

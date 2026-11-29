@@ -44,11 +44,13 @@ test('a visible sandbox holds one screen lock and releases it on hide and shutdo
 	await settle();
 	page.dispatchEvent(new Event('focus'));
 	assert.equal(locks.length, 1);
+
 	visible(false);
 	assert.equal(locks[0].released, true);
 	visible(true);
 	await settle();
 	assert.equal(locks.length, 2);
+
 	controller.abort();
 	assert.equal(locks[1].released, true);
 	visible(true);
@@ -60,6 +62,7 @@ test('late grants cannot replace a newer lock or survive a closed sandbox', asyn
 	const {visible, controller} = fixture(() => new Promise(resolve => pending.push(resolve)));
 	visible(false);
 	visible(true);
+
 	const stale = sentinel(), current = sentinel();
 	pending[1](current);
 	pending[0](stale);

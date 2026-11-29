@@ -207,6 +207,7 @@ function mount(frame, canvas, signal, roadMap)
 	const addLayer = el('[data-add-layer]'), inspector = el('.journey-sheet');
 	const rename = el('[data-rename-stage]'), stageName = el('[data-stage-name]');
 	const origins = el('[data-stage-origins]');
+
 	const cache = new Map(), sharedRoads = new Map(), history = [], thumbnails = [];
 	let roadRevision = 0;
 	let sharedLive = null;
@@ -341,6 +342,7 @@ function mount(frame, canvas, signal, roadMap)
 				hop.dataset.square = id;
 				hop.append(thumbnail(id, true), label);
 				hop.setAttribute('aria-pressed', String(id===stage));
+
 				const sources = parents.get(id) ?? [], destinations = nodes[id].exits;
 				const detail = [name(id)
 					, sources.length>1 ? 'Rejoin from ' + sources.join(' + ') : ''
@@ -363,6 +365,7 @@ function mount(frame, canvas, signal, roadMap)
 		stageName.value = stage ?? '';
 		stageName.setCustomValidity('');
 		rename.disabled = true;
+
 		stepBack.disabled = stageOrder.indexOf(stage)<=0;
 		stepNext.disabled = stageOrder.indexOf(stage)>=stageOrder.length-1;
 		remove.disabled = !node || stage===Object.keys(nodes)[0];
@@ -515,12 +518,14 @@ function mount(frame, canvas, signal, roadMap)
 		{
 			nodes = structuredClone(valid);
 			lastGraphicPlan = result.plan;
+
 			renderNetwork();
 		}
 		else if(!valid && lastGraphicPlan!==source.value)
 		{
 			nodes = {};
 			lastGraphicPlan = null;
+
 			renderNetwork();
 		}
 
@@ -556,6 +561,7 @@ function mount(frame, canvas, signal, roadMap)
 				, state.revision
 				, state.settings.waterColor
 				, state.settings.waterLevel
+
 				, state.hiddenSurfaceLayers
 				, state.surfaceLayers
 				, state.surfaceFields
@@ -584,6 +590,7 @@ function mount(frame, canvas, signal, roadMap)
 			, exits
 			, destinations
 			, live
+
 			, scope
 			, progress
 			, signature: JSON.stringify([span,network() ? which : null,west,exits,destinations,version,scope,progress])
@@ -647,17 +654,9 @@ function mount(frame, canvas, signal, roadMap)
 		const x = square?.x ?? 0, z = square?.z ?? 0;
 		const pixels = entry.image.width / entry.extent, side = viewSpan * pixels;
 
-		ctx.drawImage(
-			entry.image
-			, (entry.extent/2 + x - viewSpan/2)*pixels
-			, (entry.extent/2 + z - viewSpan/2)*pixels
-			, side
-			, side
-			, 0
-			, 0
-			, size
-			, size
-		);
+		const sourceX = (entry.extent/2 + x - viewSpan/2)*pixels;
+		const sourceY = (entry.extent/2 + z - viewSpan/2)*pixels;
+		ctx.drawImage(entry.image, sourceX, sourceY, side, side, 0, 0, size, size);
 
 		const scale = size/viewSpan;
 		ctx.save();
@@ -697,6 +696,7 @@ function mount(frame, canvas, signal, roadMap)
 				ctx.beginPath();
 				ctx.rect(x, z, span, span);
 				ctx.clip();
+
 				ctx.translate(square.x-known.x, square.z-known.z);
 				stroke(known.path);
 				ctx.restore();
@@ -825,24 +825,27 @@ function mount(frame, canvas, signal, roadMap)
 			? 'Cancel preview'
 			: carried && request.exits.length ? 'Preview onward roads' : 'Preview roads';
 
-		info.textContent = !request
-			? 'Choose a valid route to see its map.'
-			: !current
-				? 'Drawing terrain…'
-				: surveying
-					? 'Surveying road contours…'
-					: request.live
-						? 'Current highway'
-						: current.path
-							? 'Surveyed highway'
-							: request.progress==='building'
-								? 'Building this junction for the drive…'
-								: carried
-									? (request.exits.length
-										? 'Known roads · preview onward roads'
-										: 'End of route · arriving roads'
-									)
-									: request.exits.length ? 'Terrain before road survey' : 'End of route';
+		info.textContent = mapStatus(carried);
+	}
+
+	function mapStatus(carried)
+	{
+		if(!request) return 'Choose a valid route to see its map.';
+
+		if(!current) return 'Drawing terrain…';
+
+		if(surveying) return 'Surveying road contours…';
+
+		if(request.live) return 'Current highway';
+
+		if(current.path) return 'Surveyed highway';
+
+		if(request.progress==='building') return 'Building this junction for the drive…';
+
+		if(carried)
+		return request.exits.length ? 'Known roads · preview onward roads' : 'End of route · arriving roads';
+
+		return request.exits.length ? 'Terrain before road survey' : 'End of route';
 	}
 
 	function placePins(next)

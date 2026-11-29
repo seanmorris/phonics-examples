@@ -9,10 +9,12 @@ function pipe(context, nodes, input, output, roundTrip, reflection)
 {
 	const sum = context.createGain(), delay = context.createDelay(.02), damping = context.createBiquadFilter();
 	const back = context.createGain();
+
 	delay.delayTime.value = roundTrip;
 	damping.frequency.value = 2600;
 	damping.Q.value = -3;
 	back.gain.value = reflection;
+
 	input.connect(sum).connect(output);
 	sum.connect(delay).connect(damping).connect(back).connect(sum);
 	nodes.push(sum, delay, damping, back);
@@ -170,8 +172,10 @@ export function playBurstTap(context, buffer, output, at, rate, gain, cutoff, be
 	const ears = context.createChannelSplitter(2), pair = context.createChannelMerger(2);
 	const left = context.createDelay(.003), right = context.createDelay(.003);
 	const nodes = [source,filter,level,stereo,ears,left,right,pair];
+
 	source.buffer = buffer;
 	filter.Q.value = -3;
+
 	source.connect(filter).connect(level).connect(stereo).connect(ears);
 	ears.connect(left, 0).connect(pair, 0, 0);
 	ears.connect(right, 1).connect(pair, 0, 1);
@@ -222,6 +226,7 @@ export function activate({module, canvas, archive, signal})
 	const doc = canvas.ownerDocument, page = doc.defaultView;
 	const Context = page.AudioContext ?? page.webkitAudioContext;
 	const resources = archive.store.scope(signal);
+
 	let context, engineBuffer, engine, tireBuffer, tire, parkTimer, loading, buses;
 	let closed = false, contextLost = false, pageHidden = false, parked = false;
 	let tone = {cycle: 0}, tireLevel = 0, tireRate = 1;
@@ -261,20 +266,13 @@ export function activate({module, canvas, archive, signal})
 					continue;
 				}
 
-				const voice = playBurstTap(
-					context
-					, burstBuffer
-					, buses.master
-					, at
-					, event.rate
-					, arrival.gain
-					, arrival.cutoff
-					, arrival.bearing
-					, arrival.doppler
-				);
+				const {gain, cutoff, bearing, doppler} = arrival;
+				const {master} = buses;
 
-				arrival.voice = voice;
-				voice.source.addEventListener('ended', () => event.arrivals.delete(slot), {once: true});
+				const tap = playBurstTap(context, burstBuffer, master, at, event.rate, gain, cutoff, bearing, doppler);
+
+				arrival.voice = tap;
+				tap.source.addEventListener('ended', () => event.arrivals.delete(slot), {once: true});
 			}
 		}
 	}
@@ -576,12 +574,14 @@ export function activate({module, canvas, archive, signal})
 	return () => {
 		closed = true;
 		page.clearTimeout(parkTimer);
+
 		delete module.terrainBurstMode;
 		delete module.terrainBurstSound;
 		clearBursts();
 		delete module.terrainCarSound;
 		delete module.terrainAudioGet;
 		delete module.terrainAudioSet;
+
 		engine?.stop();
 		stopTire();
 		resources.close();

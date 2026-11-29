@@ -7,6 +7,7 @@ const spec = {
 	rules: 'terrain-car-circuit-v1'
 	, simulator: 'a'.repeat(64)
 	, laps: 1
+
 	, world: {
 		course: {
 			gates: [
@@ -104,6 +105,7 @@ test('only matching replacement media can restore an unavailable ghost', async()
 	media.clear();
 	await assert.rejects(store.ghost(event));
 	await assert.rejects(store.restore(event, spec, {...run,ticks: 119}), /exact saved copy/);
+
 	await store.restore(event, spec, run);
 	assert.deepEqual(await store.ghost(event), {spec,run});
 	await assert.rejects(store.publish(spec, run, event, 'Tie'), /faster/);

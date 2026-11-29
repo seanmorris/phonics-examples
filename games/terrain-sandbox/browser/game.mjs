@@ -4,6 +4,7 @@ const metricPerUnit = {
 	ft: FOOT
 	, mi: MILE
 	, acres: 43560*FOOT*FOOT
+
 	, gradeCostAt20: .25
 	, mph: MPH
 	, kts: KNOT
@@ -412,6 +413,7 @@ export function activate({module, canvas, session, services})
 		, 'gateWidth'
 		, 'gateHeight'
 		, 'balloonAltitude'
+
 		, 'circuitRelief', 'circuitStartHeight', 'circuitMinLap', 'circuitMinArea'
 		, 'circuitGradePreference'
 		, 'circuitCausewayDepth'
@@ -718,11 +720,13 @@ export function activate({module, canvas, session, services})
 				const network = value('fork') === 'network' ? {network: value('network')} : {};
 				journeyRequest = 'queued';
 				journeyResult = '';
+
 				field.disabled = true;
 				field.textContent = 'Building journey…';
 				journeyMeter.hidden = false;
 				journeyMeter.removeAttribute('value');
 				journeyProgress.textContent = 'Preparing the route before the drive…';
+
 				push({type, west: value('west'), destinations, span: Number(value('span')), ...network});
 			}
 			else if(type === 'journey-checkpoint')
@@ -772,6 +776,7 @@ export function activate({module, canvas, session, services})
 	const networkField = journeyField('network');
 	const journeyProgress = frame.querySelector('[data-journey-progress]');
 	const journeyMeter = frame.querySelector('[data-journey-meter]');
+
 	const planner = module.terrainJourneyEditor.mount(frame, canvas, signal, () => module.journeyMap);
 	shell.bridge('terrainJourneyMap', planner.receive);
 	const guideError = frame.querySelector('[data-journey-error]');
@@ -779,6 +784,54 @@ export function activate({module, canvas, session, services})
 	let journeyRequest = null, journeyResult = '', loadingGeneration = null;
 
 	const squareName = (id, nodes) => id + ' · ' + destinationNames.get(nodes[id].preset);
+
+	function drivingStatus(state)
+	{
+		if(state.airPatrol?.seeker?.phase === 'return') return 'Seeker locked onto the F5!';
+
+		if(state.airPatrol?.repelled && ['departure','glide'].includes(state.airPatrol.phase))
+			return 'Patrol beaten!';
+
+		if(state.car?.roadHold > 0)
+		{
+			const reason = state.car.floodedHold ? 'Engine flooded' : 'Back on the road';
+
+			return `${reason} · controls in ${state.car.roadHold.toFixed(1)} s`;
+		}
+
+		if(state.car?.motion === 'overturned') return 'Car overturned. Recovering…';
+
+		if(state.car?.motion === 'tumbling') return 'Car tumbling…';
+
+		if(state.journeyDriver)
+		{
+			const id = state.journeyDriver.destination;
+			const destination = activeNetwork?.nodes[id]
+				? squareName(id, activeNetwork.nodes)
+				: destinationNames.get(id) ?? id;
+
+			return state.journeyDriver.arrived
+				? 'Journey complete · ' + destination
+				: 'CPU driving to ' + destination;
+		}
+
+		if(state.cpuDriver && state.race.state !== 'finished')
+			return 'CPU racer · ' + state.cpuDriver;
+
+		if(state.mode === 'car' && state.journeyForkAhead && !state.journeySquare && !state.delivery
+			&& state.race.state === 'idle'
+		){
+			const [north, south] = state.recipe.join.destinations.map(
+				(form, i) => [state.journeyExits?.[i]
+					, destinationNames.get(form.preset)
+				].filter(Boolean).join(' · ')
+			);
+
+			return south ? `Left · ${north}   /   Right · ${south}` : `Continue to ${north}.`;
+		}
+
+		return state.message;
+	}
 
 	const showRoute = result => {
 		preview = result;
@@ -1412,12 +1465,14 @@ export function activate({module, canvas, session, services})
 			const demo = state.demo, playing = demo.playhead !== null;
 			button('beach-ball-spawn').disabled = playing;
 			controls.get('airPatrolEnabled').disabled = playing;
+
 			button('demo-record').hidden = playing || demo.recording;
 			button('demo-stop').hidden = !playing && !demo.recording;
 			button('demo-stop').textContent = playing ? 'Stop playback' : 'Stop recording';
 			button('demo-play').disabled = playing || demo.recording || !demo.available;
 			button('demo-save').disabled = playing || demo.recording || !demo.available;
 			button('demo-file').disabled = playing || demo.recording;
+
 			const position = playing ? demo.playhead : 0;
 			frame.querySelector('[data-demo-transport]').hidden = !demo.available || demo.recording;
 			timeline.max = demoTime.max = demo.duration;
@@ -1429,6 +1484,7 @@ export function activate({module, canvas, session, services})
 			button('demo-hold').hidden = button('demo-take-control').hidden = !playing;
 			button('demo-hold').textContent = demo.held ? 'Continue playback' : 'Hold frame';
 			button('demo-swap').hidden = !demo.alternate || playing || demo.recording;
+
 			frame.querySelector('[data-jet-actions]').hidden = state.mode !== 'jet';
 			button('jet-view').textContent = jetView === 'chase' ? 'Cockpit · V' : 'Chase view · V';
 			button('pause').textContent = state.paused ? 'Resume · P' : 'Pause · P';
@@ -1493,39 +1549,7 @@ export function activate({module, canvas, session, services})
 			button('circuit-dry').disabled = !editable || !circuit.points;
 			button('circuit-flooded').disabled = !editable || circuit.floodedLevel === null;
 
-			circuitSummary.textContent = circuit.searching
-				? 'Searching the surrounding terrain…'
-				: circuit.points
-					? `${(circuit.length/MILE).toFixed(2)} mi · ${circuit.gates.length} gates`
-					+ (circuit.featureArea === null
-						? ''
-						: ` · ${(circuit.featureArea/(MILE*MILE)).toFixed(
-							1
-						)} mi² ${circuit.heightDifference < 0 ? 'lake' : 'high ground'}`
-					)
-					+ (circuit.heightDifference === null
-						? ''
-						: ` · ${Math.abs(
-							Math.round(circuit.heightDifference/FOOT)
-						)} ft ${circuit.heightDifference < 0 ? 'below' : 'above'} the route`
-					)
-					+ (circuit.startHeight === null
-						? ''
-						: ` · road starts at ${(circuit.startHeight/FOOT).toFixed(
-							1
-						)} ft`
-					)
-					+ (circuit.gradeWidth === null
-						? ''
-						: ` · apply to grade a ${Math.round(circuit.gradeWidth/FOOT)} ft road`
-					)
-					+ (circuit.floodedLevel === null
-						? ''
-						: ` · flood level ${Math.round(
-							circuit.floodedLevel/FOOT
-						)} ft`
-					)
-					: '';
+			circuitSummary.textContent = describeCircuit(circuit);
 
 			const circuitKey = JSON.stringify(circuit.points);
 
@@ -1727,41 +1751,7 @@ export function activate({module, canvas, session, services})
 				if(!playing) rememberHeadlights();
 			}
 
-			if(state.airPatrol?.seeker?.phase === 'return') status.textContent = 'Seeker locked onto the F5!';
-			else if(state.airPatrol?.repelled && ['departure','glide'].includes(state.airPatrol.phase))
-			status.textContent = 'Patrol beaten!';
-			else if(state.car?.roadHold > 0)
-			{
-				const reason = state.car.floodedHold ? 'Engine flooded' : 'Back on the road';
-				status.textContent = `${reason} · controls in ${state.car.roadHold.toFixed(1)} s`;
-			}
-			else if(state.car?.motion === 'overturned') status.textContent = 'Car overturned. Recovering…';
-			else if(state.car?.motion === 'tumbling') status.textContent = 'Car tumbling…';
-			else if(state.journeyDriver)
-			{
-				const id = state.journeyDriver.destination;
-				const destination = activeNetwork?.nodes[id]
-					? squareName(id, activeNetwork.nodes)
-					: destinationNames.get(id) ?? id;
-
-				status.textContent = state.journeyDriver.arrived
-					? 'Journey complete · ' + destination
-					: 'CPU driving to ' + destination;
-			}
-			else if(state.cpuDriver && state.race.state !== 'finished')
-			status.textContent = 'CPU racer · ' + state.cpuDriver;
-			else if(state.mode === 'car' && state.journeyForkAhead && !state.journeySquare && !state.delivery
-				&& state.race.state === 'idle'
-			){
-				const [north, south] = state.recipe.join.destinations.map(
-					(form, i) => [state.journeyExits?.[i]
-						, destinationNames.get(form.preset)
-					].filter(Boolean).join(' · ')
-				);
-
-				status.textContent = south ? `Left · ${north}   /   Right · ${south}` : `Continue to ${north}.`;
-			}
-			else status.textContent = state.message;
+			status.textContent = drivingStatus(state);
 
 			const sign = frame.querySelector('[data-journey-sign]');
 			const showSign = activeNetwork && state.journeySquare && state.mode === 'car' && !state.delivery
@@ -1781,6 +1771,7 @@ export function activate({module, canvas, session, services})
 				else if(state.journeySurveying)
 				{
 					const next = name(state.journeySurveying);
+
 					text = state.journeyWaiting
 						? 'Loading the highway beyond ' + next + '…'
 						: here + ' → ' + next + ' · Loading onward roads…';
@@ -1946,6 +1937,36 @@ function updateRoadPreview(svg, state)
 		marker.append(circle, label);
 		svg.append(marker);
 	});
+}
+
+function describeCircuit(circuit)
+{
+	if(circuit.searching) return 'Searching the surrounding terrain…';
+
+	if(!circuit.points) return '';
+
+	let summary = `${(circuit.length/MILE).toFixed(2)} mi · ${circuit.gates.length} gates`;
+	const lower = circuit.heightDifference < 0;
+
+	if(circuit.featureArea !== null)
+	{
+		const area = (circuit.featureArea/(MILE*MILE)).toFixed(1);
+		summary += ` · ${area} mi² ${lower ? 'lake' : 'high ground'}`;
+	}
+
+	if(circuit.heightDifference !== null)
+	{
+		const feet = Math.abs(Math.round(circuit.heightDifference/FOOT));
+		summary += ` · ${feet} ft ${lower ? 'below' : 'above'} the route`;
+	}
+
+	if(circuit.startHeight !== null) summary += ` · road starts at ${(circuit.startHeight/FOOT).toFixed(1)} ft`;
+
+	if(circuit.gradeWidth !== null) summary += ` · apply to grade a ${Math.round(circuit.gradeWidth/FOOT)} ft road`;
+
+	if(circuit.floodedLevel !== null) summary += ` · flood level ${Math.round(circuit.floodedLevel/FOOT)} ft`;
+
+	return summary;
 }
 
 /** Draw a plan view of the circuit with a larger mark at the start/finish. */
@@ -2291,6 +2312,7 @@ const LAYER_FIELDS = {
 	, field: ['Surface detail', 'Varies the tint. Try Joints for fractured rock or Crowns for a leafy canopy.']
 	, pattern: ['Pattern']
 	, patternColor: ['Pattern color', 'Second tint mixed in by the pattern. Shrubs also uses it for foliage.']
+
 	, reflectivity: ['Reflection strength · 0–1'
 		, 'Adds a clear reflective coating. At 1, polished ice catches the sky most strongly at a grazing angle.'
 	]
@@ -2303,9 +2325,11 @@ const LAYER_FIELDS = {
 	, low: ['Minimum elevation · ft', 'Lower edge of the height band. Raise it to leave lower ground exposed.', 'ft']
 	, high: ['Maximum elevation · ft', 'Upper edge of the height band. Lower it to leave higher ground exposed.', 'ft']
 	, fade: ['Elevation fade · ft', 'Distance over which the layer blends out at its height limits.', 'ft']
+
 	, slopeLow: ['Minimum slope', 'Raise to keep the layer on steeper ground. Level ground is 0. A 60° slope is 0.5.']
 	, slopeHigh: ['Maximum slope', 'Lower this to keep the layer off cliffs. A vertical face is 1.']
 	, slopeFade: ['Slope fade', 'Width of the blend at each slope limit. Small values give sharper edges.']
+
 	, noise: ['Boundary noise · ft', 'Shifts an elevation edge up and down where that edge crosses the terrain.', 'ft']
 	, scale: ['Boundary noise scale · ft'
 		, 'Widens bends along elevation edges when Boundary noise is above zero.'
@@ -2518,6 +2542,7 @@ function materialEditor(frame, push, status)
 			channel: list(surface.channels)
 			, mask: list(surface.masks)
 			, parent: [['', 'Anywhere'], ...rows.slice(0, index).map(r => [r.id, r.name])]
+
 			, datum: list(['absolute','water','beds'])
 			, field: list(surface.fields)
 			, pattern: list(surface.patterns)
@@ -2594,23 +2619,9 @@ function materialEditor(frame, push, status)
 		show(['patternColor'], color && (pattern || field('field').value==='shrubs'));
 		show(['patternAmount','patternScale','patternStretch'], pattern);
 
-		show(
-			['mask'
-				, 'parent'
-				, 'datum'
-				, 'opacity'
-				, 'low'
-				, 'high'
-				, 'fade'
-				, 'slopeLow'
-				, 'slopeHigh'
-				, 'slopeFade'
-				, 'noise'
-				, 'scale'
-				, 'period','flatten'
-			]
-			, index>0
-		);
+		show(['mask', 'parent', 'datum', 'opacity'], index>0);
+		show(['low', 'high', 'fade', 'slopeLow', 'slopeHigh', 'slopeFade'], index>0);
+		show(['noise', 'scale', 'period', 'flatten'], index>0);
 	}
 
 	function showEye(row, visible)
@@ -2742,8 +2753,11 @@ function materialEditor(frame, push, status)
 			stageLayers();
 			const el = field.closest('[data-layer]');
 			layerControls(el, rowElements().indexOf(el));
+
+			return;
 		}
-		else if(field.checkValidity())
+
+		if(field.checkValidity())
 			push({
 				type: 'surface-edit'
 				, id: field.closest('[data-layer]').dataset.layer
@@ -2982,6 +2996,7 @@ const SHARED_FIELDS = {
 		, 'Wider spacing spreads out the ribs and the color bands that follow them.'
 		, 'ft'
 	]
+
 	, blockSize: ['Block and crown spacing · ft'
 		, .25
 		, 'Increase for larger, more widely spaced rocks and tree crowns.'
@@ -2998,12 +3013,14 @@ const SHARED_FIELDS = {
 	, rockSlopeEnd: ['Rock covers · slope', .01, 'Slope where the transition from soil to exposed rock finishes.']
 	, beachHeight: ['Beach top · ft', 1, 'Height above the water where shore sand begins to thin.', 'ft']
 	, beachWidth: ['Beach fade · ft', .5, 'Vertical distance over which sand blends out above the beach top.', 'ft']
+
 	, snowline: ['Snowline · ft', 1, 'World elevation where snow starts. Alpine and vegetation zones follow it.', 'ft']
 	, snowTransition: ['Snow fade · ft'
 		, 1
 		, 'Climb above the snowline needed for full snow cover on gentle ground.'
 		, 'ft'
 	]
+
 	, alpineStart: ['Alpine rock from · ft', 1, 'Bare rock starts at this height relative to the snowline.', 'ft']
 	, alpineEnd: ['Alpine rock to · ft'
 		, 1
@@ -3019,6 +3036,7 @@ const SHARED_FIELDS = {
 		, 'Height of the forest edge relative to the snowline. Negative values lie below it.'
 		, 'ft'
 	]
+
 	, tundraStart: ['Tundra from · ft'
 		, 1
 		, 'Height relative to the snowline where tundra begins to replace meadow.'
@@ -3111,6 +3129,7 @@ function markup(journeyMarkup)
 		, ['canyon', 'Canyon']
 		, ['limestone', 'Limestone Plain']
 		, ['basalt-fjords', 'Basalt Fjords']
+
 		, ['amber-dunes', 'Amber Dunes']
 		, ['arctic-meltwater', 'Arctic Meltwater']
 		, ['tidal-lagoon', 'Tidal Lagoon']
@@ -3118,6 +3137,7 @@ function markup(journeyMarkup)
 		, ['heather-moor', 'Heather Moor']
 		, ['salt-pans', 'Salt Pans']
 		, ['cinder-highlands', 'Cinder Highlands']
+
 		, ['rolling-prairie', 'Rolling Prairie']
 		, ['river-valley', 'River Valley &amp; Floodplain']
 		, ['wooded-foothills', 'Wooded Foothills']
@@ -3125,6 +3145,7 @@ function markup(journeyMarkup)
 		, ['alaska-range', 'Alaska Range']
 		, ['chalk-headlands', 'Chalk Headlands']
 		, ['karst-bay', 'Karst Bay']
+
 		, ['tepui-highlands', 'Tepui Highlands']
 		, ['painted-badlands', 'Painted Badlands']
 		, ['emerald-ridges', 'Emerald Ridges']
@@ -3338,6 +3359,7 @@ function markup(journeyMarkup)
 		<small id="${hintPrefix}-baseBias">Raises or lowers the whole landform before fine detail is added.</small></div>
 	<div class="landform-field"><label class="terrain-field">Base frequency · cycles/mi<input data-unit="cyclesPerMile" aria-describedby="${hintPrefix}-baseFrequency" name="baseFrequency" data-increment="0.0001" type="number" step="any"></label>
 		<small id="${hintPrefix}-baseFrequency">Sets the horizontal scale of the terrain. Lower values make broader hills and valleys.</small></div>
+
 	<div class="landform-field"><label class="terrain-field">Rolling<input aria-describedby="${hintPrefix}-rolling" name="rolling" data-increment="0.001" type="number" step="any"></label>
 		<small id="${hintPrefix}-rolling">Adds broad, rolling hills to the base terrain. Zero removes this contribution.</small></div>
 	<div class="landform-field"><label class="terrain-field">Secondary<input aria-describedby="${hintPrefix}-secondary" name="secondary" data-increment="0.001" type="number" step="any"></label>
@@ -3374,6 +3396,7 @@ function markup(journeyMarkup)
 		<small id="${hintPrefix}-lacunarity">Sets the frequency multiplier per layer. At 2, each new layer has features half as wide.</small></div>
 	<div class="landform-field"><label class="terrain-field">Persistence<input aria-describedby="${hintPrefix}-persistence" name="persistence" data-increment="0.001" type="number" step="any"></label>
 		<small id="${hintPrefix}-persistence">Sets how much height each finer layer retains. At 0.5, each layer is half as tall.</small></div>
+
 	<div class="landform-field"><label class="terrain-field">Slope scale<input aria-describedby="${hintPrefix}-slopeScale" name="slopeScale" data-increment="0.001" type="number" min="0.001" max="100" step="0.001" value="0.45"></label>
 		<small id="${hintPrefix}-slopeScale">Sets how steep the ground can get before fine detail fades. Increase it to keep roughness on steeper slopes.</small></div>
 	<div class="landform-field"><label class="terrain-field">Steep-face detail damping<input aria-describedby="${hintPrefix}-damping" name="damping" data-increment="0.01" type="number" min="0" max="100" step="0.1" value="2"></label>
@@ -3386,10 +3409,12 @@ function markup(journeyMarkup)
 		<small id="${hintPrefix}-ridgeBearing">Axis of the stretch, clockwise from east before domain rotation.</small></div>
 	<div class="landform-field"><label class="terrain-field">Domain rotation · °<input aria-describedby="${hintPrefix}-domainRotation" name="domainRotation" type="number" min="-360" max="360" step="any" data-increment="1"></label>
 		<small id="${hintPrefix}-domainRotation">Rotates the whole seeded landscape about the noise origin.</small></div>
+
 	<div class="landform-field"><label class="terrain-field">Coast bearing · °<input aria-describedby="${hintPrefix}-coastBearing" name="coastBearing" type="number" min="-360" max="360" step="any" data-increment="1"></label>
 		<small id="${hintPrefix}-coastBearing">Direction of increasing coastal elevation, clockwise from east before domain rotation. Requires directional rise.</small></div>
 	<div class="landform-field"><label class="terrain-field">Coast transition · ft<input data-unit="ft" aria-describedby="${hintPrefix}-coastWidth" name="coastWidth" type="number" min="10" max="65536" step="any" data-increment="1"></label>
 		<small id="${hintPrefix}-coastWidth">Distance along the coast bearing at which directional rise reaches 76% of its maximum.</small></div>
+
 	<div class="landform-field"><label class="terrain-field">Detail shape<input aria-describedby="${hintPrefix}-detailShape" name="detailShape" type="number" min="-1" max="1" step="any" data-increment=".01"></label>
 		<small id="${hintPrefix}-detailShape">Negative values round fine hills. Zero retains fractal noise. Positive values sharpen ridges.</small></div>
 	<div class="landform-field"><label class="terrain-field">Gully depth · ft<input data-unit="ft" aria-describedby="${hintPrefix}-gullyDepth" name="gullyDepth" type="number" min="0" max="64" step="any" data-increment=".1"></label>

@@ -15,6 +15,7 @@ export async function activate({archive, canvas, module})
 		const unit = scale / p['glyph.pixelRatio'];
 		const x = tile.id % sheet.columns * sheet.tilewidth + (p['glyph.cropX'] ?? 0);
 		const y = Math.floor(tile.id / sheet.columns) * sheet.tileheight + (p['glyph.cropY'] ?? 0);
+
 		const icon = document.createElement('span');
 		icon.className = 'terrain-hint-button';
 		icon.setAttribute('aria-hidden', 'true');

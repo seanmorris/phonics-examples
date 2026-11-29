@@ -229,11 +229,13 @@ test('a moving burst updates the same source and delays the ear opposite its bea
 	assert.equal(pan.pan.value, -.86);
 	assert.equal(left.delayTime.value, 0);
 	assert.equal(right.delayTime.value, .0024);
+
 	voice.update(.90, 10000, -1, 1.2);
 	assert.equal(right.delayTime.value, .0024);
 	voice.update(.90, 10000, 0, 1);
 	assert.equal(left.delayTime.value, 0);
 	assert.equal(right.delayTime.value, 0);
+
 	source.onended();
 	assert.ok(nodes.every(node => node.links.length === 0));
 });

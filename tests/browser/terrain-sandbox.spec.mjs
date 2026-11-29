@@ -161,6 +161,7 @@ async function stroke(page, tool, x = .5, y = .5)
 {
 	await (await field(page, '[data-value="tool"]')).selectOption(tool);
 	await expect.poll(async() => (await status(page)).settings.tool).toBe(tool);
+
 	const before = (await status(page)).revision;
 	await page.locator('.terrain-panel > summary').click();
 	const box = await canvas(page).boundingBox();
@@ -304,12 +305,14 @@ test('local terrain shadows follow the sun and reuse stationary probes', async({
 	await values({exposure: 1.25});
 	await expect.poll(async() => (await status(page)).settings.exposure).toBe(1.25);
 	expect(await generation()).toBe(first);
+
 	await values({azimuth: 45,elevation: 18});
 	await expect.poll(generation).toBeGreaterThan(first);
 	const day = await generation();
 	await values({elevation: -6});
 	await expect.poll(async() => (await status(page)).settings.elevation).toBe(-6);
 	expect(await generation()).toBe(day);
+
 	await values({elevation: 18});
 	await expect.poll(generation).toBeGreaterThan(day);
 	expect(await view.evaluate(el => el.getContext('webgl2').getError())).toBe(0);
@@ -336,6 +339,7 @@ test('the jet ski speedometer passes 90 mph on open water', async({page}) => {
 	lake.settings.waterLevel = 12;
 	lake.camera = {position: [0,30,-300],yaw: Math.PI,pitch: -.3};
 	await load(page, lake);
+
 	await press(page, 'craft');
 	const dial = page.locator('.terrain-speedometer');
 	await expect(dial).toBeVisible();
@@ -390,11 +394,13 @@ test('fly the F5, pause in a bank, and return to free flight', async({page}) => 
 	await expect.poll(async() => (await status(page)).mode).toBe('jet');
 	await expect.poll(() => view.evaluate(el => el.jetDraws)).toBeGreaterThan(0);
 	await expect(control(page, 'jet')).toBeHidden();
+
 	await view.focus();
 	await page.keyboard.down('d');
 	await page.keyboard.down('e');
 	await page.keyboard.down('w');
 	await expect.poll(async() => (await status(page)).jet.roll).toBeLessThan(-.4);
+
 	await page.keyboard.press('p');
 	await expect.poll(async() => (await status(page)).paused).toBe(true);
 	const frozen = (await status(page)).jet;
@@ -408,6 +414,7 @@ test('fly the F5, pause in a bank, and return to free flight', async({page}) => 
 	await expect.poll(() => view.evaluate(el => el.jetDraws)).toBeGreaterThan(before);
 	expect((await status(page)).jet).toEqual(frozen);
 	expect(await view.evaluate(el => el.getContext('webgl2').getError())).toBe(0);
+
 	await view.focus();
 	await page.keyboard.press('f');
 	await expect.poll(async() => (await status(page)).mode).toBe('fly');
@@ -517,6 +524,7 @@ test('the heading-up map and altitude radar agree in chase and cockpit views', a
 		const chart = await map.evaluate(blips);
 		expect(chart).toHaveLength(3);
 		expect(chart[1].y).toBeLessThan(Math.min(chart[0].y, chart[2].y)-10);
+
 		const contacts = await radar.evaluate(blips);
 		expect(contacts.map(b => b.tip)).toEqual([0,1,-1]);
 		expect(contacts[1].y).toBeLessThan(Math.min(contacts[0].y, contacts[2].y)-10);
@@ -579,11 +587,13 @@ test('cockpit cues show the nearest balloon and the diamond meets the selected b
 			width: 800
 			, height: 720
 			, cockpit: true
+
 			, ring: .285
 			, contactRange: 4000
 			, fov: Math.PI/2
 			, eye: [0,0,0]
 			, basis: [[0,0,-1],[1,0,0],[0,1,0]]
+
 			, jet: {x: 0, y: 0, z: 0, yaw: Math.PI, pitch: 0, vx: -20, vy: 15, vz: -120, speed: 120}
 			, thrust: 75
 			, targets: {1: [250,125,-1000], 2: [400,400,-400]}
@@ -628,6 +638,7 @@ test('cockpit cues show the nearest balloon and the diamond meets the selected b
 		frame.targets[2] = [162,162,-400];
 		sample(9.08, 0);
 		const outsideAgain = ink(150, -150);
+
 		frame.targets[2] = [-10,-10,400];
 		const moving = sample(9.15, .5), nearestBehind = ink(-150, 150);
 		const paused = sample(9.15, .5);
@@ -635,23 +646,27 @@ test('cockpit cues show the nearest balloon and the diamond meets the selected b
 		const follows = sample(9.16, .5);
 		const contact = sample(9.3, 1), pausedContact = sample(9.3, 1), locked = sample(9.33, 1);
 		const interrupted = sample(10, 0);
+
 		frame.range.visible = false;
 		const hidden = sample(10.2, 0);
 		frame.targets = {2: [5000,5000,0]};
 		sample(10.3, 0);
 		const distant = ink(150, -150) || ink(-150, 150);
+
 		frame.range.visible = true;
 		frame.range.selected = 2;
 		const cycle = sample(10.4, 0);
 		frame.targets[2] = [0,0,-91.44];
 		sample(10.45, 0);
 		const nearRange = rangeText;
+
 		frame.cockpit = false;
 		const chase = sample(10.5, .5);
 
 		return {
 			farRange
 			, nearRange
+
 			, waiting
 			, moving
 			, paused
@@ -659,10 +674,12 @@ test('cockpit cues show the nearest balloon and the diamond meets the selected b
 			, contact
 			, pausedContact
 			, locked
+
 			, interrupted
 			, hidden
 			, cycle
 			, chase
+
 			, nearestRight
 			, underRim
 			, inside
@@ -685,6 +702,7 @@ test('cockpit cues show the nearest balloon and the diamond meets the selected b
 	expect(states.pausedContact).toEqual(states.contact);
 	expect(states.locked).toEqual([true,false,false,false,true]);
 	expect(states.chase).toEqual([false,false,false,false,false]);
+
 	expect(states.nearestRight).toBe(true);
 	expect(states.underRim).toBe(false);
 	expect(states.inside).toBe(false);
@@ -697,6 +715,7 @@ test('the cockpit flight-path diamond projects ground track through the banked p
 	await page.addInitScript(() => {
 		const axes = [0,0,0,0];
 		const buttons = Array.from({length: 17}, () => ({value: 0, pressed: false, touched: false}));
+
 		const pad = {
 			id: 'Flight-path test'
 			, index: 0
@@ -733,6 +752,7 @@ test('the cockpit flight-path diamond projects ground track through the banked p
 	airspace.landscape.recipe.worldSize = 8192;
 	airspace.camera = {position: [0,1500,0], yaw: 0, pitch: 0};
 	await load(page, airspace);
+
 	await press(page, 'jet');
 	await expect.poll(async() => (await status(page)).mode).toBe('jet');
 	await canvas(page).focus();
@@ -746,6 +766,7 @@ test('the cockpit flight-path diamond projects ground track through the banked p
 	await expect.poll(async() => (await status(page)).paused).toBe(true);
 	const {jet,viewport,camera} = await status(page);
 	expect(jet.vy).toBeGreaterThan(0);
+
 	const focal = viewport[1]/(2*Math.tan(camera.fov/2));
 	const along = jet.vx*Math.sin(jet.yaw) + jet.vz*Math.cos(jet.yaw);
 	const left = jet.vx*Math.cos(jet.yaw) - jet.vz*Math.sin(jet.yaw);
@@ -755,6 +776,7 @@ test('the cockpit flight-path diamond projects ground track through the banked p
 	expect(Math.hypot(x, y)).toBeGreaterThan(12);
 	expect(x).toBeCloseTo(focal*(-left*Math.cos(jet.roll) + up*Math.sin(jet.roll))/depth, 3);
 	expect(y).toBeCloseTo(-focal*(left*Math.sin(jet.roll) + up*Math.cos(jet.roll))/depth, 3);
+
 	await page.evaluate(() => window.flightStick(0, 0));
 	await page.keyboard.press('p');
 	await expect.poll(() => page.evaluate(() => Math.hypot(...window.pathOffset))).toBeLessThan(1);
@@ -873,11 +895,13 @@ test('F5 underwing models leave and refill on their own wings', async({page}) =>
 	const wings = () => view.evaluate(el => el.mounted);
 	await press(page, 'jet');
 	await expect.poll(wings).toEqual(['left','right']);
+
 	await view.focus();
 	await page.keyboard.press('Space');
 	await expect.poll(wings).toEqual(['right']);
 	const firstLaunch = (await status(page)).balloons.elapsed;
 	await expect.poll(async() => (await status(page)).balloons.elapsed-firstLaunch).toBeGreaterThan(.8);
+
 	await page.keyboard.press('Space');
 	await expect.poll(wings).toEqual([]);
 	await expect.poll(wings, {intervals: [75]}).toEqual(['left']);
@@ -892,6 +916,7 @@ test('F5 cockpit, charge and Vulcan controls work in balloon practice', async({p
 
 	await page.addInitScript(() => {
 		const buttons = Array.from({length: 17}, () => ({value: 0, pressed: false}));
+
 		const pad = {
 			id: 'F5 test controller'
 			, index: 0
@@ -986,10 +1011,12 @@ test('F5 cockpit, charge and Vulcan controls work in balloon practice', async({p
 	await setButton(0, false);
 	await expect.poll(() => canvas(page).evaluate(el => el.sawBurst)).toBe(true);
 	await expect.poll(async() => (await status(page)).balloons.locked).toBe(true);
+
 	await setButton(2, true);
 	await expect.poll(async() => (await status(page)).balloons.hits, {timeout: slow(60_000)}).toBe(2);
 	await setButton(2, false);
 	expect((await status(page)).headlights).toBe('auto');
+
 	await canvas(page).focus();
 	await page.keyboard.press('p');
 	await expect.poll(async() => (await status(page)).paused).toBe(true);
@@ -998,6 +1025,7 @@ test('F5 cockpit, charge and Vulcan controls work in balloon practice', async({p
 	expect((await status(page)).balloons).toEqual(before);
 	expect(await canvas(page).evaluate(el => el.getContext('webgl2').getError())).toBe(0);
 	await expect(map).toBeVisible();
+
 	await setButton(10, true);
 	await expect(map).toBeHidden();
 	await setButton(10, false);
@@ -1042,6 +1070,7 @@ async function installCarPad(page)
 {
 	await page.addInitScript(() => {
 		const buttons = Array.from({length: 17}, () => ({value: 0, pressed: false}));
+
 		const pad = {
 			id: 'Car test controller'
 			, index: 0
@@ -1066,6 +1095,7 @@ test('Back and the shoulders step the soundtrack without using nitrous or changi
 	await page.addInitScript(() => localStorage.setItem('terrain-sandbox.music.off', '1'));
 	await installCarPad(page);
 	await boot(page);
+
 	const doc = fixture();
 	doc.settings.waterLevel = -5;
 	await load(page, doc);
@@ -1092,10 +1122,12 @@ test('Back and the shoulders step the soundtrack without using nitrous or changi
 	await expect(title).toHaveText('Dimension');
 	await buttons([5,false]);
 	await drive();
+
 	await buttons([5,true]);
 	await expect(title).toHaveText('Tokyo Drift 東京ドリフト');
 	await buttons([5,false], [4,true]);
 	await expect(title).toHaveText('Dimension');
+
 	await buttons([8,false]);
 	await drive();
 	expect((await status(page)).jetControls).toBe('novice');
@@ -1116,22 +1148,26 @@ test('right-stick recovery on a landscape journey returns the car to the highway
 	await page.setViewportSize({width: 600,height: 400});
 	await installCarPad(page);
 	await boot(page);
+
 	const road = {type: 'road',points: [[0,0,-120],[0,0,120]],width: 10,shoulder: 2,material: 'road'};
 	const doc = fixture({history: [[road]],revision: 1});
 	const recipe = doc.landscape.recipe;
 	recipe.waterLevel = doc.settings.waterLevel = -5;
 	recipe.join = {version: 2,span: 32768,destinations: [{...recipe}]};
 	doc.camera = {position: [24,15,0],yaw: Math.PI,pitch: -.35};
+
 	await load(page, doc);
 	await press(page, 'car');
 	await expect.poll(async() => (await status(page)).mode).toBe('car');
 	const before = await status(page);
 	expect(before.race.state).toBe('idle');
 	expect(Math.abs(before.car.x)).toBeGreaterThan(5);
+
 	await canvas(page).focus();
 	await page.evaluate(() => window.testCarButton(11, true));
 	await expect.poll(async() => (await status(page)).car.recoveries).toBe(1);
 	await page.evaluate(() => window.testCarButton(11, false));
+
 	const after = await status(page);
 	expect(after.car.x).toBeCloseTo(0, 3);
 	expect(after.car.yaw).toBeCloseTo(0, 3);
@@ -1145,6 +1181,7 @@ test('right-stick recovery keeps rendering with the chase camera beyond the jour
 	page.on('pageerror', error => errors.push(error.message));
 	await installCarPad(page);
 	await boot(page);
+
 	const doc = fixture();
 	const recipe = doc.landscape.recipe;
 	recipe.waterLevel = doc.settings.waterLevel = -30;
@@ -1152,6 +1189,7 @@ test('right-stick recovery keeps rendering with the chase camera beyond the jour
 	recipe.join = {version: 2,span: 16384,destinations: [{...recipe}]};
 	await load(page, doc);
 	const edge = (await status(page)).recipe.worldSize / 2;
+
 	doc.landscape.history = [[{
 		type: 'road'
 		, points: [[edge,0,0],[edge
@@ -1168,10 +1206,12 @@ test('right-stick recovery keeps rendering with the chase camera beyond the jour
 	await load(page, doc);
 	await press(page, 'car');
 	await expect.poll(async() => (await status(page)).mode).toBe('car');
+
 	await canvas(page).focus();
 	await page.evaluate(() => window.testCarButton(11, true));
 	await expect.poll(async() => (await status(page)).car.recoveries).toBe(1);
 	await page.evaluate(() => window.testCarButton(11, false));
+
 	const recovered = await status(page);
 	expect(recovered.camera.position[0]).toBeGreaterThan(edge);
 	expect(recovered.car.x).toBeLessThan(edge);
@@ -1206,6 +1246,7 @@ test('tight road bends and checkpoint banners return the headlight beam at night
 	doc.settings.waterLevel = -5;
 	doc.camera = {position: [0,5,-55],yaw: Math.PI,pitch: -.035};
 	doc.course = {gates: [{role: 'checkpoint',kind: 'road',x: 0,y: 0,z: 15,yaw: 0,width: 20,height: 4,number: 1}]};
+
 	await load(page, doc);
 	const view = canvas(page);
 	await expect.poll(async() => (await status(page)).renderer.curveSignsDrawn).toBeGreaterThan(12);
@@ -1312,11 +1353,13 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 		gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
 		gl.vertexAttrib3f(1, 0, 0, -1);
 		gl.vertexAttrib2f(4, 0, 5/255);
+
 		gl.uniformMatrix4fv(loc('vp'), false, [.2,0,0,0, 0,.2,0,0, 0,0,0,0, 0,0,0,1]);
 		gl.uniform3f(loc('eye'), 0, 0, -10);
 		gl.uniform2f(loc('tangent'), 0, 1);
 		gl.uniform2f(loc('panelFit'), 1, 0);
 		gl.uniform1f(loc('waterLevel'), -100);
+
 		gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
 		const cone = 1/(Math.cos(.06)-Math.cos(.20));
@@ -1366,6 +1409,7 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 	expect(Math.abs(green[2]-green[3])).toBeLessThan(3);
 	expect(samples.steered[4][1]).toBeGreaterThan(green[4]+100);
 	expect(samples.steered[2][1]).toBeLessThan(green[2]-100);
+
 	const [red,yellow,white,black] = samples.colors;
 	expect(red[0]).toBeGreaterThan(red[1]+120);
 	expect(yellow[1]).toBeGreaterThan(yellow[2]+120);
@@ -1515,6 +1559,7 @@ test('the local racer records checkpoint and finish splits in the packaged sandb
 	const doc = fixture({history: [[road]], revision: 1});
 	doc.settings.waterLevel = -5;
 	doc.camera = {position: [10, 15, 0], yaw: Math.PI, pitch: -.35};
+
 	doc.course = {
 		gates: [
 			{role: 'start', kind: 'road', x: 0, y: 0, z: 8, yaw: 0, width: 32, height: 4, laps: 1}
@@ -1537,6 +1582,7 @@ test('the local racer records checkpoint and finish splits in the packaged sandb
 		await page.evaluate(() => window.testCarButton(3, true));
 		await expect(readout).toContainText('Lap 1');
 		await expect(readout).toHaveText(/Next: .*?, \d+ yd/);
+
 		await page.evaluate(() => window.testCarButton(3, false));
 		await page.evaluate(() => window.testCarButton(11, true));
 		await expect.poll(async() => (await status(page)).car.recoveries).toBe(1);
@@ -1550,6 +1596,7 @@ test('the local racer records checkpoint and finish splits in the packaged sandb
 		await expect(readout).toBeVisible();
 		await expect(readout).toHaveText(race.message);
 		await expect(readout).toHaveCSS('animation-name', 'terrain-finish-pulse');
+
 		await page.emulateMedia({reducedMotion: 'reduce'});
 		await expect(readout).toHaveCSS('animation-name', 'none');
 	}
@@ -1565,10 +1612,12 @@ test('the local racer records checkpoint and finish splits in the packaged sandb
 	await expect(page.locator('[data-status]')).toBeHidden();
 	expect(race.splits.map(split => split.role)).toEqual(['checkpoint', 'finish']);
 	expect(race.time).toBeGreaterThan(race.splits[0].time);
+
 	const events = await page.evaluate(() => window.finishMusic);
 	const cue = events.findIndex(e => e.type === 'play' && e.source.endsWith('/race-finish.wav'));
 	expect(cue).toBeGreaterThan(-1);
 	expect(events[cue].others.some(src => src.endsWith('.mp3'))).toBe(true);
+
 	const parked = events.slice(cue+1).find(e => e.type === 'pause' && e.source.endsWith('.mp3'));
 	const resumed = events.slice(cue+1).find(e => e.type === 'play' && e.source === parked?.source);
 	expect(parked).toBeDefined();
@@ -1621,6 +1670,7 @@ test('the rendered arrow keeps an outside lane straight past an invisible waypoi
 	doc.settings.waterLevel = -5;
 	doc.camera = {position: [18,5,-20],yaw: Math.PI,pitch: 0};
 	doc.circuit = {variant: 'dry',route: {points: [[0,0],[0,240],[240,240],[240,0]],dryLevel: -5,floodedLevel: null}};
+
 	const gate = {kind: 'road',y: 0,width: 13.324,height: 6.146};
 	doc.course = {
 		gates: [
@@ -1743,12 +1793,14 @@ test('a package run marks its terrain-hidden pickup and reveals smoke above the 
 	await load(page, dry);
 	await press(page, 'delivery');
 	await expect.poll(async() => (await status(page)).delivery?.target?.kind).toBe('pickup');
+
 	const {delivery,car} = await status(page);
 	const {target,depot} = delivery;
 	const yards = Math.round(Math.hypot(target.x-car.x, target.z-car.z)/.9144);
 	await expect(page.locator('[data-race]')).toContainText(`Pickup · ${yards} yd`);
 	expect(Math.abs(target.x-depot.x)).toBeGreaterThanOrEqual(1609.344);
 	expect(target.z).toBe(depot.z);
+
 	await canvas(page).focus();
 	await page.keyboard.press('h');
 
@@ -1847,6 +1899,7 @@ test('a shoreline wipeout restarts the car on its approach', async({page}) => {
 	Object.assign(shore.landscape.recipe, {spacing: 1, waterLevel: 1});
 	Object.assign(shore.settings, {waterLevel: 1, waterChoppiness: 0});
 	shore.camera = {position: [0,20,0], yaw: Math.PI, pitch: -.4};
+
 	await load(page, shore);
 	await press(page, 'car');
 	await expect.poll(async() => (await status(page)).mode).toBe('car');
@@ -1873,6 +1926,7 @@ test('a racing water wipeout restarts on the course road across the dirt from th
 	Object.assign(doc.landscape.recipe, {spacing: 1,waterLevel: -1});
 	Object.assign(doc.settings, {waterLevel: -1,waterChoppiness: 0});
 	doc.camera = {position: [0,20,-48],yaw: Math.PI,pitch: -.4};
+
 	doc.course = {
 		gates: [
 			{role: 'start',kind: 'road',x: 0,y: 0,z: -35,yaw: 0,laps: 1}
@@ -2129,6 +2183,7 @@ test('drive the Testarossa from a dry clearing and switch vehicles', async({page
 	await expect.poll(async() => (await status(page)).car.x).toBeLessThan(-.2);
 	await expect.poll(needle).toBeGreaterThan(.75*Math.PI + .15);
 	await expect.poll(() => view.evaluate(element => element.splitFrontSteering)).toBe(true);
+
 	await page.keyboard.up('d');
 	await page.keyboard.up('w');
 	await page.keyboard.down('s');
@@ -2139,6 +2194,7 @@ test('drive the Testarossa from a dry clearing and switch vehicles', async({page
 	await restoreContext(page);
 	await expect.poll(() => view.evaluate(element => element.carDraws)).toBeGreaterThan(beforeRestore);
 	expect(await view.evaluate(element => element.getContext('webgl2').getError())).toBe(0);
+
 	await view.focus();
 	await setButton(8, true);
 	await setButton(13, true);
@@ -2148,6 +2204,7 @@ test('drive the Testarossa from a dry clearing and switch vehicles', async({page
 	await expect(map).toBeHidden();
 	await expect(dial).toBeHidden();
 	await expect.poll(async() => (await status(page)).renderer.visibleCoverage[0]?.[2]).toBe(cameraWidth);
+
 	await page.keyboard.press('c');
 	await expect.poll(async() => (await status(page)).mode).toBe('car');
 	await (await field(page, '[data-value="waterLevel"]')).fill('10');
@@ -2247,6 +2304,7 @@ test('both taillights brighten visibly in daylight for running lights and brakin
 	await page.goto('/games/terrain-sandbox/');
 	const view = canvas(page);
 	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+
 	const dry = fixture();
 	Object.assign(dry.landscape.recipe, {worldSize: 256, spacing: 2});
 	Object.assign(dry.settings, {waterLevel: -10, elevation: 30, azimuth: 180, clock: false});
@@ -2345,6 +2403,7 @@ test('the default canyon lets all four wheels leave the ground and touch down ag
 	await page.goto('/games/terrain-sandbox/');
 	const view = canvas(page);
 	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60000)});
+
 	await (await field(page, '[name="preset"]')).selectOption('canyon');
 	await press(page, 'generate');
 	await expect.poll(async() => (await status(page)).recipe.preset).toBe('canyon');
@@ -2435,6 +2494,7 @@ test('circuit search controls preserve automatic minima and convert editor units
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
 	await press(page, 'pause');
 	const lap = await field(page, '[data-value="circuitMinLap"]');
+
 	await page.getByText('Circuit generator', {exact: true}).click();
 	const area = page.getByLabel('Minimum feature area');
 	const grade = page.getByLabel('Grade preference');
@@ -2450,18 +2510,21 @@ test('circuit search controls preserve automatic minima and convert editor units
 	await expect(area).toHaveAttribute('placeholder', '197.68');
 	await expect(lap).toHaveAccessibleDescription('Default 1.86 mi (regional), then 0.12 mi (local)');
 	await expect(area).toHaveAccessibleDescription('Default 197.68 acres (regional), then 0.25 acres (local)');
+
 	await expect(grade).toHaveValue('32');
 	await expect(radius).toHaveValue('19.69');
 	await expect(depth).toHaveValue('98.43');
 	await expect(tolerance).toHaveValue('1.64');
 	await expect(tolerance).toBeDisabled();
 	await expect(depth).toBeDisabled();
+
 	await relief.fill('-400');
 	await expect(lap).toHaveAttribute('placeholder', '1.12');
 	await expect(area).toHaveAttribute('placeholder', '44.48');
 	await relief.fill('100');
 	await expect(lap).toHaveAttribute('placeholder', '0.12');
 	await expect(area).toHaveAttribute('placeholder', '0.25');
+
 	await lap.fill('3');
 	await area.fill('100');
 	await grade.fill('64');
@@ -2469,6 +2532,7 @@ test('circuit search controls preserve automatic minima and convert editor units
 	await start.fill('200');
 	await tolerance.fill('5');
 	await causeways.check();
+
 	await expect(lap).toHaveValue('3');
 	await expect(lap).toHaveAccessibleDescription('Default 0.25 mi (local), then 1.86 mi (regional)');
 	await expect(radius).toHaveAccessibleDescription('Default 19.69 ft');
@@ -2549,10 +2613,12 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	await page.goto('/games/terrain-sandbox/');
 	const view = canvas(page);
 	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+
 	await (await field(page, '[name="preset"]')).selectOption('canyon');
 	await (await field(page, '[data-value="quality"]')).selectOption('0.5');
 	await press(page, 'generate');
 	await expect.poll(async() => (await status(page)).recipe.preset).toBe('canyon');
+
 	await press(page, 'pause');
 	await page.getByRole('tab', {name: 'Roads', exact: true}).click();
 	await page.getByText('Circuit generator', {exact: true}).click();
@@ -2560,6 +2626,7 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	await page.getByLabel('Start elevation').fill(String(-360/.3048));
 	await control(page, 'circuit-find').click();
 	await expect.poll(async() => (await status(page)).circuit.preview, {timeout: slow(140_000)}).toBe(true);
+
 	const preview = await status(page);
 	expect(preview.course.gates).toHaveLength(0);
 	expect(preview.circuit.length).toBeGreaterThan(12_000);
@@ -2704,11 +2771,13 @@ test('a rollover settles on the roof before the Testarossa recovers', async({pag
 	page.on('pageerror', error => errors.push(error.message));
 	await page.setViewportSize({width: 672,height: 420});
 	await boot(page);
+
 	const ramp = fixture({history: [[{type: 'raise',x: 0,z: 45,radius: 16,amount: 30}]],revision: 1});
 	Object.assign(ramp.landscape.recipe, {worldSize: 512,spacing: 1});
 	ramp.settings.waterLevel = -100;
 	ramp.camera = {position: [0,30,-25],yaw: Math.PI,pitch: -.4};
 	await load(page, ramp);
+
 	await press(page, 'car');
 	await expect.poll(async() => (await status(page)).mode).toBe('car');
 	await canvas(page).focus();
@@ -2719,6 +2788,7 @@ test('a rollover settles on the roof before the Testarossa recovers', async({pag
 	await expect.poll(async() => (await status(page)).car.motion, {timeout: slow(120000)}).toBe('overturned');
 	const landed = (await status(page)).car;
 	expect(Math.cos(landed.pitch)*Math.cos(landed.roll)).toBeLessThan(-.8);
+
 	await expect.poll(async() => (await status(page)).car.recoveries, {timeout: slow(60000)}).toBe(1);
 	const righted = (await status(page)).car;
 	expect(righted.motion).toBe('driving');
@@ -2749,18 +2819,21 @@ test('atmospheric layers tint the scene, retain edits and settle while paused', 
 	page.on('pageerror', e => errors.push(e.message));
 	await boot(page);
 	await settled(page);
+
 	await page.getByRole('tab', {name: 'Sky',exact: true}).click();
 	const add = page.getByRole('button', {name: 'Add atmosphere layer',exact: true});
 	const preset = page.getByRole('button', {name: 'Use preset layers',exact: true});
 	const groups = page.locator('[data-air-list] fieldset');
 	await add.click();
 	await expect.poll(async() => (await status(page)).atmosphereLayers.length).toBe(1);
+
 	const first = groups.nth(0);
 	await expect(first.getByLabel('Top (ft above sea level)')).toHaveValue('3000');
 	const density = first.getByLabel('Density per mile');
 	await expect(density).toHaveValue('0.3');
 	await density.press('ArrowUp');
 	await expect(density).toHaveValue('0.301');
+
 	await first.getByLabel('Layer name').fill('Sea mist');
 	await first.getByLabel('Layer name').press('Tab');
 	await first.getByLabel('Scattered light').fill('#6688aa');
@@ -2787,12 +2860,14 @@ test('atmospheric layers tint the scene, retain edits and settle while paused', 
 	const stable = await settled(page);
 	await page.waitForTimeout(500);
 	expect((await status(page)).renderer.frames).toBe(stable.renderer.frames);
+
 	const saved = await save(page);
 	expect(saved.atmosphereLayers).toEqual(stable.atmosphereLayers);
 	expect(saved.atmosphereOrigin).toBe('authored');
 	await load(page, fixture());
 	await expect(groups).toHaveCount(0);
 	await load(page, saved);
+
 	await page.getByRole('tab', {name: 'Sky',exact: true}).click();
 	await expect(first.getByLabel('Layer name')).toHaveValue('Sea mist');
 	await expect(groups.nth(1).getByLabel('Visible')).not.toBeChecked();
@@ -2801,6 +2876,7 @@ test('atmospheric layers tint the scene, retain edits and settle while paused', 
 	await preset.click();
 	await expect(first.getByLabel('Layer name')).toHaveValue('Sea spray');
 	await expect(preset).toBeDisabled();
+
 	await (await field(page, '[name="preset"]')).selectOption('arctic-meltwater');
 	await press(page, 'generate');
 	await page.getByRole('tab', {name: 'Sky',exact: true}).click();
@@ -2874,6 +2950,7 @@ test('terrain controls preserve input focus and return paused rendering to idle'
 	await fog.focus();
 	await fog.press('Home');
 	await expect.poll(async() => (await status(page)).settings.waterFogDensity).toBe(0);
+
 	await fog.press('ArrowRight');
 	await expect.poll(async() => (await status(page)).settings.waterFogDensity).toBe(0.0000352);
 	await fog.press('End');
@@ -2886,6 +2963,7 @@ test('terrain controls preserve input focus and return paused rendering to idle'
 	await level.fill('-10');
 	await expect.poll(async() => (await status(page)).renderer.waterDraws).toBe(0);
 	await level.fill('6.5');
+
 	await chop.focus();
 	await chop.press('End');
 	await expect.poll(async() => (await status(page)).settings.waterChoppiness).toBe(300);
@@ -2893,6 +2971,7 @@ test('terrain controls preserve input focus and return paused rendering to idle'
 	expect(rough.renderer.waterDraws).toBeGreaterThan(0);
 	expect(rough.time).toBe(time);
 	expect(rough.generation).toBe(now.generation);
+
 	const sea = await save(page);
 	expect(sea.settings.waterLevel).toBeCloseTo(6.5*.3048, 10);
 	expect(sea.settings.waterFogDensity).toBe(0.966);
@@ -2927,6 +3006,7 @@ test('terrain controls preserve input focus and return paused rendering to idle'
 	await (await field(page, '[name="seed"]')).focus();
 	await page.keyboard.up('e');
 	await expect.poll(async() => (await status(page)).generationBudgetMs).toBe(8);
+
 	await settled(page);
 	const stopped = (await status(page)).camera.position;
 	await page.waitForTimeout(500);
@@ -3068,6 +3148,7 @@ test('terrain brushes, undo, roads, files, and craft share complete terrain revi
 	expect((await status(page)).paused).toBe(false);
 	expect((await status(page)).generationBudgetMs).toBe(2);
 	await expect.poll(() => canvas(page).evaluate(element => element.craftDraws)).toBeGreaterThan(0);
+
 	await restoreContext(page);
 	const priorDraws = await canvas(page).evaluate(element => element.craftDraws);
 	await expect.poll(() => canvas(page).evaluate(element => element.craftDraws)).toBeGreaterThan(priorDraws);
@@ -3143,6 +3224,7 @@ test('the Landscape Lab explains each parameter, reflows, and folds to one round
 	expect(circle.width).toBe(44);
 	expect(circle.height).toBe(circle.width);
 	expect(await panel.evaluate(el => getComputedStyle(el).borderRadius)).toBe('50%');
+
 	await page.keyboard.press('Space');
 	await expect(navigation).toBeVisible();
 	await expect(landform).toHaveAttribute('open', '');
@@ -3188,11 +3270,13 @@ test('surface title-bar eyes toggle the rendered layer independently of its edit
 		await expect(top).toHaveAttribute('aria-pressed', 'true');
 		const green = await pixel();
 		expect(green[1]).toBeGreaterThan(green[0]);
+
 		await top.click();
 		await expect.poll(async() => (await status(page)).hiddenSurfaceLayers).toEqual(['leaves']);
 		await expect(page.locator('[data-layer="leaves"]')).not.toHaveAttribute('open', '');
 		const red = await pixel();
 		expect(red[0]).toBeGreaterThan(red[1]);
+
 		await base.click();
 		await expect.poll(async() => (await status(page)).hiddenSurfaceLayers).toHaveLength(2);
 		expect(await pixel()).not.toEqual(red);
@@ -3200,6 +3284,7 @@ test('surface title-bar eyes toggle the rendered layer independently of its edit
 		await page.keyboard.press('Space');
 		await expect.poll(async() => (await status(page)).hiddenSurfaceLayers).toEqual(['earth']);
 		expect(await pixel()).toEqual(green);
+
 		await base.click();
 		await expect.poll(async() => (await status(page)).hiddenSurfaceLayers).toEqual([]);
 	}
@@ -3224,6 +3309,7 @@ test('sky sliders step and display tenths', async({page}) => {
 		const value = Number(await slider.inputValue());
 		await slider.focus();
 		await page.keyboard.press('ArrowRight');
+
 		const next = (value+.1).toFixed(1);
 		await expect(page.locator(`[data-output="${key}"]`)).toHaveText(next);
 		await expect.poll(async() => (await status(page)).settings[key]).toBe(Number(next));
@@ -3269,6 +3355,7 @@ test('Surface keeps field help with its control and column widths steady when sc
 		const before = await layout();
 		expect(before.overflow).toBe(false);
 		expect(before.horizontal).toBe(0);
+
 		await ribs.locator('summary').click();
 		expect(await layout()).toEqual({...before, overflow: true, horizontal: 0});
 		await ribs.locator('summary').click();
@@ -3318,10 +3405,12 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 	await expect(tab('shape')).toBeFocused();
 	await expect(tab('shape')).toHaveAttribute('aria-selected', 'true');
 	await expect(page.locator('#terrain-section-landscape')).toBeHidden();
+
 	await page.keyboard.press('End');
 	await expect(tab('explore')).toHaveAttribute('aria-selected', 'true');
 	await page.keyboard.press('ArrowRight');
 	await expect(tab('landscape')).toHaveAttribute('aria-selected', 'true');
+
 	const position = (await status(page)).camera.position;
 	await page.keyboard.press('End');
 	await page.keyboard.press('Home');
@@ -3356,9 +3445,11 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 	await page.getByText('Paint inks', {exact: true}).click();
 	await page.locator('[data-ink="grassColor"]').fill('#112211');
 	await expect.poll(async() => (await status(page)).paintInks.grassColor).toBe('#112211');
+
 	const file = await save(page);
 	expect(file.surface.layers[0].color).toBe('#ff0000');
 	expect(file.surface.paint.grassColor).toBe('#112211');
+
 	await tab('surface').click();
 	await page.locator('[data-layer-reset]').click();
 	await expect.poll(async() => (await status(page)).surfaceLayers[0].color).toBe('#55693a');
@@ -3421,11 +3512,13 @@ test('survey a draft and reopen the same landform and camera from its link', asy
 	expect((await status(page)).generation).toBe(initial.generation);
 	const url = new URL(await page.locator('[data-view-link]').getAttribute('href'));
 	expect(JSON.parse(url.searchParams.get('landform')).ridgeStretch).toBe(3);
+
 	await page.locator('[data-fit-water]').evaluate(el => el.click());
 	await expect(page.locator('[data-survey-note]')).toContainText('water level updated');
 	await page.goto(url.href);
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(90000)});
 	await expect.poll(async() => (await status(page)).recipe.ridgeStretch, {timeout: slow(90000)}).toBe(3);
+
 	const [x,z] = url.searchParams.get('camera').split(',').map(Number);
 	const pose = (await status(page)).camera.position;
 	expect([pose[0],pose[2]]).toEqual([x,z]);
@@ -3435,12 +3528,14 @@ test('Limestone Plain generates its skyline and round-trips as a named preset', 
 	await page.setViewportSize({width: 720, height: 460});
 	await page.goto('/games/terrain-sandbox/');
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+
 	const preset = page.locator('[name="preset"]');
 	const seed = page.locator('[name="seed"]');
 	await preset.selectOption({label: 'Limestone Plain'});
 	await expect(seed).toHaveValue('limestone-plain');
 	await expect(page.locator('[name="floorWidth"]')).toHaveValue('0.18');
 	await expect(page.locator('[data-landform] :invalid')).toHaveCount(0);
+
 	await press(page, 'generate');
 	await expect.poll(async() => (await status(page)).recipe.preset).toBe('limestone');
 	const {surfaceLayers} = await status(page);
@@ -3465,6 +3560,7 @@ test('Limestone Plain generates its skyline and round-trips as a named preset', 
 	await seed.fill('my-karst');
 	await preset.selectOption('limestone');
 	await expect(seed).toHaveValue('my-karst');
+
 	await load(page, fixture());
 	await load(page, document);
 	await expect(preset).toHaveValue('limestone');
@@ -3477,44 +3573,52 @@ test('Limestone Plain generates its skyline and round-trips as a named preset', 
 	await expect.poll(async() => (await status(page)).recipe).toEqual(reseeded);
 });
 
-for(const [first, second] of [
+const surfacePresetPairs = [
 	[{label: 'Basalt Fjords', name: 'basalt-fjords', layer: 'basalt-faces'}
 		, {label: 'Amber Dunes', name: 'amber-dunes', layer: 'wind-ripples'}
 	]
 	, [{label: 'Arctic Meltwater', name: 'arctic-meltwater', layer: 'glacier-ice'}
 		, {label: 'Tidal Lagoon', name: 'tidal-lagoon', layer: 'seagrass-beds'}
 	]
+
 	, [{label: 'Red Mesas', name: 'red-mesas', layer: 'cap-rock'}
 		, {label: 'Heather Moor', name: 'heather-moor', layer: 'peat-banks'}
 	]
 	, [{label: 'Salt Pans', name: 'salt-pans', layer: 'salt-crust'}
 		, {label: 'Cinder Highlands', name: 'cinder-highlands', layer: 'oxidized-scoria'}
 	]
+
 	, [{label: 'Rolling Prairie', name: 'rolling-prairie', layer: 'green-swales'}
 		, {label: 'River Valley & Floodplain', name: 'river-valley', layer: 'gravel-bars'}
 	]
 	, [{label: 'Wooded Foothills', name: 'wooded-foothills', layer: 'woodland-canopy'}
 		, {label: 'High Desert Steppe', name: 'high-desert-steppe', layer: 'sagebrush'}
 	]
+
 	, [{label: 'Alaska Range', name: 'alaska-range', layer: 'firn-snowfields'}
 		, {label: 'Chalk Headlands', name: 'chalk-headlands', layer: 'flint-nodules'}
 	]
 	, [{label: 'Karst Bay', name: 'karst-bay', layer: 'rain-streaks'}
 		, {label: 'Tepui Highlands', name: 'tepui-highlands', layer: 'algae-streaks'}
 	]
+
 	, [{label: 'Painted Badlands', name: 'painted-badlands', layer: 'rills'}
 		, {label: 'Emerald Ridges', name: 'emerald-ridges', layer: 'mossy-cliffs'}
 	]
 	, [{label: 'Autumn Folds', name: 'autumn-folds', layer: 'hemlock-stands'}
 		, {label: 'Namib Coast', name: 'namib-coast', layer: 'wind-ripples'}
 	]
+
 	, [{label: 'Black Sand Coast', name: 'black-sand-coast', layer: 'basalt-scree'}
 		, {label: 'Yardang Desert', name: 'yardang-desert', layer: 'clay-flanks'}
 	]
 	, [{label: 'Rice Terraces', name: 'rice-terraces', layer: 'earth-bunds'}
 		, {label: 'Boreal Lakes', name: 'boreal-lakes', layer: 'bog-margins'}
 	]
-]) {
+];
+
+for(const [first, second] of surfacePresetPairs)
+{
 	test(
 		`${first.label} and ${second.label} are available as landscapes and as independent surface presets`
 		, async({page}) => {
@@ -3528,6 +3632,7 @@ for(const [first, second] of [
 				await picker.selectOption({label});
 				await expect(page.locator('[name="seed"]')).toHaveValue(name);
 				await expect(page.locator('[data-landform] :invalid')).toHaveCount(0);
+
 				await press(page, 'generate');
 				await expect.poll(async() => (await status(page)).surfacePreset).toBe(name);
 				const doc = await save(page);
@@ -3552,12 +3657,14 @@ test('landform parameters and nested colors survive a save and reload', async({p
 	await page.getByText('Landform parameters', {exact: true}).click();
 	const frequency = page.getByLabel('Base frequency · cycles/mi');
 	await expect(frequency).toHaveValue('0.402');
+
 	const offsetX = page.getByLabel('X noise offset · mi');
 	const offsetZ = page.getByLabel('Z noise offset · mi');
 	await expect(offsetX).toHaveValue('0');
 	await expect(offsetZ).toHaveValue('0');
 	await offsetX.fill('1.25');
 	await offsetZ.fill('-0.5');
+
 	const terrace = page.getByLabel('Terrace spacing · ft');
 	await expect(terrace).toHaveValue('262');
 	const wall = page.getByLabel('Wall width', {exact: true});
@@ -3565,6 +3672,7 @@ test('landform parameters and nested colors survive a save and reload', async({p
 	await wall.press('ArrowUp');
 	await expect(wall).toHaveValue('0.0061');
 	await wall.fill('0.0085');
+
 	await page.getByRole('combobox', {name: 'Surround', exact: true}).selectOption('plateau');
 	await press(page, 'generate');
 	await expect.poll(async() => (await status(page)).recipe.wallWidth).toBe(.0085);
@@ -3577,12 +3685,14 @@ test('landform parameters and nested colors survive a save and reload', async({p
 	await child.locator('[data-layer-key="parent"]').selectOption('canyon-dust');
 	await child.locator('[data-layer-key="color"]').fill('#7e513d');
 	await child.getByRole('combobox', {name: 'Pattern',exact: true}).selectOption('streaks');
+
 	await child.locator('[data-layer-key="patternColor"]').fill('#2f2120');
 	await child.locator('[data-layer-key="patternAmount"]').fill('0.7');
 	await child.locator('[data-layer-key="patternScale"]').fill('18');
 	await child.locator('[data-layer-key="patternStretch"]').fill('6');
 	await child.getByLabel('Reflection strength · 0–1', {exact: true}).fill('0.8');
 	await child.getByLabel('Reflection roughness · 0–1', {exact: true}).fill('0.22');
+
 	await page.getByRole('button', {name: 'Apply layers', exact: true}).click();
 	await expect.poll(async() => (await status(page)).surfaceLayers[1].color).toBe('#7e513d');
 
@@ -3603,6 +3713,7 @@ test('landform parameters and nested colors survive a save and reload', async({p
 		, patternAmount: .7
 		, patternScale: 5.4864
 		, patternStretch: 6
+
 		, reflectivity: .8
 		, roughness: .22
 	});
@@ -3626,6 +3737,7 @@ test('the signed clipmap grid covers the ground after relocation', async({page})
 	const doc = fixture();
 	doc.landscape.recipe.worldSize = 4096;
 	doc.landscape.recipe.spacing = 1;
+
 	doc.settings.quality = 1;
 	doc.settings.waterLevel = -50;
 	doc.settings.elevation = 55;
@@ -3762,6 +3874,7 @@ test('Mountain Ridges shades lichen and custom layers can stipple their interior
 				type: 'surface-layers'
 				, layers: [{
 					color: '#aa906f'
+
 					, pattern: 'stipple'
 					, patternColor: '#514431'
 					, patternScale: 1.6
@@ -3792,6 +3905,7 @@ test('the distant face in the default canyon stays sunlit at the starting viewpo
 	await page.goto('/games/terrain-sandbox/');
 	const view = canvas(page);
 	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+
 	await (await field(page, '[name="preset"]')).selectOption('canyon');
 	await press(page, 'generate');
 	await expect.poll(async() => (await status(page)).recipe.preset).toBe('canyon');
@@ -3925,6 +4039,7 @@ test('a relief-only layer changes sun shading while a painted road keeps its ink
 		id: 'ripples'
 		, name: 'Sand ripples'
 		, parent: 'sand'
+
 		, channel: 'relief'
 		, relief: 'pattern'
 		, pattern: 'ripples'
@@ -4233,6 +4348,7 @@ test('rendered exhaust holds a steady note and follows an upshift through the th
 				, bass: bass/total
 				, overtones: overtones/total
 				, broadband: broadband/total
+
 				, growl: 10*Math.log10(lines.growl/lines.note)
 				, octave: 10*Math.log10(lines.octave/lines.note)
 				, shaft: 10*Math.log10(lines.shaft/lines.note)
@@ -4339,6 +4455,7 @@ test('record a terrain run, save it, and replay it without moving the live camer
 	await boot(page);
 	await press(page, 'demo-record');
 	await expect.poll(async() => (await status(page)).demo.recording).toBe(true);
+
 	const view = canvas(page);
 	await view.focus();
 	await page.keyboard.down('w');
@@ -4346,18 +4463,21 @@ test('record a terrain run, save it, and replay it without moving the live camer
 	await page.keyboard.up('w');
 	await press(page, 'demo-stop');
 	await expect.poll(async() => (await status(page)).demo.recording).toBe(false);
+
 	const download = page.waitForEvent('download');
 	await press(page, 'demo-save');
 	const saved = await download;
 	expect(saved.suggestedFilename()).toBe('terrain-demo.json');
 	const file = await fs.readFile(await saved.path());
 	expect(JSON.parse(file).format).toBe('terrain-sandbox-demo');
+
 	await view.focus();
 	await page.keyboard.down('a');
 	await page.waitForTimeout(600);
 	await page.keyboard.up('a');
 	await press(page, 'pause');
 	const parked = (await status(page)).camera.position;
+
 	await page.locator('[data-demo-file]').setInputFiles({name: 'take.json',mimeType: 'application/json',buffer: file});
 	await expect.poll(async() => (await status(page)).demo.playhead).not.toBeNull();
 	const replay = await status(page);
@@ -4365,6 +4485,7 @@ test('record a terrain run, save it, and replay it without moving the live camer
 	await expect.poll(async() => (await status(page)).demo.playhead, {timeout: slow(60_000)}).toBeNull();
 	expect((await status(page)).camera.position).toEqual(parked);
 	expect((await status(page)).paused).toBe(true);
+
 	await press(page, 'demo-play');
 	await expect.poll(async() => (await status(page)).demo.playhead).not.toBeNull();
 	await press(page, 'demo-stop');
@@ -4387,24 +4508,28 @@ test('a mid-drive demo can be scrubbed and forked into an independently playable
 	dry.landscape.recipe.worldSize = 1024;
 	dry.settings.waterLevel = -8;
 	await load(page, dry);
+
 	await press(page, 'car');
 	const view = canvas(page);
 	await view.focus();
 	await page.keyboard.down('w');
 	await expect.poll(async() => (await status(page)).car?.speed ?? 0).toBeGreaterThan(2);
 	await page.keyboard.up('w');
+
 	await press(page, 'demo-record');
 	await expect.poll(async() => (await status(page)).demo.duration).toBeGreaterThan(.25);
 	await press(page, 'jet');
 	await expect.poll(async() => (await status(page)).mode).toBe('jet');
 	await press(page, 'demo-stop');
 	const duration = (await status(page)).demo.duration;
+
 	await press(page, 'demo-back');
 	await expect.poll(async() => (await status(page)).demo.held).toBe(true);
 	await expect(page.locator('.terrain-speedometer')).toBeVisible();
 	await press(page, 'demo-forward');
 	await expect.poll(async() => (await status(page)).mode).toBe('jet');
 	await expect(page.locator('.terrain-instruments')).toBeVisible();
+
 	const time = page.locator('[data-demo-time]');
 	await time.fill('0.10');
 	await time.press('Enter');
@@ -4421,6 +4546,7 @@ test('a mid-drive demo can be scrubbed and forked into an independently playable
 	await expect.poll(async() => (await status(page)).menu).toBe(false);
 	await page.keyboard.up('Escape');
 	expect((await status(page)).demo.playhead).toBe(selected.demo.playhead);
+
 	await press(page, 'demo-take-control');
 	await expect.poll(async() => (await status(page)).demo.recording).toBe(true);
 	expect((await status(page)).mode).toBe('car');
@@ -4428,6 +4554,7 @@ test('a mid-drive demo can be scrubbed and forked into an independently playable
 	await press(page, 'demo-swap');
 	await expect.poll(async() => (await status(page)).demo.held).toBe(true);
 	expect((await status(page)).demo.duration).toBeCloseTo(duration, 3);
+
 	await press(page, 'demo-forward');
 	await expect.poll(async() => (await status(page)).mode).toBe('jet');
 	await press(page, 'demo-stop');
@@ -4443,6 +4570,7 @@ test('the pause menu opens from Escape, Start and its button and acts through th
 	await page.addInitScript(() => {
 		localStorage.setItem('terrain-sandbox.music.off', '1');
 		const buttons = Array.from({length: 17}, () => ({pressed: false, touched: false, value: 0}));
+
 		const pad = {
 			id: 'Menu test controller'
 			, index: 0
@@ -4538,6 +4666,7 @@ test('the pause menu opens from Escape, Start and its button and acts through th
 	const menuPicture = await view.screenshot();
 	await pad(0, 'state.screenshotView === arg', true);
 	const frozen = await status(page);
+
 	await expect(view).toHaveCSS('cursor', 'grab');
 	await expect(page.locator('[data-road-preview]')).toHaveCSS('visibility', 'visible');
 	await expect(page.locator('.terrain-control-hints')).toBeVisible();
@@ -4552,18 +4681,21 @@ test('the pause menu opens from Escape, Start and its button and acts through th
 	await idle();
 	const picture = await view.screenshot();
 	expect(picture.equals(menuPicture)).toBe(false);
+
 	await page.keyboard.press('Shift+s');
 	await page.keyboard.up('Control');
 	await page.keyboard.press('w');
 	await expect.poll(async() => (await status(page)).screenshotView).toBe(true);
 	expect((await status(page)).time).toBe(frozen.time);
 	expect((await view.screenshot()).equals(picture)).toBe(true);
+
 	await pad(1, 'state.screenshotView === arg', false);
 	expect((await status(page)).paused).toBe(true);
 	await expect(dial).toBeHidden();
 	await key('Enter', '@back');
 	await control(page, 'menu').click();
 	await until('state.menuRow?.id === arg', 'screenshot');
+
 	await key('Enter', '@back');
 	await view.click({position: {x: 20, y: 20}});
 	await until('state.menuRow?.id === arg', 'screenshot');
@@ -4689,6 +4821,7 @@ test('a landscape journey boards the car on the western road and offers signed b
 	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
 	await view.evaluate(el => el.terrainSandboxDebug.values({quality: .5}));
 	const section = await field(page, '[data-journey="fork"]');
+
 	const worldSize = page.locator('[name="worldSize"]');
 	await expect(worldSize).toHaveValue('32768');
 	await expect(worldSize.locator('option[value="16384"]')).toHaveText('10.2 mi per side');
@@ -4696,6 +4829,7 @@ test('a landscape journey boards the car on the western road and offers signed b
 	await expect(page.locator('[data-journey="span"]')).toHaveValue('16384');
 	await expect(section).toHaveValue('network');
 	await expect(section.locator('option[value="rejoin"]')).toHaveCount(0);
+
 	const picker = page.locator('[data-stage-picker]');
 	await expect(picker.locator('option')).toHaveCount(6);
 	await expect(page.locator('[data-exit="0"]')).toHaveValue('B');
@@ -4708,6 +4842,7 @@ test('a landscape journey boards the car on the western road and offers signed b
 	await expect(picker).toHaveValue('B');
 	await expect(page.locator('[data-map-status]')).toHaveText('Terrain before road survey', {timeout: slow(60000)});
 	expect(await image()).not.toBe(departureMap);
+
 	await picker.selectOption('F');
 	const origins = page.locator('[data-stage-origins]');
 	await expect(origins).toContainText('Rejoin from');
@@ -4718,6 +4853,7 @@ test('a landscape journey boards the car on the western road and offers signed b
 	await canyonOrigin.click();
 	await expect(picker).toHaveValue('B');
 	await expect(origins).toBeHidden();
+
 	await picker.selectOption('F');
 	await expect(page.locator('[data-map-status]')).toHaveText('End of route', {timeout: slow(60000)});
 	await page.locator('[data-exit="0"]').selectOption('+');
@@ -4725,6 +4861,7 @@ test('a landscape journey boards the car on the western road and offers signed b
 	await expect(picker).toHaveValue('D');
 	await expect(control(page, 'journey-build')).toBeEnabled();
 	await expect(page.locator('[data-journey-outline]')).toHaveAttribute('open', '');
+
 	const junctionCard = page.locator('[data-outline] [data-square="C"]');
 	await junctionCard.scrollIntoViewIfNeeded();
 	await expect(junctionCard.locator('canvas')).toHaveCount(1, {timeout: slow(60000)});
@@ -4735,12 +4872,14 @@ test('a landscape journey boards the car on the western road and offers signed b
 	await expect(picker).toHaveValue('D');
 	await page.locator('[data-undo-edit]').click();
 	await expect(picker.locator('option')).toHaveCount(6);
+
 	const originalPlan = await page.locator('[data-journey=network]').inputValue();
 	await page.locator('[data-add-layer]').click();
 	const board = page.locator('.journey-level');
 	await expect(board).toHaveCount(4);
 	const fourth = board.nth(3).locator('[data-square]');
 	await expect(fourth).toHaveCount(4);
+
 	const middle = await fourth.nth(1).getAttribute('data-square');
 	await fourth.nth(1).click();
 	await expect(picker).toHaveValue(middle);
@@ -4750,6 +4889,7 @@ test('a landscape journey boards the car on the western road and offers signed b
 	await page.locator('[data-undo-edit]').click();
 	await page.locator('[data-undo-edit]').click();
 	await expect(page.locator('[data-journey=network]')).toHaveValue(originalPlan);
+
 	await section.selectOption('divide');
 	await page.locator('[data-journey="east"]').selectOption('river-valley');
 	await page.locator('[data-journey="south"]').selectOption('coast');
@@ -4757,12 +4897,14 @@ test('a landscape journey boards the car on the western road and offers signed b
 	await expect(control(page, 'journey-build')).toBeDisabled();
 	await expect(page.locator('[data-journey-progress]')).toContainText(/survey|following|finding|fitting/i);
 	await expect.poll(async() => (await status(page)).mode, {timeout: slow(315_000)}).toBe('car');
+
 	const west = await status(page);
 	expect(west.recipe.join.span).toBe(16_384);
 	expect(west.recipe.worldSize).toBe(36_864);
 	expect(west.recipe.join.version).toBe(2);
 	expect(west.car.x).toBeLessThan(-west.recipe.worldSize / 2 + 55);
 	await expect(page.locator('[data-map-status]')).toHaveText('Current highway', {timeout: slow(60000)});
+
 	await control(page, 'journey-fork').click();
 	await expect.poll(async() => (await status(page)).journeyForkAhead).toBe(true);
 	await expect(page.getByText('Left · River Valley & Floodplain / Right · Coast', {exact: true})).toBeVisible();
@@ -4823,6 +4965,7 @@ test('a Journey layer plots its own square and jumps to its surveyed checkpoints
 	r.waterLevel = doc.settings.waterLevel = -24;
 	r.join = {version: 2, span: 16384, destinations: [{...r, preset: 'rolling-prairie'}]};
 	doc.journeyNetwork = {plan: 'A coast -> B\nB rolling-prairie', square: 'A'};
+
 	await load(page, doc);
 	const picker = await field(page, '[data-journey-checkpoint]');
 	await expect(picker.locator('option')).toHaveText(['Start','¼ checkpoint','½ checkpoint','¾ checkpoint']);

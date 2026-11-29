@@ -99,6 +99,7 @@ export function activate({module, canvas, session})
 				ctx.lineTo(mid+px, mid+py+4);
 				ctx.lineTo(mid+px-4, mid+py);
 				ctx.closePath();
+
 				ctx.fillStyle = '#eff8e6';
 				ctx.fill();
 				ctx.lineWidth = 1;
@@ -154,6 +155,7 @@ export function activate({module, canvas, session})
 			ctx.lineWidth = 3;
 			ctx.strokeStyle = '#26372f';
 			ctx.stroke();
+
 			ctx.lineWidth = 1;
 			ctx.strokeStyle = '#bad5b5';
 			ctx.stroke();
@@ -168,6 +170,7 @@ export function activate({module, canvas, session})
 		const headingTop = circular ? Math.round(size*.06) : 1;
 		const barCenter = circular ? mid : size-6-bar/2;
 		const barY = circular ? size-Math.ceil(size*.10) : size-5;
+
 		ctx.font = 'bold 10px monospace';
 		const scaleWidth = circular ? Math.max(bar, ctx.measureText(label).width)+10 : bar+10;
 		ctx.fillStyle = '#10201edc';
@@ -202,6 +205,7 @@ export function activate({module, canvas, session})
 				// The ring remains visible around the car at the depot or a box on the same map edge.
 				ctx.lineWidth = 4;
 				ctx.stroke();
+
 				ctx.lineWidth = 2;
 				ctx.strokeStyle = objective.color;
 				ctx.stroke();
@@ -210,6 +214,7 @@ export function activate({module, canvas, session})
 			{
 				ctx.fillStyle = objective.color;
 				ctx.lineWidth = 2;
+
 				ctx.fill();
 				ctx.stroke();
 			}
@@ -239,6 +244,7 @@ export function activate({module, canvas, session})
 			}
 			else
 			{
+				// On-map contacts use a fixed diamond. Only off-map arrows rotate toward the target.
 				ctx.moveTo(0, -4.5);
 				ctx.lineTo(4, 0);
 				ctx.lineTo(0, 4.5);
@@ -288,6 +294,7 @@ export function activate({module, canvas, session})
 				ctx.lineTo(px+5, py+4);
 				ctx.lineTo(px-5, py+4);
 				ctx.closePath();
+
 				ctx.fillStyle = '#82e6ff';
 			}
 			else
