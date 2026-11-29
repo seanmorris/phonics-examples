@@ -3443,7 +3443,7 @@ function markup(journeyMarkup)
 	.terrain-menu-button i{width:4px;height:15px;border-radius:1px;background:#fff7de}
 	.terrain-menu-open .terrain-panel,
 	.terrain-menu-open:not(.terrain-screenshot-view) :is(.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-menu-button,.terrain-credit-space){visibility:hidden}
-	.lab-music{display:flex;align-items:center;gap:3px}
+	.lab-music{flex:none;display:flex;align-items:center;gap:3px}
 	.terrain-sandbox [data-tool-pick][aria-pressed=true]{background:#5a4a25;border-color:#e5bc75;color:#fff4d3;box-shadow:inset 0 0 0 1px #e5bc75}
 	.lab-music button{display:grid;place-items:center;width:32px;min-height:32px;padding:0;border-color:transparent;background:transparent;color:#e2ebe1}
 	.lab-music button:hover{background:#355747}
@@ -3583,7 +3583,11 @@ function markup(journeyMarkup)
 	<div class="lab-areas" role="navigation" aria-label="Lab areas">${areaStrip}</div>
 	<div class="lab-workspace">
 	<div class="lab-head"><p><span class="lab-eyebrow">Landscape Lab</span><strong class="lab-area-title" data-lab-area-title>${LAB_AREAS[0][2]}</strong></p>
-	</div>
+	<div class="lab-music" role="group" aria-label="Soundtrack controls">
+	<button type="button" data-music-prev aria-label="Previous track" title="Previous track"><i aria-hidden="true"></i></button>
+	<button type="button" data-music-play aria-label="Play music" title="Play music"><i aria-hidden="true"></i></button>
+	<button type="button" data-music-pause aria-label="Pause music" title="Pause music"><i aria-hidden="true"></i></button>
+	<button type="button" data-music-next aria-label="Next track" title="Next track"><i aria-hidden="true"></i></button></div></div>
 	<div class="terrain-tabs" role="tablist" aria-label="Landscape Lab sections"><button type="button" role="tab" id="terrain-tab-landscape" aria-controls="terrain-section-landscape" data-tab="landscape" aria-selected="true" tabindex="0">Landscape</button><button type="button" role="tab" id="terrain-tab-shape" aria-controls="terrain-section-shape" data-tab="shape" aria-selected="false" tabindex="-1">Shape</button><button type="button" role="tab" id="terrain-tab-roads" aria-controls="terrain-section-roads" data-tab="roads" aria-selected="false" tabindex="-1">Roads</button><button type="button" role="tab" id="terrain-tab-journey" aria-controls="terrain-section-journey" data-tab="journey" aria-selected="false" tabindex="-1">Journey</button><button type="button" role="tab" id="terrain-tab-surface" aria-controls="terrain-section-surface" data-tab="surface" aria-selected="false" tabindex="-1">Surface</button><button type="button" role="tab" id="terrain-tab-water" aria-controls="terrain-section-water" data-tab="water" aria-selected="false" tabindex="-1">Water</button><button type="button" role="tab" id="terrain-tab-sky" aria-controls="terrain-section-sky" data-tab="sky" aria-selected="false" tabindex="-1">Sky</button><button type="button" role="tab" id="terrain-tab-weather" aria-controls="terrain-section-weather" data-tab="weather" aria-selected="false" tabindex="-1">Weather</button><button type="button" role="tab" id="terrain-tab-explore" aria-controls="terrain-section-explore" data-tab="explore" aria-selected="false" tabindex="-1">Drive</button><button type="button" role="tab" id="terrain-tab-race" aria-controls="terrain-section-race" data-tab="race" aria-selected="false" tabindex="-1">Race</button><button type="button" role="tab" id="terrain-tab-demos" aria-controls="terrain-section-demos" data-tab="demos" aria-selected="false" tabindex="-1">Demos</button><button type="button" role="tab" id="terrain-tab-settings" aria-controls="terrain-section-settings" data-tab="settings" aria-selected="false" tabindex="-1">Settings</button></div>
 	<div class="lab-pages"><section class="terrain-section" role="tabpanel" id="terrain-section-landscape" aria-labelledby="terrain-tab-landscape" data-tab-panel="landscape">
 	<label class="terrain-field">Preset<select name="preset">${landscapeOptions.map(option).join('')}</select></label>
@@ -3913,11 +3917,6 @@ function markup(journeyMarkup)
 	<label class="terrain-check"><input data-show-diagnostics type="checkbox">Show diagnostics</label>
 	<div class="terrain-row"><button data-action="fullscreen">Fullscreen</button></div>
 	<h2>Sound</h2>
-	<div class="lab-music" role="group" aria-label="Soundtrack controls">
-	<button type="button" data-music-prev aria-label="Previous track" title="Previous track"><i aria-hidden="true"></i></button>
-	<button type="button" data-music-play aria-label="Play music" title="Play music"><i aria-hidden="true"></i></button>
-	<button type="button" data-music-pause aria-label="Pause music" title="Pause music"><i aria-hidden="true"></i></button>
-	<button type="button" data-music-next aria-label="Next track" title="Next track"><i aria-hidden="true"></i></button></div>
 	<label class="terrain-field terrain-wide">Music volume<input type="range" min="0" max="100" step="1" data-music-level></label>
 	<label class="terrain-check"><input type="checkbox" data-burst-delay>Delay direct burst sound by distance</label>
 	<details><summary>Driving and flight controls</summary><p class="terrain-note">Press M or click the left stick to show or hide the car or F5 minimap. Press N or tap D-pad ↓ to change its zoom.</p>

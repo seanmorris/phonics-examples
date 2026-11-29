@@ -22,7 +22,7 @@ The Landscape Lab is the bar on the right edge. A strip down its inner edge list
 - **Surface**: **Surface** sets terrain colors, relief and paint inks. **Water** sets the water.
 - **Sky**: **Sky** sets the sun, stars and atmosphere. **Weather** sets cloud, rain, snow, lightning and fireworks.
 - **Play**: **Drive** boards the vehicles and starts the activities. **Race** places gates and runs races. **Demos** records and replays a run.
-- **Settings**: your controls, the display and the sound.
+- **Settings**: your controls, the display and the music volume.
 
 Click an area, then a tab, or move between an area's tabs with the arrow keys, **Home** and **End**. Each area returns to the page it last showed, and the bar opens on the page you used last. Click the round handle beside the bar or press **H** to slide it away. The handle stays in the top corner, and clicking it brings the bar back. Drag the bar's inner edge to make it wider or narrower. A double click on that edge returns its own width.
 
@@ -30,7 +30,7 @@ The top left of the view lists the controls for what you are doing, drawn as the
 
 On a touchscreen, drag a finger across the view to look around and tap the ground to use the chosen tool. Flying and driving need a gamepad or keyboard.
 
-The soundtrack starts after your first input. **Settings → Sound** has **Previous track**, **Play music**, **Pause music** and **Next track**. On a controller, hold **Back** and tap **L1/LB** for the previous track or **R1/RB** for the next. Pausing the music lets you keep driving. The music volume slider is beside them. The lower-left credit shows the title, artist and available cover art beside the minimap. The player buffers the next song shortly before the current one ends. A race finish briefly crossfades to a jingle, then resumes the song where it paused. Opening the sandbox again starts the next song in the rotation.
+The soundtrack starts after your first input. The Landscape Lab's title bar has **Previous track**, **Play music**, **Pause music** and **Next track**. These work from every page. On a controller, hold **Back** and tap **L1/LB** for the previous track or **R1/RB** for the next. Pausing the music lets you keep driving. **Settings → Sound** has the music volume slider. The lower-left credit shows the title, artist and available cover art beside the minimap. The player buffers the next song shortly before the current one ends. A race finish briefly crossfades to a jingle, then resumes the song where it paused. Opening the sandbox again starts the next song in the rotation.
 
 On the **Landscape** tab, expand **Landform parameters** to see what each setting changes. The fields sit side by side when there is room and stack on narrow screens. Select **Generate** to apply your changes.
 

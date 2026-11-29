@@ -182,7 +182,7 @@ test('the browser buffers one song ahead and plays the prepared media element at
 	expect(requests.size).toBe(2);
 });
 
-test('the Lab\'s Settings page plays, pauses and steps through the soundtrack independently of the game', async({page}, testInfo) => {
+test('the Lab title bar plays, pauses and steps through the soundtrack independently of the game', async({page}, testInfo) => {
 	await page.setViewportSize({width: 680, height: 460});
 	await page.addInitScript(() => {
 		const create = AudioContext.prototype.createMediaElementSource;
@@ -203,7 +203,6 @@ test('the Lab\'s Settings page plays, pauses and steps through the soundtrack in
 	const next = group.getByRole('button', {name: 'Next track'});
 	const title = page.locator('[data-music-credit] strong');
 	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
-	await labPage(page, 'Settings');
 	await play.click();
 	await expect(title).toHaveText(catalog[0].title);
 	await expect.poll(() => page.evaluate(() => window.transportMedia[0].currentTime)).toBeGreaterThan(.1);
@@ -221,10 +220,8 @@ test('the Lab\'s Settings page plays, pauses and steps through the soundtrack in
 	await expect.poll(gamePaused).toBe(false);
 	expect(await page.evaluate(() => window.transportMedia[0].currentTime)).toBe(parkedAt);
 
-	// Leaving the page and coming back finds the transport as it was left.
+	// The transport sits in the Lab's title bar, so it works from every area and page.
 	await labPage(page, 'Sky');
-	await expect(group).toBeHidden();
-	await labPage(page, 'Settings');
 	await expect(pause).toHaveAttribute('aria-pressed', 'true');
 	await play.click();
 	await expect(play).toHaveAttribute('aria-pressed', 'true');
@@ -244,13 +241,13 @@ test('the Lab\'s Settings page plays, pauses and steps through the soundtrack in
 	await expect(title).toHaveText(catalog[0].title);
 
 	await page.setViewportSize({width: 320, height: 500});
-	// On a narrow view the transport still fits its page, and the page's title is not clipped.
+	// The transport shares the title bar with the area's title. Neither covers nor clips the other.
 	const heading = panel.locator(':scope > summary'), area = panel.locator('.lab-area-title');
-	await group.scrollIntoViewIfNeeded();
-	const buttons = await group.boundingBox(), sheet = await panel.boundingBox();
-	expect(buttons.x).toBeGreaterThanOrEqual(sheet.x);
+	const titleBox = await area.boundingBox(), buttons = await group.boundingBox(), sheet = await panel.boundingBox();
+	expect(titleBox.x+titleBox.width).toBeLessThanOrEqual(buttons.x+1);
+	expect(buttons.y).toBeLessThanOrEqual(titleBox.y+titleBox.height);
+	expect(buttons.y+buttons.height).toBeGreaterThanOrEqual(titleBox.y);
 	expect(buttons.x+buttons.width).toBeLessThanOrEqual(sheet.x+sheet.width+1);
-	await expect(area).toHaveText('Settings');
 	expect(await area.evaluate(el => el.scrollWidth <= el.clientWidth+1)).toBe(true);
 	await heading.click();
 	await expect(group).toBeHidden();

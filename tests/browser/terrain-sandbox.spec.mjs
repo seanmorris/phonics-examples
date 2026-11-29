@@ -3257,10 +3257,15 @@ test('gates and balloons are placed from Play, and Settings holds the controls, 
 	await settings.locator('[data-value="quality"]').selectOption('0.5');
 	await expect.poll(async() => (await status(page)).settings.quality).toBe(.5);
 	await settings.locator('[data-value="quality"]').selectOption('1');
-	await expect(settings.getByRole('group', {name: 'Soundtrack controls'})).toBeVisible();
 	await expect(settings.locator('[data-music-level]')).toBeVisible();
 	await expect(settings.locator('[data-value="jetControls"]')).toBeVisible();
 	await expect(settings.getByRole('button', {name: 'Fullscreen', exact: true})).toBeVisible();
+
+	// The soundtrack's transport stays in the title bar, in reach from every page.
+	const transport = page.locator('.lab-head').getByRole('group', {name: 'Soundtrack controls'});
+	await expect(transport).toBeVisible();
+	await labPage(page, 'Weather');
+	await expect(transport).toBeVisible();
 });
 
 test('surface title-bar eyes toggle the rendered layer independently of its editor', async({page}) => {
