@@ -326,6 +326,24 @@ final class TerrainAppearance
 			, 'beachHeight' => 2.
 			, 'beachWidth' => 6.
 		]
+		// Summer-dry grass, dark scrub and red earth on pale limestone hills, with pine on the higher slopes, green
+		// orchards on the coastal plain and pale golden sand at the sea.
+		, 'paamayim-nekudotayim' => [
+			'grassColor' => '#948f72'
+			, 'meadowColor' => '#566a35'
+			, 'forestColor' => '#33472b'
+			, 'soilColor' => '#8a553a'
+			, 'rockColor' => '#c4bca8'
+			, 'rockBandColor' => '#968c78'
+			, 'sandColor' => '#bca27c'
+
+			, 'rockSlopeStart' => .16
+			, 'rockSlopeEnd' => .32
+			, 'beachHeight' => 6.
+			, 'beachWidth' => 8.
+			, 'snowline' => 2600.
+			, 'treeline' => -1400.
+		]
 		// Black basalt scree streaked downhill, moss and yellow lyme grass on the low ground, black sand at the sea
 		// and a little snow in the high gullies.
 		, 'black-sand-coast' => [
@@ -698,6 +716,22 @@ final class TerrainAppearance
 			, 'snowline'
 			, 'treeline'
 		]
+		, 'paamayim-nekudotayim' => [
+			'grassColor'
+			, 'soilColor'
+			, 'rockColor'
+			, 'rockBandColor'
+			, 'sandColor'
+			, 'roadColor'
+			, 'forestColor'
+			, 'meadowColor'
+			, 'rockSlopeStart'
+			, 'rockSlopeEnd'
+			, 'beachHeight'
+			, 'beachWidth'
+			, 'snowline'
+			, 'treeline'
+		]
 		, 'namib-coast' => [
 			'grassColor'
 			, 'soilColor'
@@ -912,7 +946,8 @@ final class TerrainAppearance
 			'heather-moor', 'salt-pans', 'cinder-highlands',
 			'rolling-prairie', 'river-valley', 'wooded-foothills', 'high-desert-steppe',
 			'alaska-range', 'chalk-headlands', 'karst-bay', 'tepui-highlands', 'emerald-ridges', 'autumn-folds',
-			'namib-coast', 'black-sand-coast', 'yardang-desert', 'rice-terraces', 'boreal-lakes' => $recipe['preset'],
+			'namib-coast', 'black-sand-coast', 'yardang-desert', 'rice-terraces', 'boreal-lakes',
+			'paamayim-nekudotayim' => $recipe['preset'],
 			default => 'coast'
 		};
 	}

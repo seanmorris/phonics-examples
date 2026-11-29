@@ -25,6 +25,7 @@ final class Recipe
 		, 'yardang-desert'
 		, 'rice-terraces'
 		, 'boreal-lakes'
+		, 'paamayim-nekudotayim'
 	];
 
 	/** Parameters are immutable after normalization. */
@@ -310,6 +311,43 @@ final class Recipe
 			, 'persistence' => .4
 			, 'slopeScale' => 1.
 			, 'damping' => 1.
+			, 'terraceStrength' => 0.
+
+			, 'waterLevel' => 0.
+			, 'surround' => 'sea'
+		] + self::shapeDefaults('coast', $version);
+
+		// A straight sea coast. Broad floors under the coastal rise make a low plain about 1.5 km deep that runs gently
+		// into the sea, and limestone hills cut by dry ravines climb inland past 1,000 m.
+		if($preset === 'paamayim-nekudotayim')
+		return [
+			'seed' => 'paamayim-nekudotayim'
+			, 'baseFrequency' => 1 / 2500
+			, 'heightScale' => 900.
+			, 'baseBias' => .25
+			, 'rolling' => .5
+
+			, 'ridgeHeight' => .4
+			, 'ridgeRoundness' => .03
+			, 'wallHeight' => .6
+			, 'floorWidth' => .2
+			, 'wallWidth' => .6
+			, 'secondary' => .04
+
+			, 'directionalRise' => .8
+			, 'coastBearing' => 0.
+			, 'coastWidth' => 4000.
+			, 'warpAmplitude' => 400.
+			, 'warpFrequency' => 1 / 3000
+
+			, 'detailShape' => .3
+			, 'detailAmplitude' => 10.
+			, 'detailOctaves' => 6
+			, 'persistence' => .48
+			, 'slopeScale' => 1.
+			, 'damping' => .5
+			, 'gullyDepth' => 18.
+			, 'gullySpacing' => 140.
 			, 'terraceStrength' => 0.
 
 			, 'waterLevel' => 0.

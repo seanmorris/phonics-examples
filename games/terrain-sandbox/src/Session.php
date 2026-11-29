@@ -146,6 +146,8 @@ final class Session
 		// Morning mist settles in the valleys below the terraced crowns.
 		'rice-terraces' => ['name'=>'Valley mist', 'topFt'=>600, 'densityPerMile'=>.12, 'color'=>'#dfe6e0'],
 		'boreal-lakes' => ['name'=>'Clear northern air', 'topFt'=>2000, 'densityPerMile'=>.03, 'color'=>'#dfe8ef'],
+		// Warm sea haze softens the hills behind the plain.
+		'paamayim-nekudotayim' => ['name'=>'Sea haze', 'topFt'=>1500, 'densityPerMile'=>.06, 'color'=>'#e2e4e2'],
 		'heather-moor' => ['name'=>'Moor mist', 'topFt'=>350, 'densityPerMile'=>.12, 'color'=>'#dfe3e2'],
 	];
 	public const LIMESTONE_SURFACE = TerrainAppearance::PRESET_DEFAULTS['limestone'];
@@ -264,6 +266,12 @@ final class Session
 			'waterColor'=>'#1d3a4c', 'waterTransparency'=>.55, 'waterReflectivity'=>.70,
 			'waterFogDensity'=>.15, 'waterChoppiness'=>4.,
 		],
+		// An afternoon sun over the sea lights the coast, and the shallow water is clear and blue-green.
+		'paamayim-nekudotayim' => TerrainAppearance::PRESET_DEFAULTS['paamayim-nekudotayim'] + [
+			'azimuth'=>250., 'elevation'=>40., 'haze'=>.5, 'skyColor'=>'#6f9cc9', 'hazeColor'=>'#dfe3e6',
+			'waterColor'=>'#1d6f86', 'waterTransparency'=>.80, 'waterReflectivity'=>.50,
+			'waterFogDensity'=>.06, 'waterChoppiness'=>30.,
+		],
 	];
 	/** Starting viewpoints in base wavelengths, with clearance above both land and water in meters. */
 	private const PRESET_VIEWS = [
@@ -299,6 +307,8 @@ final class Session
 		'rice-terraces' => ['x'=>.7003, 'z'=>3.0345, 'heading'=>20., 'pitch'=>-.06, 'clearance'=>25., 'minimum'=>0.],
 		// From floatplane height over the maze of lakes and long islands.
 		'boreal-lakes' => ['x'=>-1.4, 'z'=>4.2, 'heading'=>340., 'pitch'=>-.28, 'clearance'=>160., 'minimum'=>0.],
+		// Offshore, looking up the coast with the plain and the hills behind it on the right.
+		'paamayim-nekudotayim' => ['x'=>-.68, 'z'=>1., 'heading'=>30., 'pitch'=>-.03, 'clearance'=>60., 'minimum'=>0.],
 	];
 
 	/**
@@ -341,7 +351,7 @@ final class Session
 		'rolling-prairie','river-valley','wooded-foothills','high-desert-steppe','alaska-range','chalk-headlands',
 		'karst-bay','tepui-highlands','painted-badlands','emerald-ridges',
 		'autumn-folds','namib-coast','black-sand-coast','yardang-desert',
-		'rice-terraces','boreal-lakes'];
+		'rice-terraces','boreal-lakes','paamayim-nekudotayim'];
 
 	/**
 	 * List the grass that stands up near the eye, for GrassShells::draw().

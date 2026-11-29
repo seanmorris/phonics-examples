@@ -4155,6 +4155,9 @@ const surfacePresetPairs = [
 	, [{label: 'Rice Terraces', name: 'rice-terraces', layer: 'earth-bunds'}
 		, {label: 'Boreal Lakes', name: 'boreal-lakes', layer: 'bog-margins'}
 	]
+	, [{label: 'Paamayim Nekudotayim', name: 'paamayim-nekudotayim', layer: 'red-earth'}
+		, {label: 'Rolling Prairie', name: 'rolling-prairie', layer: 'green-swales'}
+	]
 ];
 
 for(const [first, second] of surfacePresetPairs)

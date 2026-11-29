@@ -66,6 +66,7 @@ In **Grass**, the grass is a set of settings: blade height, spacing, width, lean
 - **Yardang Desert** opens in a sand corridor between streamlined clay hulls carved by the wind. Drive down the corridors, or fly up to see the hulls lined up across the desert.
 - **Rice Terraces** opens on a terraced hillside above a valley lake. Every slope is stepped into narrow paddies of young rice, and forest crowns the hills.
 - **Boreal Lakes** opens at floatplane height over a maze of dark lakes and long spruce islands with yellow bog rims. Descend to the water to explore by watercraft.
+- **Paamayim Nekudotayim** opens offshore on a warm eastern sea, looking up a straight coast. Pale golden sand runs up the foot of a low sandstone bluff to a coastal plain of orchards and fields, and limestone hills cut by dry ravines climb inland past 3,300 ft. Dry golden grass, dark scrub and red earth cover the hills, with pine woods higher up.
 
 ## Fly over the landscape
 

@@ -3569,6 +3569,7 @@ function markup(journeyMarkup, grassMarkup)
 		, ['yardang-desert', 'Yardang Desert']
 		, ['rice-terraces', 'Rice Terraces']
 		, ['boreal-lakes', 'Boreal Lakes']
+		, ['paamayim-nekudotayim', 'Paamayim Nekudotayim']
 	];
 
 	const option = ([value, label]) => `<option value="${value}">${label}</option>`;

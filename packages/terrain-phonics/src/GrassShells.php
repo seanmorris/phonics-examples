@@ -158,6 +158,16 @@ final class GrassShells
 			, 'wind' => .10
 		]
 
+		// Summer-dry grass, short and golden, that keeps off the beach.
+		, 'paamayim-nekudotayim' => [
+			'height' => .35
+			, 'density' => 13.
+			, 'tip' => [1.4, 1.28, .95]
+			, 'slope' => [.12, .3]
+			, 'bare' => ['sand']
+			, 'wind' => .1
+		]
+
 		, 'boreal-lakes' => ['height' => .20, 'density' => 19., 'tip' => [1.25, 1.3, 1.05], 'slope' => [.08, .2]]
 	];
 	/**
