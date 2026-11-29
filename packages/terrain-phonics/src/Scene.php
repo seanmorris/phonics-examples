@@ -2728,9 +2728,8 @@ final class Scene
 		{
 			$c = $this->weather->controls();
 
-			if($this->weatherRenderer || $c['coverage'] > 0 || $c['kind'] !== 'none' || max(
-				$this->weather->ground($time)
-			) > 0.
+			if($this->weatherRenderer || $c['coverage'] > 0 || $c['kind'] !== 'none' || $c['fireworks'] > 0
+				|| $this->weather->fired() || $this->weather->finale() || max($this->weather->ground($time)) > 0.
 			)
 			($this->weatherRenderer ??= new WeatherRenderer)->prepare(
 				$this->weather
@@ -3040,6 +3039,8 @@ final class Scene
 
 	/**
 	 * Tell where the nearest lit lightning strike shines from, so a caller's own models can flash with it.
+	 *
+	 * With no strike lit, the brightest firework burst takes its place.
 	 *
 	 * @return ?array The light's X, height and Z in meters and its strength from 0 to 1, or null when none is lit.
 	 */

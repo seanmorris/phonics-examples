@@ -5,12 +5,20 @@ namespace TerrainSandbox;
 /** Time a drive at the same gantries the player sees, across forks and landscape handoffs. */
 final class JourneyClock
 {
+	public const BRAKE_SECONDS = 2.;
 	public array $passed = [];
 	public ?array $split = null;
 	public function __construct(public float $start) {}
 
-	public function advance(array $gates, array $stages, array $from, array $to, float $now, float $dt): void
+	public function brakingTime(float $now): float
 	{
+		return ($this->split['label'] ?? null) === 'Journey finish'
+			? max(0., $this->split['at'] + self::BRAKE_SECONDS - $now) : 0.;
+	}
+
+	public function advance(array $gates, array $stages, array $from, array $to, float $now, float $dt): ?array
+	{
+		if(($this->split['label'] ?? null) === 'Journey finish') return null;
 		foreach($gates as $gate) {
 			[$x,,$z] = $gate['position'];
 			[$hx,$hz] = $gate['heading'];
@@ -31,6 +39,8 @@ final class JourneyClock
 			if($kind === 'start') { $this->start = $at; continue; }
 			$this->split = ['label'=>$kind === 'finish' ? 'Journey finish' : 'Journey split',
 				'at'=>$at,'seconds'=>$at-$this->start];
+			if($kind === 'finish') return $gate;
 		}
+		return null;
 	}
 }

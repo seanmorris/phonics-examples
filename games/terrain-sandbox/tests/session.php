@@ -2654,6 +2654,47 @@ expect([$bolt['boltColor'], $bolt['boltSeconds'], $bolt['boltReach']] === ['#ff8
 input($covered, ['actions' => [['type' => 'weather', 'controls' => ['boltColor' => 'orange']]]]);
 expect($covered->message === 'Invalid weather control: boltColor'
 	&& $covered->status()['weather']['controls']['boltColor'] === '#ff8800', 'A color that is not a hex color is refused');
+
+// Fireworks leave from a site on the ground. A first shell puts the site 350 meters ahead of the camera, held to the
+// map. This map is 256 meters across, so from its middle the site lands on the map's corner.
+$show = $covered->status()['weather']['controls'];
+expect($show['fireworks'] === 0 && $show['fireworkX'] == 0 && $show['fireworkZ'] == 0 && $covered->weather->fired() === [],
+	'Weather starts with no show, no site and no shell');
+$site = static function(Session $session): array {
+	[$ahead] = $session->camera->basis();
+	$level = hypot($ahead[0], $ahead[2]);
+
+	$half = $session->landscape->recipe()['worldSize'] / 2;
+
+	return [
+		max(-$half, min($half, round($session->camera->position[0] + 350 * $ahead[0] / $level, 1)))
+		, max(-$half, min($half, round($session->camera->position[2] + 350 * $ahead[2] / $level, 1)))
+	];
+};
+input($covered, ['actions' => [['type' => 'weather', 'launch' => true]]]);
+$show = $covered->status()['weather']['controls'];
+$first = $site($covered);
+expect([$show['fireworkX'], $show['fireworkZ']] == $first && $first[0] == 128 && $first[1] == -128,
+	'A first shell leaves from 350 meters ahead of the camera, or from the edge of a map smaller than that');
+expect($covered->weather->fired()[0] === $covered->time, 'A fired shell leaves now');
+expect(isset($covered->weather->snapshot($covered->time)['shell']), 'A shell in the air is part of the saved weather');
+expect($covered->weather->moving($covered->time + .1, $covered->time), 'A shell in the air keeps frames coming');
+
+// Once a site is chosen it stays where it is until "here" moves it.
+$covered->camera->position[0] -= 200.;
+input($covered, ['actions' => [['type' => 'weather', 'launch' => true, 'controls' => ['fireworks' => 30, 'fireworkHeight' => 150]]]]);
+$show = $covered->status()['weather']['controls'];
+expect([$show['fireworkX'], $show['fireworkZ']] == $first && $show['fireworks'] === 30 && $show['fireworkHeight'] === 150,
+	'A show and a second shell keep the chosen site');
+input($covered, ['actions' => [['type' => 'weather', 'here' => true]]]);
+$show = $covered->status()['weather']['controls'];
+expect([$show['fireworkX'], $show['fireworkZ']] == $site($covered) && $site($covered) != $first,
+	'Launch from here moves the site in front of the camera');
+input($covered, ['actions' => [['type' => 'weather', 'controls' => ['fireworks' => 121]]]]);
+expect($covered->message === 'Invalid weather control: fireworks'
+	&& $covered->status()['weather']['controls']['fireworks'] === 30, 'A rate past the limit is refused');
+input($covered, ['actions' => [['type' => 'weather', 'controls' => ['fireworks' => 0]]]]);
+$covered->camera->position[0] += 200.;
 input($covered, ['actions' => [['type' => 'weather', 'preset' => 'rain']]]);
 $bolt = $covered->status()['weather']['controls'];
 expect($bolt['lightning'] === 0 && $bolt['boltColor'] === '#ff8800', 'Choosing rain ends the storm and keeps the strike\'s shape');

@@ -268,6 +268,14 @@ final class Car
 		return $supported;
 	}
 
+	/** Settle at the finish even from top speed. The fixed-step chassis still drives the tires and suspension. */
+	public function finishBrake(float $dt, float $remaining): void
+	{
+		// Reserve the final quarter second for the stopped car, with the brake lights held on.
+		$rolling = $remaining - .25;
+		$this->speed *= $rolling > $dt ? 1. - $dt/$rolling : 0.;
+	}
+
 	/** Move the car one fixed step for step(), which documents the parameters. */
 	private function drive(float $dt, float $throttle, float $turn, Landscape $land, float $waterLevel,
 		bool $handbrake, array $posts, bool $nitrousHeld, float $tumbleRoll): bool

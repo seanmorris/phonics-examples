@@ -114,8 +114,10 @@ final class JourneySigns
 				[$endX,,$endZ]=$roads[$id]['points'][array_key_last($roads[$id]['points'])];
 				foreach($endpoints['finishes'] as $square) {
 					[$cx,$cz]=$squares[$square];
-					if(abs($endX-($cx+$half))>=1. || abs($endZ-$cz)>$half) continue;
-					$sites['finish:'.$b]=['kind'=>'finish']+$at($length-$inset);
+					$bulb=JourneyRoad::atTurnaround($endX,$cx+$half);
+					if((!$bulb && abs($endX-($cx+$half))>=1.) || abs($endZ-$cz)>$half) continue;
+					$offset=$bulb ? min(JourneyRoad::FINISH_GATE,$length*.5) : $inset;
+					$sites['finish:'.$b]=['kind'=>'finish','square'=>$square]+$at($length-$offset);
 					break;
 				}
 			}
@@ -134,7 +136,7 @@ final class JourneySigns
 				// A highway must reach the east exit. Brief excursions into a neighboring landscape or
 				// disconnected fragments of a hidden road do not get their own set of quarter marks.
 				if(max(abs($first[0]-$cx),abs($first[2]-$cz))<$half-.1
-					|| abs($last[0]-($cx+$half))>.1) continue;
+					|| (abs($last[0]-($cx+$half))>.1 && !JourneyRoad::atTurnaround($last[0],$cx+$half))) continue;
 				$total=0.;
 				foreach($ranges as [$from,$to]) $total+=$to-$from;
 				foreach([.25,.5,.75] as $fraction) {

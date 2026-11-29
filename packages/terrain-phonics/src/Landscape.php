@@ -184,6 +184,13 @@ final class Landscape implements TerrainSurface
 	 */
 	public function revision(): int { return $this->version; }
 
+	/** Height seen in the natural scenery beyond a journey. Edits and vehicle contacts stay inside the map. */
+	public function sceneryHeight(float $x, float $z): float
+	{
+		if(max(abs($x),abs($z)) <= $this->half) return $this->height($x,$z);
+		return $this->generator->height($x,$z);
+	}
+
 	/**
 	 * Return interpolated elevation; at most sixteen missing lattice nodes are requested.
 	 * @param float $x World X coordinate, or integer lattice column for node access.

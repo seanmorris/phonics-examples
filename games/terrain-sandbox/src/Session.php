@@ -827,8 +827,12 @@ final class Session
 		if($this->mode === 'car')
 		{
 			$before = $this->car->state();
-			$this->chase->look = $this->lookAngle();
-			[$pedal,$steer,$handbrake,$boost] = $this->journeyDriver?->controls($before,$seconds)
+			$settling = !$racing && !$this->delivery ? ($this->journeyClock?->brakingTime($this->time) ?? 0.) : 0.;
+			$this->chase->look = $settling > 0. ? 0. : $this->lookAngle();
+			if($settling > 0.) {
+				$this->car->finishBrake($seconds,$settling);
+				[$pedal,$steer,$handbrake,$boost] = [0.,0.,true,false];
+			} else [$pedal,$steer,$handbrake,$boost] = $this->journeyDriver?->controls($before,$seconds)
 				?? $this->driver?->controls($before,$seconds,$this->race->state === 'finished') ?? [
 				$this->blend('KeyS', 'KeyW', $this->pad['rt'] - $this->pad['lt']),
 				$this->blend('KeyA', 'KeyD', $this->pad['x']),
@@ -836,7 +840,7 @@ final class Session
 				(bool)($this->held('ShiftLeft') || $this->held('ShiftRight') || ($this->pad['buttons'] & self::PAD_LB))
 			];
 			$drivable = $this->car->step($seconds,$pedal,$steer,$this->landscape,$this->water->level(),
-				$handbrake,$this->course->posts(),$boost,($this->driver || $this->journeyDriver) ? 0. : $this->pad['x']);
+				$handbrake,$this->course->posts(),$boost,($settling || $this->driver || $this->journeyDriver) ? 0. : $this->pad['x']);
 			$flooded = !$drivable && $this->car->engineFlooded($this->water->level());
 			if(!$drivable && !($flooded && $this->recoverCar(true)))
 			{
@@ -857,7 +861,11 @@ final class Session
 					$this->journeyClock ??= new JourneyClock($this->time);
 					$this->journeySigns->update($this->landscape,$this->journeyEndpoints());
 					$stages = $this->square === null ? [] : [$this->square,...$this->network->nodes[$this->square]['exits']];
-					$this->journeyClock->advance($this->journeySigns->timingGates,$stages,$before,$after,$this->time,$seconds);
+					$finish=$this->journeyClock->advance($this->journeySigns->timingGates,$stages,$before,$after,$this->time,$seconds);
+					if($finish) {
+						$this->journeyDriver=null;
+						$this->celebrateFinish($finish);
+					}
 				}
 				if(!empty($this->network->nodes[$this->square]['exits']) && !$this->preparing && !$racing && !$this->delivery) $this->approachSquare($after);
 				$this->skidMarks->step($this->car->skidContacts,$after['x'],$after['z']);
@@ -1906,6 +1914,21 @@ final class Session
 					if(!is_int($action['wet']) && !is_float($action['wet'])) throw new \InvalidArgumentException('Expected a wetness percentage.');
 					$this->weather->soak($action['wet'] / 100,$this->time);
 				}
+				// Fireworks leave from a site on the ground. "here" moves it 350 meters ahead of the camera, and a show
+				// started or a shell fired before any site was chosen starts there too.
+				$show = $this->weather->controls();
+				$unplaced = $show['fireworkX'] == 0 && $show['fireworkZ'] == 0;
+				if(($action['here'] ?? false) === true || ($unplaced && ($show['fireworks'] > 0 || ($action['launch'] ?? false) === true)))
+				{
+					[$forward] = $this->camera->basis();
+					$level = hypot($forward[0],$forward[2]) ?: 1.;
+					$half = min(65536.,$this->landscape->recipe()['worldSize']/2);
+					$this->weather->edit([
+						'fireworkX'=>max(-$half,min($half,round($this->camera->position[0] + 350 * $forward[0] / $level,1))),
+						'fireworkZ'=>max(-$half,min($half,round($this->camera->position[2] + 350 * $forward[2] / $level,1))),
+					],$this->time);
+				}
+				if(($action['launch'] ?? false) === true) $this->weather->launch($this->time);
 				if(($action['strike'] ?? false) === true)
 				{
 					if($this->weather->controls()['coverage'] <= 0) throw new \InvalidArgumentException('Lightning needs cloud to strike from.');
@@ -2019,7 +2042,7 @@ final class Session
 			case 'journey-drive': case 'journey-fork': case 'journey-cpu':
 				if(isset($action['generation']) && $action['generation']!==$this->generation) break;
 				$fork=$type==='journey-fork'; $cpu=$type==='journey-cpu';
-				if($cpu && (!$this->canWatchJourney() || $this->journeyDriver)) break;
+				if($cpu && (!$this->canWatchJourney() || $this->journeyDriver || ($this->journeyClock?->brakingTime($this->time) ?? 0.)>0.)) break;
 				$stage=$action['stage'] ?? $this->square;
 				if($stage!==null && (!isset($this->network->nodes[$stage]) || ($fork && count($this->network->nodes[$stage]['exits'])!==2))) break;
 				if($stage===$this->square) {
@@ -2097,7 +2120,7 @@ final class Session
 				$this->applyCircuit($type === 'circuit-flooded');
 				break;
 			case 'recover-road':
-				if($this->mode !== 'car' || $this->paused) break;
+				if($this->mode !== 'car' || $this->paused || ($this->journeyClock?->brakingTime($this->time) ?? 0.)>0.) break;
 				$this->recoverCar(false);
 				break;
 			case 'race-reset':
@@ -2135,7 +2158,7 @@ final class Session
 				$this->downloadName = 'landscape.json';
 				if($this->preparing || $this->draft !== null) throw new \RuntimeException('Wait for the terrain edit before saving.');
 				$this->download = $this->save(); break;
-			case 'load': $this->load((string)($action['json'] ?? '')); break;
+			case 'load': $this->load((string)($action['json'] ?? ''), upgradeJourney:true); break;
 			case 'delivery':
 				if($this->watchingDriver() || $this->journeyDriver) break;
 				if($this->delivery !== null)
@@ -2697,6 +2720,41 @@ final class Session
 		if($cpu) $this->startJourneyDriver();
 	}
 
+	/** Place the display once, beyond the finish boundary and above the skyline seen from the braking car. */
+	private function celebrateFinish(array $gate): void
+	{
+		[$x,$y,$z]=$gate['position'];
+		[$fx,$fz]=$gate['heading'];
+		$edge=$this->landscape->recipe()['worldSize']*.5;
+		// The final approach runs east. The chase camera settles forward during braking.
+		$camera=$this->view(1.)[0];
+		[$forward]=$camera->basis();
+		$look=hypot($forward[0],$forward[2]);
+		if($look>0. && $forward[0]/$look>.75 && ($fx*$forward[0]+$fz*$forward[2])/$look>.9) {
+			$fx=$forward[0]/$look; $fz=$forward[2]/$look;
+		}
+		if($fx<.5) { $fx=1.; $fz=0.; }
+		$eye=$camera->position;
+		$best=INF;
+		foreach([0.,-.14,.14] as $angle) {
+			$dx=$fx*cos($angle)-$fz*sin($angle); $dz=$fx*sin($angle)+$fz*cos($angle);
+			$distance=max(950.,($edge+350.-$x)/$dx);
+			$slope=-INF;
+			for($i=1;$i<=16;$i++) {
+				$d=$distance*$i/16.;
+				$sx=$x+$dx*$d; $sz=$z+$dz*$d;
+				$ground=max($this->water->level(),$this->landscape->sceneryHeight($sx,$sz));
+				$slope=max($slope,($ground-$eye[1])/max(1.,hypot($sx-$eye[0],$sz-$eye[2])));
+			}
+			// Clear the ridge even for the lowest burst, while keeping it near the upper middle of the view.
+			$depth=hypot($sx-$eye[0],$sz-$eye[2]);
+			$rise=max(110., ($eye[1]+$depth*max(.075,$slope+.045)-$ground)/.8);
+			$angleCost=($ground+$rise-$eye[1])/$depth+.04*abs($angle);
+			if($angleCost<$best) { $best=$angleCost; $site=[$sx,$ground,$sz,$rise]; }
+		}
+		$this->weather->startFinale($this->journeyClock->split['at'],...$site);
+	}
+
 	private function driveJourney(bool $fork,bool $cpu=false): void
 	{
 		$pose = $this->journeyEntrances[$fork ? 'fork' : 'west'] ?? null;
@@ -2831,6 +2889,23 @@ final class Session
 		if($this->mode !== 'fly') $eye=$this->gateView($eye,$pose);
 		if($this->mode==='car' && $this->settings['airPatrolEnabled'] && !$this->manualLook())
 			$eye=$this->airPatrol->glanceView($eye,$this->paused ? 1. : $alpha);
+		// Keep the burst inside the finish shot on a steep skyline or after an angled crossing.
+		// Ease back to the driver's framing as control returns.
+		if($this->mode==='car' && ($show=$this->weather->finale()) && $this->time >= $show[0]) {
+			$age=$this->time-$show[0];
+			$weight=min(1.,$age/.25,max(0.,(JourneyClock::BRAKE_SECONDS+.35-$age)/.35));
+			if($weight>0.) {
+				$eye=clone $eye;
+				$dx=$show[1]-$eye->position[0]; $dz=$show[3]-$eye->position[2];
+				$yaw=atan2($dx,-$dz)-$eye->yaw;
+				$yaw=atan2(sin($yaw),cos($yaw));
+				$margin=atan(tan($eye->fov/2)*$this->aspect)*.48;
+				$eye->yaw+=($yaw-max(-$margin,min($margin,$yaw)))*$weight;
+				$pitch=atan2($show[2]+$show[4]-$eye->position[1],hypot($dx,$dz))-$eye->pitch;
+				$margin=$eye->fov*.20;
+				$eye->pitch+=($pitch-max(-$margin,min($margin,$pitch)))*$weight;
+			}
+		}
 		return [$eye,$pose];
 	}
 
@@ -3239,7 +3314,7 @@ final class Session
 	 * @param string $json UTF-8 saved sandbox document.
 	 * @return void Replaces the landscape and restores authoring controls.
 	 */
-	public function load(string $json): void
+	public function load(string $json, bool $upgradeJourney=false): void
 	{
 		if(strlen($json) > 4 * 1024 * 1024) throw new \InvalidArgumentException('Landscape file exceeds 4 MiB.');
 		$data = json_decode($json, true, 64, JSON_THROW_ON_ERROR);
@@ -3247,6 +3322,8 @@ final class Session
 		throw new \InvalidArgumentException('This is not a supported landscape sandbox file.');
 		$weather = $data['weather'] ?? (new Weather)->snapshot();
 		if(!Weather::valid($weather)) throw new \InvalidArgumentException('Invalid saved weather.');
+		if($upgradeJourney && isset($data['journeyNetwork']) && !isset($data['landscape']['recipe']['join']))
+			$data['landscape']['recipe']['surround']='natural';
 		$candidate = Landscape::load(json_encode($data['landscape'] ?? null, JSON_THROW_ON_ERROR));
 		$circuit = null; $variant = null;
 		try
@@ -3359,6 +3436,19 @@ final class Session
 		}
 		catch(\Throwable $error) { $candidate->close(); throw $error; }
 		$highways=$network ? $this->highways($network,(int)($r['join']['span'] ?? $r['worldSize']),$r['join']['version'] ?? (isset($r['join']) ? 1 : ($data['journeyNetwork']['version'] ?? 2))) : null;
+		// A file opened in the Lab can gain the turnaround as one undoable edit. Replay worlds keep their recorded geometry.
+		if($upgradeJourney && !$course->count() && ($network || isset($candidate->recipe()['join']))) {
+			$r=$candidate->recipe();
+			$ends=$network ? $network->endpoints[$square]['finishes'] : range(1,count($r['join']['destinations']));
+			$old=$candidate->roadRecords();
+			$new=JourneyRoad::turnarounds($old,$r,$ends);
+			foreach($old as $id=>$road) {
+				if(!isset($new[$id])) $candidate->queue(['type'=>'delete-road','id'=>$id]);
+				elseif($new[$id]!==$road) $candidate->queue($new[$id]+['replaceAt'=>$id]);
+			}
+			foreach(array_diff_key($new,$old) as $bulb) $candidate->queue($bulb);
+			$candidate->commit();
+		}
 		$this->replace($candidate,$highways);
 		$this->network=$network; $this->square=$square; $this->journeyViews=$views;
 		$this->balloons = $balloons;
@@ -3531,7 +3621,8 @@ final class Session
 				if($branch!==null && $branch===$this->nextSquare && !$this->network->nodes[$branch]['exits']) $arrival=$branch;
 			}
 		}
-		return ['journeySplit'=>$this->mode === 'car' && !$this->delivery && !$this->course->count() ? $this->journeyClock?->split : null,
+		return ['journeyBraking'=>$this->mode === 'car' && ($this->journeyClock?->brakingTime($this->time) ?? 0.) > 0.,
+			'journeySplit'=>$this->mode === 'car' && !$this->delivery && !$this->course->count() ? $this->journeyClock?->split : null,
 			'journeyBuildProgress'=>$this->journeyBuildProgress,'journeyBuildPhase'=>$this->journeyBuildPhase,'journeySurveying'=>$this->onwardWork ? $this->nextSquare : null,
 			'journeyWaiting'=>$this->transfer && $this->onwardWork!==null,'journeyReady'=>$this->onwardReady ? $this->nextSquare : null,'journeyBranch'=>$branch,'journeyArrival'=>$arrival,'journeyViews'=>$this->journeyViews,'journeySquare'=>$this->square,'journeyExits'=>$this->network?->nodes[$this->square]['exits'] ?? [],'journeyHasFork'=>$junction!==null,'journeyForkAhead'=>$nearFork,'mode' => $this->mode,'paused' => $this->paused,'menu' => $this->menu,'menuRow' => $this->menuRow,
 			'demo'=>$this->demoStatus(),'time' => $this->time,'generation' => $this->generation,

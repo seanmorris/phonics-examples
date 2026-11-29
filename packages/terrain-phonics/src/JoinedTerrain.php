@@ -71,6 +71,7 @@ final class JoinedTerrain
 		}
 
 		$r['worldSize'] = $extent;
+		$r['surround'] = 'natural';
 		$r['join'] = ['span' => $span,'destinations' => $east];
 
 		if($version === 2) $r['join']['version'] = 2;

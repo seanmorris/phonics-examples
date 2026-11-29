@@ -27,6 +27,11 @@ final class Weather
 		, 'boltForks' => 100
 		, 'boltReach' => 800
 		, 'boltColor' => '#80a3ff'
+		, 'fireworks' => 0
+		, 'fireworkSize' => 100
+		, 'fireworkHeight' => 200
+		, 'fireworkX' => 0
+		, 'fireworkZ' => 0
 	];
 	public const PRESETS = [
 		'clear' => ['coverage' => 0,'kind' => 'none','intensity' => 0,'lightning' => 0,'stormDark' => 0]
@@ -55,6 +60,11 @@ final class Weather
 		, 'boltZigzag' => [0,200]
 		, 'boltForks' => [0,100]
 		, 'boltReach' => [0,1500]
+		, 'fireworks' => [0,120]
+		, 'fireworkSize' => [50,300]
+		, 'fireworkHeight' => [80,500]
+		, 'fireworkX' => [-65536,65536]
+		, 'fireworkZ' => [-65536,65536]
 	];
 	/** Controls a saved state may leave out, having been saved before they existed. */
 	private const LATER = [
@@ -72,11 +82,37 @@ final class Weather
 		, 'boltForks' => true
 		, 'boltReach' => true
 		, 'boltColor' => true
+		, 'fireworks' => true
+		, 'fireworkSize' => true
+		, 'fireworkHeight' => true
+		, 'fireworkX' => true
+		, 'fireworkZ' => true
 	];
 	private array $controls = self::DEFAULTS;
 	private float $start = 0., $wet = 0., $snow = 0., $x = 0., $z = 0.;
 	/** One strike of lightning called down by hand: the X and Z it leaves the cloud at, its start and its seed. */
 	private array $called = [];
+	/** One firework shell fired by hand: when it left the ground and its seed. */
+	private array $fired = [];
+	/** A finite display independent of the editable weather show: time, world XYZ, burst rise, shell seed. */
+	private array $finale = [];
+
+	public function finale(): array { return $this->finale; }
+
+	public function startFinale(float $time, float $x, float $y, float $z, float $rise): void
+	{
+		$event = [$time,$x,$y,$z,$rise,crc32(pack('e',$time)) & 0xFFFFFF];
+		if(!self::validFinale($event)) throw new \InvalidArgumentException('Invalid fireworks display.');
+		$this->finale = $event;
+	}
+
+	private static function validFinale(mixed $event): bool
+	{
+		if(!is_array($event) || !array_is_list($event) || count($event) !== 6) return false;
+		foreach($event as $value)
+			if((!is_int($value) && !is_float($value)) || !is_finite($value) || abs($value) > 1e12) return false;
+		return $event[4] > 0. && is_int($event[5]) && $event[5] >= 0 && $event[5] < (1 << 24);
+	}
 
 	/**
 	 * Validate and normalize editable weather controls.
@@ -163,12 +199,18 @@ final class Weather
 			? ['strike' => $this->called]
 			: [];
 
+		// A fired shell is kept while it is in the air, for the same reason.
+		$shell = $this->fired && ($time ?? $this->start) - $this->fired[0] < Fireworks::CLIMB + Fireworks::BURN
+			? ['shell' => $this->fired]
+			: [];
+
 		return [
 			'controls' => $this->controls
 			, 'time' => $time ?? $this->start
 			, 'ground' => $time === null ? [$this->wet,$this->snow] : $this->ground($time)
 			, 'offset' => $time === null ? [$this->x,$this->z] : $this->offset($time)
-		] + $strike;
+		] + $strike + $shell + ($this->finale && ($time ?? $this->start) < $this->finale[0] + Fireworks::FINALE_LIFE
+			? ['finale'=>$this->finale] : []);
 	}
 
 	/**
@@ -204,6 +246,17 @@ final class Weather
 			return false;
 		}
 
+		if(isset($s['finale']) && !self::validFinale($s['finale'])) return false;
+
+		if(isset($s['shell']))
+		{
+			if(!is_array($s['shell']) || !array_is_list($s['shell']) || count($s['shell']) !== 2) return false;
+
+			foreach($s['shell'] as $n)
+			if((!is_int($n) && !is_float($n)) || !is_finite($n) || abs($n) > 1e12)
+			return false;
+		}
+
 		return true;
 	}
 
@@ -230,6 +283,11 @@ final class Weather
 			[$x, $z, $began, $seed] = $s['strike'];
 			$this->called = [(float)$x, (float)$z, $began + $this->start - $s['time'], (int)$seed];
 		}
+
+		$this->finale = $s['finale'] ?? [];
+		if($this->finale) $this->finale[0] += $this->start - $s['time'];
+
+		$this->fired = isset($s['shell']) ? [$s['shell'][0] + $this->start - $s['time'], (int)$s['shell'][1]] : [];
 	}
 
 	/**
@@ -300,6 +358,26 @@ final class Weather
 	}
 
 	/**
+	 * Fire one firework shell from the launch site, whatever the fireworks rate.
+	 *
+	 * @param float $time Simulation time in seconds.
+	 * @return void No value.
+	 */
+	public function launch(float $time): void
+	{
+		if(!is_finite($time) || abs($time) > 1e12) throw new \InvalidArgumentException('Invalid firework launch.');
+
+		$this->fired = [$time, crc32(pack('e', $time)) & 0xFFFFFF];
+	}
+
+	/**
+	 * Read the shell fired by hand.
+	 *
+	 * @return array When it left the ground, in seconds, and its seed, or an empty array when none was fired.
+	 */
+	public function fired(): array { return $this->fired; }
+
+	/**
 	 * Call one strike of lightning down, whatever the lightning rate.
 	 *
 	 * It leaves the cloud over the given place and lands on the highest ground nearby, as the storm's own do. The
@@ -339,6 +417,10 @@ final class Weather
 		$this->x = fmod($this->x + $x, 65536.);
 		$this->z = fmod($this->z + $z, 65536.);
 
+		if($this->finale) {
+			$this->finale[1] += $x;
+			$this->finale[3] += $z;
+		}
 		if($this->called) [$this->called[0], $this->called[1]] = [$this->called[0] + $x, $this->called[1] + $z];
 	}
 
@@ -353,12 +435,21 @@ final class Weather
 	{
 		if($time === $previous) return false;
 
+		// A shell fired by hand keeps frames coming while it is in the air, and a called strike from a second before
+		// it begins until it ends.
+		$shell = $this->fired && $previous >= $this->fired[0]
+			&& $previous - $this->fired[0] < Fireworks::CLIMB + Fireworks::BURN;
+
+		$strike = $this->called && $previous >= $this->called[2] - 1.
+			&& $previous - $this->called[2] < $this->controls['boltSeconds'];
+
 		return ($this->controls['coverage'] > 0 && $this->controls['wind'] > 0)
 			|| ($this->controls['kind'] !== 'none' && $this->controls['intensity'] > 0)
 			|| ($this->controls['coverage'] > 0 && $this->controls['lightning'] > 0)
-			|| ($this->called && $previous >= $this->called[2] - 1.
-				&& $previous - $this->called[2] < $this->controls['boltSeconds']
-			)
+			|| $this->controls['fireworks'] > 0
+			|| $shell
+			|| ($this->finale && $time >= $this->finale[0] && $previous < $this->finale[0] + Fireworks::FINALE_LIFE)
+			|| $strike
 			|| (($this->wet > 0. || $this->snow > 0.) && $this->ground($time) !== $this->ground($previous));
 	}
 }

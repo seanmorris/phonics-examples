@@ -14,6 +14,104 @@ final class JourneyRoad
 	public const SPLIT_RUN = 160.;
 	public const SPLIT_OFFSET = 2.*self::WIDTH;
 
+	// The graded bulb and its shoulder fit entirely inside the editable landscape.
+	public const FINISH_INSET = 192., TURN_RADIUS = 64., TURN_SPINE = 4.;
+	public const FINISH_GATE = 42.;
+
+	/** Clip just the connected ends of terminal highways. Intermediate exits retain their exact edge joints. */
+	public static function turnarounds(array $roads, array $recipe, array $finishes): array
+	{
+		if(!$finishes) return $roads;
+		$edge = $recipe['worldSize']/2;
+		$cut = $edge - self::FINISH_INSET;
+		$parents = $pending = [];
+		foreach($roads as $id=>$road) {
+			$end = end($road['points']);
+			$parents[JourneySigns::node($end)][] = $id;
+			$square = isset($recipe['join']) ? 1 + (int)(count($recipe['join']['destinations']) === 2 && $end[2] > 0.) : 0;
+			if(abs($end[0]-$edge)<1. && in_array($square,$finishes,true)) $pending[]=$id;
+		}
+		while($pending) {
+			$id = array_pop($pending);
+			if(!isset($roads[$id])) continue;
+			$road = $roads[$id]; $points = $road['points'];
+			if($points[0][0] >= $cut) {
+				unset($roads[$id]);
+				foreach($parents[JourneySigns::node($points[0])] ?? [] as $parent) $pending[]=$parent;
+				continue;
+			}
+			$road=self::finishProfile($road,$cut);
+			$p=end($road['points']);
+			// Blend the approach into the level deck before its broad shoulder can override the highway.
+			// A long imported highway can have the entire transition in a single Bézier span.
+			$incoming=[$id]; $graded=[];
+			while($incoming) {
+				$parent=array_pop($incoming);
+				if(isset($graded[$parent]) || !isset($roads[$parent])) continue;
+				$graded[$parent]=true;
+				$leg=$parent===$id ? $road : $roads[$parent];
+				$first=$leg['points'][0];
+				$roads[$parent]=self::finishProfile($leg,$cut,$p[1]);
+				if($first[0]>$cut-4*self::TURN_RADIUS)
+					foreach($parents[JourneySigns::node($first)] ?? [] as $previous) $incoming[]=$previous;
+			}
+			$roads[]=['type'=>'road','points'=>[$p,[$cut+self::TURN_SPINE,$p[1],$p[2]]],
+				'width'=>2*self::TURN_RADIUS,'shoulder'=>18.,'crown'=>0.,'material'=>'road','stationSpacing'=>2.];
+		}
+		return $roads;
+	}
+
+	/** Clip at the turnaround, then ease the approach onto the flat deck over the last four radii. */
+	private static function finishProfile(array $road,float $cut,?float $deck=null): array
+	{
+		$points=$road['points']; $handles=$road['handles'] ?? []; $banks=$road['banks'] ?? null;
+		$road['points']=[$points[0]]; $road['handles']=[[]];
+		if($banks!==null) $road['banks']=[$banks[0]];
+		$sum=static fn($a,$b)=>$a+$b;
+		$diff=static fn($a,$b)=>$a-$b;
+		$grade=static function(array $p) use($cut,$deck): array {
+			if($deck===null) return $p;
+			$t=max(0.,min(1.,($cut-$p[0]-self::TURN_RADIUS-18.)/(3*self::TURN_RADIUS-18.)));
+			$p[1]=$deck+($p[1]-$deck)*$t*$t*(3.-2.*$t);
+			return $p;
+		};
+		$road['points'][0]=$grade($points[0]);
+		for($i=1;$i<count($points);$i++) {
+			$a=$points[$i-1]; $d=$points[$i];
+			$l=Edits::roadHandles($points,$handles,$i-1); $r=Edits::roadHandles($points,$handles,$i);
+			$curve=[$a,array_map($sum,$a,$l['out']),array_map($sum,$d,$r['in']),$d];
+			$start=0.;
+			$cuts=$deck===null ? [$cut] : [$cut-4*self::TURN_RADIUS,$cut-self::TURN_RADIUS-18.];
+			foreach([...$cuts,null] as $x) {
+				if($x!==null && ($x<=$curve[0][0]+1.e-7 || $x>=$d[0]-1.e-7)) continue;
+				if($x===null) { $part=$curve; $t=1.; }
+				else {
+					$lo=0.; $hi=1.;
+					for($k=0;$k<36;$k++) {
+						$t=($lo+$hi)*.5;
+						[$part,$rest]=JourneyPavement::split($curve,$t);
+						if($part[3][0]<$x) $lo=$t; else $hi=$t;
+					}
+					$curve=$rest;
+				}
+				[$a,$b,$c,$end]=array_map($grade,$part);
+				$j=array_key_last($road['points']);
+				$road['handles'][$j]['out']=array_map($diff,$b,$a);
+				$road['handles'][]=['in'=>array_map($diff,$c,$end)];
+				$road['points'][]=$end;
+				$start+=(1.-$start)*$t;
+				if($banks!==null) $road['banks'][]=$banks[$i-1]+($banks[$i]-$banks[$i-1])*$start;
+				if($deck===null && $end[0]>=$cut-1.e-6) return $road;
+			}
+		}
+		return $road;
+	}
+
+	public static function atTurnaround(float $x,float $edge): bool
+	{
+		return abs($x-($edge-self::FINISH_INSET+self::TURN_SPINE))<.1;
+	}
+
 	public static function recipe(string $west, array $east, int $span): array
 	{
 		$destinations = [];
@@ -29,7 +127,9 @@ final class JourneyRoad
 			$entry=end($last);
 		}
 		$survey=yield from self::survey($land,$report,$entry);
-		foreach($survey['roads'] as $road) yield from $land->queueSteps($road);
+		$r=$land->recipe();
+		$roads=self::turnarounds($survey['roads'],$r,range(1,count($r['join']['destinations'])));
+		foreach($roads as $road) yield from $land->queueSteps($road);
 		$land->commit();
 		return $survey['views'];
 	}
@@ -333,7 +433,7 @@ final class JourneyRoad
 			$p=$road['points']; $last=end($p);
 			$sources[$i]=JourneySigns::node($p[0]);
 			$parents[JourneySigns::node($last)][]=$i;
-			if(abs($last[0]-$half)>1.) continue;
+			if(abs($last[0]-$half)>1. && !self::atTurnaround($last[0],$half)) continue;
 			$slot=count($r['join']['destinations'] ?? [])===2 && $last[2]>0. ? 1 : 0;
 			$queue[]=[$i,$slot,null];
 		}

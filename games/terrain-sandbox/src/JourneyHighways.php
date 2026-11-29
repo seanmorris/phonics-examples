@@ -195,6 +195,7 @@ final class JourneyHighways
 			}
 			foreach($groups as $group) foreach($group as $road) $roads[]=JourneyPavement::translated($road,$origin);
 		}
+		$roads=JourneyRoad::turnarounds($roads,$r,$this->network->endpoints[$id]['finishes']);
 		$seen=[];
 		foreach($roads as $road) {
 			$key=JourneyPavement::key($road);

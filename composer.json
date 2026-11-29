@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "require": {
     "php": ">=8.0",
-    "seanmorris/phonics": "dev-main#e0c97f75bc42bc982cd311891c0c7f7028995fac"
+    "seanmorris/phonics": "dev-main#1bf3a09b3c7c743a37598c2bb590b4496ad0ed8a"
   },
   "repositories": [
     {

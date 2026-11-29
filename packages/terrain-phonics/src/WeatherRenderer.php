@@ -46,6 +46,20 @@ final class WeatherRenderer
 	 * light is and how brightly it shines. Empty when there is none.
 	 */
 	private array $light = [], $next = [];
+	/**
+	 * Firework shells in the air this frame: seed, seconds since launch, where each leaves the ground, where it
+	 * bursts, and its look from Fireworks::shell().
+	 */
+	private array $shells = [];
+	/** The launch site the ground height was last read for, and that height in meters. */
+	private array $site = [];
+	private float $siteHeight = 0.;
+	private ?Program $stars = null;
+	/**
+	 * Pieces drawn for one shell: eight of comet tail, the flash as it opens and 260 stars. Then how bright a burst
+	 * makes ground that faces it, and the distance in meters at which its light is half as strong.
+	 */
+	private const SPARKS = 269, GLARE = 1.6, NEAR = 450.;
 	private ?FlashShadows $shadows = null;
 	/** The name of the strike the shadow map holds, or nothing when it holds none that can be used. */
 	private string $shadowed = '';
@@ -70,7 +84,7 @@ final class WeatherRenderer
 	public function clear(): void
 	{
 		$this->active = false;
-		$this->strikes = $this->light = $this->next = [];
+		$this->strikes = $this->light = $this->next = $this->shells = [];
 	}
 
 	/**
@@ -101,8 +115,16 @@ final class WeatherRenderer
 		$this->time = $time;
 		$this->sea = $sea;
 		$this->ground = $weather->ground($time);
-		$this->active = $c['coverage'] > 0 || ($c['kind'] !== 'none' && $c['intensity'] > 0) || max($this->ground) > 0.;
-		$this->strikes = $this->light = $this->next = [];
+		$flying = $ground !== null ? Fireworks::flying($weather, $time) : [];
+
+		$event = $weather->finale();
+		$salute = $ground && $event && $time < $event[0] + Fireworks::FINALE_LIFE
+			? Fireworks::finale($event[0], $time, $event[5]) : [];
+
+		$this->active = $c['coverage'] > 0 || ($c['kind'] !== 'none' && $c['intensity'] > 0) || max($this->ground) > 0.
+			|| $flying || $salute;
+
+		$this->strikes = $this->light = $this->next = $this->shells = [];
 		$this->exposure = $exposure;
 
 		if(!$this->active) return;
@@ -115,6 +137,9 @@ final class WeatherRenderer
 
 		if($ground !== null && $c['coverage'] > 0 && ($c['lightning'] > 0 || $weather->called()))
 		$this->storm($weather, $ground, $eye, $forward);
+
+		if($salute) $this->placeShells($salute, [$event[1],$event[3]], $event[2], $event[4]);
+		if($flying) $this->show($ground, $flying);
 
 		if(!$this->texture && $c['coverage'] > 0)
 		{
@@ -244,6 +269,70 @@ final class WeatherRenderer
 	}
 
 	/**
+	 * Place the firework shells in the air this frame, and let the brightest burst light the land.
+	 *
+	 * @param Landscape $ground Landscape the launch site stands on.
+	 * @param array $flying Shells from Fireworks::flying().
+	 * @return void No value.
+	 */
+	private function show(Landscape $ground, array $flying): void
+	{
+		$c = $this->controls;
+		$site = [(float)$c['fireworkX'], (float)$c['fireworkZ']];
+
+		// One height lookup when the site moves. Past the edge of the map the shells leave from the water level.
+		if($site !== $this->site)
+		{
+			$recipe = $ground->recipe();
+			$half = $recipe['worldSize'] / 2.;
+			$step = $recipe['spacing'];
+			$this->site = $site;
+
+			$x = round($site[0] / $step) * $step;
+			$z = round($site[1] / $step) * $step;
+
+			$this->siteHeight = max(abs($site[0]), abs($site[1])) > $half
+				? $this->sea
+				: max($this->sea, $ground->meshHeight($x, $z, INF));
+		}
+
+		$this->placeShells($flying, $site, $this->siteHeight, $c['fireworkHeight']);
+	}
+
+	private function placeShells(array $flying, array $site, float $height, float $rise): void
+	{
+		$size = $this->controls['fireworkSize'] / 100.;
+		$brightest = $soonest = null;
+
+		foreach($flying as [$seed, $age])
+		{
+			$look = Fireworks::shell($seed);
+			$from = [$site[0] + $look['aside'][0], $height, $site[1] + $look['aside'][1]];
+			// A shell drifts a little farther from the site as it climbs.
+			$burst = [
+				$from[0] + .4 * $look['aside'][0]
+				, $height + $rise * $look['height']
+				, $from[2] + .4 * $look['aside'][1]
+			];
+
+			$this->shells[] = [$seed, $age, $from, $burst, $look];
+			$power = $size * Fireworks::light($age - $look['climb']);
+
+			if($power > ($brightest[2] ?? .02)) $brightest = ["shell:$seed", $burst, $power, $look['colors'][0]];
+
+			if($age < $look['climb'] && $look['climb'] - $age < ($soonest[4] ?? INF))
+			$soonest = ["shell:$seed", $burst, 0., $look['colors'][0], $look['climb'] - $age];
+		}
+
+		// Lightning keeps the light when both are lit. With no burst alight, the next one due has its shadows drawn
+		// while it climbs.
+		if($this->light) return;
+
+		if($brightest) $this->light = $this->next = $brightest;
+		elseif($soonest && !$this->next) $this->next = array_slice($soonest, 0, 4);
+	}
+
+	/**
 	 * Place the light a bolt sheds on the land: a point part of the way up it.
 	 *
 	 * @param array $top Where the bolt leaves the cloud, as X, height and Z in meters.
@@ -318,15 +407,21 @@ final class WeatherRenderer
 	/**
 	 * Tell where the nearest lit strike shines from, for anything outside the scene that should flash with it.
 	 *
+	 * With no strike lit, the brightest firework burst takes its place.
+	 *
 	 * @return ?array The light's X, height and Z in meters and its strength from 0 to 1, or null when none is lit.
 	 */
 	public function bolt(): ?array
 	{
-		if(!$this->strikes) return null;
+		if($this->strikes)
+		{
+			[$top, $land, , $light] = $this->strikes[0];
 
-		[$top, $land, , $light] = $this->strikes[0];
+			return [...self::lamp($top, $land), $light[0]];
+		}
 
-		return [...self::lamp($top, $land), $light[0]];
+		// With no lightning, the brightest firework burst is what flashes, at a quarter of a bolt's strength.
+		return isset($this->light[3]) ? [...$this->light[1], .25 * min(1., $this->light[2])] : null;
 	}
 
 	/**
@@ -365,21 +460,30 @@ final class WeatherRenderer
 		}
 
 		[$id, $at, $power] = $this->light;
-		[$red, $green, $blue] = $this->tint();
-		// The light is set against the lowered exposure, so a slope facing the bolt comes out bright however dark
-		// the rest of the land has gone.
-		$shine = self::SHINE * $power * $this->controls['flashLight'] / 100.
-			/ max(.0001, $this->exposure * $this->exposure());
+		$burst = $this->light[3] ?? null;
+
+		if($burst !== null)
+		{
+			// A firework burst lights the land in its own color, set against the scene's exposure.
+			$shine = self::GLARE * $power / max(.0001, $this->exposure);
+			[$red, $green, $blue] = [$shine * $burst[0], $shine * $burst[1], $shine * $burst[2]];
+		}
+		else
+		{
+			// A bolt's light is set against the lowered exposure, so a slope facing it comes out bright however
+			// dark the rest of the land has gone. It is a paler shade of the bolt's color.
+			$shine = self::SHINE * $power * $this->controls['flashLight'] / 100.
+				/ max(.0001, $this->exposure * $this->exposure());
+
+			[$red, $green, $blue] = $this->tint();
+			$red = $shine * (.6 * $red + .4);
+			$green = $shine * (.6 * $green + .4);
+			$blue = $shine * (.6 * $blue + .4);
+		}
 
 		$this->lighted[$p] = true;
-		glUniform4f($p->location('uBoltAt'), $at[0], $at[1], $at[2], self::HALF);
-
-		glUniform3f(
-			$p->location('uBoltLight')
-			, $shine * (.6 * $red + .4)
-			, $shine * (.6 * $green + .4)
-			, $shine * (.6 * $blue + .4)
-		);
+		glUniform4f($p->location('uBoltAt'), $at[0], $at[1], $at[2], $burst !== null ? self::NEAR : self::HALF);
+		glUniform3f($p->location('uBoltLight'), $red, $green, $blue);
 
 		if($this->shadowed === $id) $this->shadows->bind($p);
 		else glUniform3f($p->location('uBoltShadowAt'), 0., 0., 0.);
@@ -459,7 +563,7 @@ final class WeatherRenderer
 		$c = $this->controls;
 		$particles = $c['kind'] !== 'none' && $c['intensity'] > 0 && $camera->position[1] < $this->deck[1] + 16.;
 
-		if($c['coverage'] == 0 && !$particles) return;
+		if($c['coverage'] == 0 && !$particles && !$this->shells) return;
 
 		$root = dirname(__DIR__) . '/shaders/';
 		$matrix = $camera->viewProjection($width, $height);
@@ -536,6 +640,8 @@ final class WeatherRenderer
 
 		if($this->strikes) $this->bolts($root, $camera, $matrix, $width, $height);
 
+		if($this->shells) $this->fireworks($root, $camera, $matrix, $width, $height);
+
 		glDepthMask(true);
 	}
 
@@ -590,6 +696,52 @@ final class WeatherRenderer
 		glBlendFuncSeparate(GL_ZERO, GL_SRC_COLOR, GL_ZERO, GL_ONE);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 		glDepthFunc(GL_LESS);
+		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	}
+
+	/**
+	 * Draw each firework shell in the air: its comet while it climbs, then its stars.
+	 *
+	 * The pass adds what it draws to the picture, and hills in front hide it.
+	 *
+	 * @param string $root Directory of the package's shaders.
+	 * @param Camera $camera Camera defining the viewpoint and projection.
+	 * @param array $matrix Camera-relative view and projection matrix.
+	 * @param int $width Render target width in pixels.
+	 * @param int $height Render target height in pixels.
+	 * @return void No value.
+	 */
+	private function fireworks(string $root, Camera $camera, array $matrix, int $width, int $height): void
+	{
+		$p = $this->stars ??= new Program(
+			file_get_contents($root . 'fireworks.vert')
+			, file_get_contents($root . 'fireworks.frag')
+		);
+
+		$p->use();
+		$eye = $camera->position;
+		$size = $this->controls['fireworkSize'] / 100.;
+		glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $matrix);
+		glUniform3f($p->location('uView'), 2 * tan($camera->fov / 2) / max(1, $height), $width, $height);
+		glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+		// The cloud deck is drawn without depth, so it cannot hide a shell. A burst on the far side of the deck from
+		// the eye is dimmed by the share of sky the cloud covers instead.
+		$deck = $this->deck[1];
+		$veil = 1. - .9 * $this->deck[0];
+
+		foreach($this->shells as [$seed, $age, $from, $burst, $look])
+		{
+			glUniform3f($p->location('uGround'), $from[0] - $eye[0], $from[1] - $eye[1], $from[2] - $eye[2]);
+			glUniform3f($p->location('uBurst'), $burst[0] - $eye[0], $burst[1] - $eye[1], $burst[2] - $eye[2]);
+			glUniform4f($p->location('uShell'), $seed, $age, $look['climb'], $look['burn']);
+
+			$through = ($eye[1] < $deck) === ($burst[1] < $deck) ? 1. : $veil;
+			glUniform3f($p->location('uKind'), $look['kind'], $size, $through);
+			glUniform3f($p->location('uColors[0]'), ...$look['colors'][0]);
+			glUniform3f($p->location('uColors[1]'), ...$look['colors'][1]);
+			glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, self::SPARKS);
+		}
+
 		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 	}
 
@@ -685,6 +837,7 @@ final class WeatherRenderer
 		$this->clouds?->close();
 		$this->particles?->close();
 		$this->bolt?->close();
+		$this->stars?->close();
 		$this->shade?->close();
 		$this->shadows?->close();
 

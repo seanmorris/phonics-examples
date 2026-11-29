@@ -52,7 +52,7 @@ final class JourneyNetwork
 	{
 		$n=$this->nodes[$id];
 		if(!$n['exits']) {
-			$recipe=['preset'=>$n['preset'],'worldSize'=>$span]+Session::preset($n['preset']);
+			$recipe=['preset'=>$n['preset'],'worldSize'=>$span,'surround'=>'natural']+Session::preset($n['preset']);
 			$recipe['seed'].='/'.$id;
 			return $recipe;
 		}

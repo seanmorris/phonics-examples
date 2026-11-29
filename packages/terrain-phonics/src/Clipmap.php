@@ -240,7 +240,7 @@ final class Clipmap
 		glUniform4f(
 			$p->location('uRegion')
 			, $r['worldSize'] / 2
-			, array_search($r['surround'], ['none','sea','plateau','mountains'], true)
+			, $r['surround'] === 'natural' ? 0 : (int)array_search($r['surround'], ['none','sea','plateau','mountains'], true)
 			, $r['transitionWidth']
 			, $r['waterLevel']
 		);

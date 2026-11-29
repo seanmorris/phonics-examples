@@ -172,6 +172,109 @@ test('a flash that lights the land brightens ground near the strike and dims the
 	expect(errors).toEqual([]);
 });
 
+test('a fired shell bursts in front of the camera and lights the land, and the panel runs a show', async({page}) => {
+	test.setTimeout(slow(240_000));
+	const errors = [];
+	page.on('pageerror', error => errors.push(error.message));
+	await page.setViewportSize({width: 640, height: 400});
+
+	await page.addInitScript(() => {
+		if(localStorage.getItem('terrain-sandbox.grass') === null) localStorage.setItem('terrain-sandbox.grass', '0');
+	});
+
+	await page.goto('/games/terrain-sandbox/');
+	const view = canvas(page);
+	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+
+	const hidden = await page.addStyleTag({content: 'body *{visibility:hidden!important}'
+		+ 'canvas[data-terrain-sandbox]{visibility:visible!important}'});
+
+	const act = action => view.evaluate((element, value) => element.terrainSandboxDebug.action(value), action);
+
+	// Night, from 30 meters above the land and looking a little upward, with the horizon three fifths of the way
+	// down the view. A shell fired from here opens in the upper third of the view.
+	await view.evaluate(element => element.terrainSandboxDebug.values({elevation: -12, starTwinkle: 0, shootingStars: 0}));
+	await act({type: 'weather', controls: {fireworkHeight: 150}});
+	await act({type: 'survey-view', camera: [5000, 0, 30, 60, 8]});
+	await expect.poll(async() => (await status(page)).camera.position[0]).toBe(5000);
+	await expect.poll(async() => {
+		const {preparing, renderer} = await status(page);
+		return !preparing && !renderer.pending && !renderer.transitions;
+	}).toBe(true);
+
+	/** Count the bright pixels in the upper half of the view: the night's stars, and a shell's when one is open. */
+	const sparks = image => {
+		let count = 0;
+
+		for(let at = 0; at < 4*image.width*Math.floor(image.height/2); at += 4) if(light(image, at) > 140) count++;
+
+		return count;
+	};
+
+	const quiet = PNG.sync.read(await view.screenshot());
+	const stars = sparks(quiet);
+	const land = band(quiet, .72, 1);
+
+	/** Distance in whole meters from the camera to the launch site. */
+	const away = async() => {
+		const {camera, weather} = await status(page);
+
+		return Math.round(Math.hypot(
+			weather.controls.fireworkX - camera.position[0]
+			, weather.controls.fireworkZ - camera.position[2]
+		));
+	};
+
+	await act({type: 'weather', here: true, launch: true});
+	await expect.poll(away).toBe(350);
+	const {fireworkX} = (await status(page)).weather.controls;
+
+	// The shell climbs for about two seconds and opens. While it is open the land below is brighter than before.
+	let burst = 0;
+	let shone = 0;
+
+	await expect.poll(async() => {
+		const now = PNG.sync.read(await view.screenshot());
+		const open = sparks(now) - stars;
+		burst = Math.max(burst, open);
+
+		if(open > 80) shone = Math.max(shone, band(now, .72, 1)/land);
+
+		return burst > 80 && shone > 1.06;
+	}, {timeout: slow(120_000), intervals: [250]}).toBe(true);
+
+	// The panel sets the pace of a show, moves the site in front of the camera and fires single shells.
+	await hidden.evaluate(element => element.remove());
+	const collapsed = page.locator('.terrain-panel:not([open]) > summary');
+
+	if(await collapsed.count()) await collapsed.click();
+
+	await page.locator('#terrain-tab-weather').click();
+	const panel = page.locator('#terrain-section-weather');
+	await expect(panel.locator('[data-weather="fireworkHeight"]')).toHaveValue('150');
+	await panel.locator('[data-weather="fireworks"]').fill('20');
+	await panel.locator('[data-weather="fireworkSize"]').fill('150');
+
+	await expect.poll(async() => {
+		const {fireworks, fireworkSize} = (await status(page)).weather.controls;
+
+		return [fireworks, fireworkSize];
+	}).toEqual([20, 150]);
+
+	// Turning the camera around and launching from here moves the site to the other side of it. The show's own
+	// controls left the site where it was.
+	expect((await status(page)).weather.controls.fireworkX).toBe(fireworkX);
+	await act({type: 'survey-view', camera: [5000, 0, 30, 240, 8]});
+	await panel.locator('[data-weather-here]').click();
+	await expect.poll(async() => (await status(page)).weather.controls.fireworkX).not.toBe(fireworkX);
+	expect(await away()).toBe(350);
+
+	await expect(panel.locator('[data-weather-launch]')).toBeEnabled();
+	await panel.locator('[data-weather="fireworks"]').fill('0');
+	await expect.poll(async() => (await status(page)).weather.controls.fireworks).toBe(0);
+	expect(errors).toEqual([]);
+});
+
 test('the Weather panel sets wetness and lightning and refuses a strike from a clear sky', async({page}) => {
 	test.setTimeout(slow(120_000));
 	await page.goto('/games/terrain-sandbox/');
@@ -226,4 +329,78 @@ test('the Weather panel sets wetness and lightning and refuses a strike from a c
 	expect((await status(page)).weather.controls.cloudLight).toBe(30);
 	expect((await status(page)).weather.controls.boltColor).toBe('#ff8800');
 	await expect.poll(async() => (await status(page)).weather.ground[0]).toBeCloseTo(.65, 5);
+});
+
+test('a journey finish stops the car and draws a volley beyond the boundary in the chase view', async({page}, testInfo) => {
+	test.setTimeout(slow(120_000));
+	await page.setViewportSize({width: 800, height: 480});
+	await page.addInitScript(() => {
+		localStorage.setItem('terrain-sandbox.grass', '0');
+		// Observe the actual shell draw's camera-relative burst center and projection.
+		const gl = WebGL2RenderingContext.prototype;
+		const names = new WeakMap(), matrices = new WeakMap();
+		const location = gl.getUniformLocation, matrix = gl.uniformMatrix4fv, vector = gl.uniform3f, shell = gl.uniform4f;
+		gl.getUniformLocation = function(program, name) {
+			const result = location.call(this, program, name);
+			if(result) names.set(result, [program, name]);
+			return result;
+		};
+		gl.uniformMatrix4fv = function(loc, transpose, data, offset = 0, ...rest) {
+			const info = names.get(loc);
+			if(info?.[1] === 'uViewProjection') matrices.set(info[0], data.slice(offset, offset + 16));
+			return matrix.call(this, loc, transpose, data, offset, ...rest);
+		};
+		let visible = false;
+		gl.uniform3f = function(loc, x, y, z) {
+			const info = names.get(loc);
+			if(info?.[1] === 'uBurst') {
+				const m = matrices.get(info[0]);
+				if(m) {
+					const clip = i => m[i]*x + m[i+4]*y + m[i+8]*z + m[i+12];
+					visible = clip(3) > 0 && Math.abs(clip(0)) < clip(3) && Math.abs(clip(1)) < clip(3);
+				}
+			}
+			return vector.call(this, loc, x, y, z);
+		};
+		window.finishBursts = new Set();
+		gl.uniform4f = function(loc, seed, age, climb, burn) {
+			if(names.get(loc)?.[1] === 'uShell' && visible && age >= climb && age < climb + burn)
+				window.finishBursts.add(seed);
+			return shell.call(this, loc, seed, age, climb, burn);
+		};
+	});
+	await page.goto('/games/terrain-sandbox/');
+	const view = canvas(page);
+	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	const generation = (await status(page)).generation;
+	const recipe = {preset: 'rolling-prairie', seed: 'finish-drive', worldSize: 16384, spacing: 4,
+		surround: 'none', heightScale: 0, detailAmplitude: 0, waterLevel: -24};
+	const road = {type: 'road', points: [[7600,4,0], [8192,4,0]], width: 28, shoulder: 18};
+	const world = {schema: 'phonics-landscape-sandbox', version: 1, camera: {position: [7915,8,0], yaw: Math.PI/2, pitch: -.08},
+		landscape: {format: 'terrain-phonics', version: 1, recipe, history: [[road]], cursor: 1, revision: 1},
+		settings: {elevation: -8, waterLevel: -24, quality: .5}, journeyNetwork: {plan: 'A rolling-prairie -> B\nB rolling-prairie', square: 'B'}};
+	await page.locator('[data-file]').setInputFiles({name: 'last-stage.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(world))});
+	await expect.poll(async() => (await status(page)).generation).toBe(generation + 1);
+	await view.evaluate(el => el.terrainSandboxDebug.action('car'));
+	await expect.poll(async() => (await status(page)).mode).toBe('car');
+	await view.evaluate(el => el.terrainSandboxDebug.keys({KeyW: true}));
+	try {
+		await expect.poll(async() => (await status(page)).journeyBraking, {intervals: [80]}).toBe(true);
+		await expect.poll(async() => {
+			const s = await status(page);
+			return s.journeyBraking && Math.abs(s.car.speed) < .05 && s.car.braking;
+		}, {intervals: [40]}).toBe(true);
+		await expect.poll(async() => {
+			const s = await status(page);
+			return !s.journeyBraking && s.car.speed > .5;
+		}, {intervals: [80]}).toBe(true);
+	} finally {
+		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
+	}
+	const final = await status(page);
+	expect(final.journeySplit.label).toBe('Journey finish');
+	expect(final.recipe.surround).toBe('natural');
+	expect(final.car.x).toBeLessThan(8192);
+	await expect.poll(() => page.evaluate(() => window.finishBursts.size), {intervals: [100]}).toBeGreaterThan(1);
+	await testInfo.attach('finish-fireworks', {body: await view.screenshot(), contentType: 'image/png'});
 });

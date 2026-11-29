@@ -337,26 +337,41 @@ foreach([['B','journey-fork'],['G','journey-cpu'],['C','journey-drive']] as [$st
 	$s->step(1/60);
 	if($stage==='G') {
 		networkCheck($s->watchingJourney() && $s->status()['journeyDriver']['destination']==='G','Watch boards the inspected terminal stage.');
-		// Board a short distance before the actual eastern edge, and let the regular physics stop the car.
 		$s->input(['actions'=>['journey-take-wheel']],0.,1.);
-		$east=$s->landscape->recipe()['worldSize']/2; $site=null;
-		foreach($s->landscape->roads() as $road) {
-			$end=end($road['points']);
-			if(abs($end[0]-$east)>1.) continue;
-			$length=end($road['_road']['stations']);
-			$pose=JourneySigns::pose($road,$length-120.);
-			[$x,,$z]=$pose['position']; [$tx,$tz]=$pose['heading'];
-			$site=$s->car->checkedSite($s->landscape,$s->water->level(),$x,$z,atan2($tx,$tz),[]);
-			if($site) break;
-		}
+		$east=$s->landscape->recipe()['worldSize']/2;
+		iterator_count($s->journeySigns->prepare($s->landscape,$s->journeyEndpoints()));
+		$gate=current(array_filter($s->journeySigns->timingGates,static fn($g)=>$g['kind']==='finish'));
+		[$gx,,$gz]=$gate['position']; [$hx,$hz]=$gate['heading'];
+		[$x,$z]=[$gx-20*$hx,$gz-20*$hz];
+		$site=$s->car->checkedSite($s->landscape,$s->water->level(),$x,$z,atan2($hx,$hz),[]);
 		networkCheck($site!==null,'The terminal highway has a dry final approach.');
 		$s->car->spawn($site,$s->landscape,$s->water->level());
-		$s->input(['actions'=>['journey-cpu'],'keys'=>['KeyA'=>true,'KeyS'=>true]],0.,1.);
-		for($i=0;$i<2400 && !$s->status()['journeyDriver']['arrived'];$i+=30)
-			for($j=0;$j<30;$j++) $s->step(1/60);
+		$s->input(['actions'=>['journey-cpu'],'keys'=>['KeyW'=>true,'ShiftLeft'=>true]],0.,1.);
+		for($i=0;$i<1200 && !$s->weather->finale();$i++) $s->step(1/60);
+		$event=$s->weather->finale();
+		networkCheck($event && $event[1]>$east && !$s->watchingJourney() && $s->status()['journeyBraking'],
+			'Crossing the terminal banner hands CPU control to the finish brake and launches beyond the world edge.');
+		while($s->time+1/60 < $event[0]+2.) $s->step(1/60);
 		$parked=$s->car->state();
-		networkCheck($s->status()['journeyDriver']['arrived'] && $parked['x']>$east-42. && $parked['x']<$east-10. && abs($parked['speed'])<.31,
-			'The CPU drives to the destination and brakes before the map edge.');
+		networkCheck(abs($parked['speed'])<.05 && $parked['braking'] && $s->landscape->material($parked['x'],$parked['z'])==='road',
+			'The car is stopped on the bulb even with acceleration and boost held.');
+		for($j=0;$j<40;$j++) $s->step(1/60);
+		networkCheck(!$s->status()['journeyBraking'] && $s->car->state()['speed']>1.,'Control returns after two simulation seconds.');
+		networkCheck($s->landscape->material($east-20.,$gz)!=='road','Real landscape continues past the bulb.');
+		// A fast manual finish uses the same braking distance budget as the CPU one.
+		$s->journeyClock=null;
+		$s->car->spawn($site,$s->landscape,$s->water->level());
+		$car=$s->car->state();
+		$car['speed']=240*.44704;
+		$s->car->resume($car,[],$s->landscape,$s->water->level());
+		$s->input(['keys'=>['KeyW'=>true,'KeyD'=>true,'ShiftLeft'=>true]],0.,1.);
+		for($i=0;$i<30 && !$s->status()['journeyBraking'];$i++) $s->step(1/60);
+		$high=$s->weather->finale();
+		networkCheck($high[0]>$event[0],'A second drive triggers its own finish display.');
+		while($s->time<$high[0]+1.9) $s->step(1/60);
+		$stopped=$s->car->state();
+		networkCheck(abs($stopped['speed'])<.1 && $s->landscape->material($stopped['x'],$stopped['z'])==='road'
+			&& $stopped['x']>$gx && $stopped['x']<$east-90.,'A top-speed arrival brakes on the paved turnaround.');
 		$s->load($s->save());
 		networkCheck($s->journeySquare()==='G','A terminal map can be saved and reopened.');
 	}

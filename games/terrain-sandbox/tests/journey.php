@@ -125,7 +125,7 @@ function throughRoute(array $roads,float $edge,bool $south): array {
 	$at = null;
 	foreach($roads as $road) if($road['points'][0][0] === -$edge) $at=$road['points'][0];
 	$path=[];
-	while($at !== null && $at[0] < $edge) {
+	while($at !== null && !JourneyRoad::atTurnaround($at[0],$edge)) {
 		$next=array_values(array_filter($roads,static fn($road)=>$road['points'][0]==$at));
 		expectJourney(count($next)===1 || count($next)===2,'Continuous road at each joint.');
 		if(count($next)===2) usort($next,static fn($a,$b)=>$a['points'][1][2]<=>$b['points'][1][2]);
@@ -133,7 +133,7 @@ function throughRoute(array $roads,float $edge,bool $south): array {
 		foreach($road['_road']['samples'] as $sample) $path[]=[$sample[0],$sample[2],atan2($sample[3],$sample[4]),$sample[1]];
 		$at=end($road['points']);
 	}
-	expectJourney($at !== null && $at[0]===$edge,'Drive a full map to its outer edge.');
+	expectJourney($at !== null && JourneyRoad::atTurnaround($at[0],$edge),'Drive a full map to its terminal turnaround.');
 	return $path;
 }
 

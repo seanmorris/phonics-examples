@@ -366,6 +366,15 @@ export function activate({module, canvas, session, services})
 		push({type: 'weather', strike: true});
 	}, {signal});
 
+	// Fireworks leave from a site on the ground: one button moves it in front of the camera, the other fires a shell.
+	frame.querySelector('[data-weather-here]').addEventListener('click', () => {
+		push({type: 'weather', here: true, launch: true});
+	}, {signal});
+
+	frame.querySelector('[data-weather-launch]').addEventListener('click', () => {
+		push({type: 'weather', launch: true});
+	}, {signal});
+
 	const resetWeatherGround = frame.querySelector('[data-weather-reset]');
 	resetWeatherGround.addEventListener('click', () => push({type: 'weather', resetGround: true}), {signal});
 
@@ -3068,6 +3077,12 @@ function markup(journeyMarkup)
 
 	const roadSnowControl = weatherRange('Most snow on roads · %', 'roadSnow', 0, 100, 1, 100);
 
+	const fireworkControls = [
+		weatherRange('Shells per minute', 'fireworks', 0, 120, 1, 0)
+		, weatherRange('Burst size · %', 'fireworkSize', 50, 300, 5, 100)
+		, weatherRange('Burst height · m', 'fireworkHeight', 80, 500, 10, 200)
+	].join('');
+
 	const lapSelector = '<select data-value="gateLaps">' + Array.from({length: 20}, (_, i) =>
 		`<option value="${i+1}">${i+1}</option>`
 	).join('') + '<option value="0">∞ · Endless</option></select>';
@@ -3395,7 +3410,7 @@ function markup(journeyMarkup)
 	<fieldset class="terrain-landform-group"><legend>Water and world edge</legend><div class="terrain-grid">
 	<div class="landform-field"><label class="terrain-field">Starting water level · ft<input data-unit="ft" aria-describedby="${hintPrefix}-waterLevel" name="waterLevel" data-increment=".1" type="number" min="-10000" max="10000" step="any" value="0"></label>
 		<small id="${hintPrefix}-waterLevel">Sets the water elevation on generation. Ground below this level is flooded.</small></div>
-	<div class="landform-field"><label class="terrain-field">Surround<select aria-describedby="${hintPrefix}-surround" name="surround"><option value="sea">Open sea</option><option value="plateau">Desert plateau</option><option value="mountains">Continuing terrain</option><option value="none">None</option></select></label>
+	<div class="landform-field"><label class="terrain-field">Surround<select aria-describedby="${hintPrefix}-surround" name="surround"><option value="sea">Open sea</option><option value="plateau">Desert plateau</option><option value="mountains">Continuing terrain</option><option value="natural">Natural continuation</option><option value="none">None</option></select></label>
 		<small id="${hintPrefix}-surround">Chooses the scenery beyond the playable area.</small></div>
 	<div class="landform-field"><label class="terrain-field">Transition width · ft<input data-unit="ft" aria-describedby="${hintPrefix}-transitionWidth" name="transitionWidth" data-increment="1" type="number" step="any"></label>
 		<small id="${hintPrefix}-transitionWidth">Sets how far beyond the boundary the terrain takes to blend into the surrounding scenery.</small></div>
@@ -3585,6 +3600,10 @@ function markup(journeyMarkup)
 	${lightningControls}
 	<label class="terrain-control"><span>Color</span><input data-weather="boltColor" type="color" value="#80a3ff"></label>
 	<div class="terrain-row"><button type="button" data-weather-strike>Strike ahead</button></div>
+	</fieldset>
+	<fieldset><legend>Fireworks</legend>
+	${fireworkControls}
+	<div class="terrain-row"><button type="button" data-weather-here>Launch from here</button><button type="button" data-weather-launch>Fire one</button></div>
 	</fieldset>
 	<fieldset><legend>Ground</legend><div class="terrain-row"><output data-weather-ground>Wetness 0% · Snow cover 0%</output>
 	<button type="button" data-weather-reset>Reset ground</button></div>

@@ -824,7 +824,7 @@ final class Recipe
 
 		if(strlen($values['seed']) > 256) throw new \InvalidArgumentException('Terrain seed is too long');
 
-		if(!in_array($values['surround'], ['none','sea','plateau','mountains'], true))
+		if(!in_array($values['surround'], ['none','sea','plateau','mountains','natural'], true))
 		throw new \InvalidArgumentException('Unknown terrain surround');
 
 		foreach([
