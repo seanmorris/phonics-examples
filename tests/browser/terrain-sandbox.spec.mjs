@@ -215,12 +215,18 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 	await load(page, doc);
 	const button = await field(page, '#terrain-section-circuit [data-action="cpu-race"]');
 	await expect(button).toBeEnabled();
+	const difficulty = page.locator('#terrain-section-circuit [data-value="cpuDifficulty"]');
+	await expect(difficulty).toHaveValue('hard');
+	await difficulty.selectOption('normal');
+	await expect.poll(async() => (await status(page)).cpuDifficulty).toBe('normal');
 	await button.click();
 	await expect(button).toHaveText('End CPU race');
+	await expect(difficulty).toBeDisabled();
 
 	const grid = await status(page);
 	expect(grid.mode).toBe('car');
 	expect(grid.cpuDriver).toBeNull();
+	expect(grid.cpuRace.difficulty).toBe('normal');
 	expect(grid.cpuRace.countdown).toBeGreaterThan(0);
 	await expect.poll(async() => (await status(page)).cpuRace?.place).toBe(2);
 	expect((await status(page)).car.speed).toBe(0);
@@ -240,9 +246,16 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 	await page.keyboard.press('r');
 	await expect.poll(async() => (await status(page)).cpuRace?.countdown ?? 0).toBeGreaterThan(0);
 	expect((await status(page)).car.speed).toBe(0);
+
 	const end = await field(page, '#terrain-section-race [data-action="cpu-race"]');
+	const otherDifficulty = page.locator('#terrain-section-race [data-value="cpuDifficulty"]');
+	await expect(otherDifficulty).toHaveValue('normal');
+	await expect(otherDifficulty).toBeDisabled();
+	expect((await status(page)).cpuRace.difficulty).toBe('normal');
 	await expect(end).toHaveText('End CPU race');
+
 	await end.click();
+	await expect(otherDifficulty).toBeEnabled();
 	await expect.poll(async() => (await status(page)).cpuRace).toBeNull();
 	expect((await status(page)).mode).toBe('car');
 });
@@ -1706,6 +1719,51 @@ test('the final lap wipes in beneath the completed lap time and flashes with it'
 	const flash = frames.findIndex(([, , alpha, finalLap]) => finalLap === 1 && alpha === .25);
 	expect(flash).toBeGreaterThan(-1);
 	expect(frames.slice(flash + 1).some(([, , alpha, finalLap]) => finalLap === 1 && alpha === 1)).toBe(true);
+});
+
+test('a duel finish wipes the ordinal below the clock and reveals YOU WIN only for first', async({page}) => {
+	await page.emulateMedia({reducedMotion: 'no-preference'});
+	await page.setViewportSize({width: 960, height: 600});
+	await observeCheckpointDraws(page);
+	await boot(page);
+
+	const fixture = fileURLToPath(new URL('./fixtures/duel-finish.php', import.meta.url));
+	const view = canvas(page);
+
+	for(const place of ['first', 'second'])
+	{
+		const buffer = execFileSync('php', [fixture, place]);
+		const file = {name: place + '.json', mimeType: 'application/json', buffer};
+		await page.locator('[data-demo-file]').setInputFiles(file);
+
+		const result = place === 'first' ? / 1st YOU WIN$/ : / 2nd$/;
+		await expect(page.locator('[data-split-time]')).toHaveText(result);
+		const glyphs = place === 'first' ? 22 : 16;
+
+		for(const [seconds, phase] of [[.54, .42], [.8, place === 'first' ? 1.5 : 1.]])
+		{
+			await view.evaluate((el, time) => {
+				window.checkpointDraws.length = 0;
+				el.terrainSandboxDebug.action({type: 'demo-seek', seconds: time});
+			}, seconds
+			);
+
+			await expect.poll(async() => (await status(page)).demo.playhead).toBe(seconds);
+
+			await expect.poll(
+				() => page.evaluate(
+					({glyphs, phase}) => window.checkpointDraws.some(
+						([, clock, , reveal, count]) => count === glyphs && clock === 1
+							&& Math.abs(reveal - phase) < .025
+					)
+					, {glyphs, phase}
+				)
+			).toBe(true);
+		}
+
+		await view.evaluate(el => el.terrainSandboxDebug.action('demo-stop'));
+		await expect.poll(async() => (await status(page)).demo.playhead).toBeNull();
+	}
 });
 
 test('the local racer records checkpoint and finish splits in the packaged sandbox', async({page}) => {

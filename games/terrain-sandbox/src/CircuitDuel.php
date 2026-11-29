@@ -16,15 +16,17 @@ final class CircuitDuel
 	private bool $retired = false;
 	private array $before = [], $now = [], $segments = [];
 	private bool $parked = false;
+	private CarContact $contact;
 	private float $nextComparison = 0.;
 	private int $place = 1;
+	public ?int $crossingPlace = null;
 
-	public function __construct(Circuit $circuit, Course $course, Landscape $land)
+	public function __construct(Circuit $circuit, Course $course, Landscape $land, string $difficulty)
 	{
 		$this->car = new Car;
 		$this->race = new Race;
 		$this->motion = new RacerMotion('car');
-		$this->driver = new CircuitDriver($circuit,$course,$land);
+		$this->driver = new CircuitDriver($circuit,$course,$land,$difficulty);
 		$this->lamps = new CarLamps;
 		foreach($circuit->points as $i => [$x,$z]) {
 			[$nextX,$nextZ] = $circuit->points[($i+1)%count($circuit->points)];
@@ -60,6 +62,8 @@ final class CircuitDuel
 		$this->lamps->reset();
 		$this->now = $this->before = $this->car->state();
 		$this->retired = $this->parked = false;
+		$this->contact = new CarContact;
+		$this->crossingPlace = null;
 		$this->nextComparison = $this->green = $now + 3.;
 		$this->place = 1;
 	}
@@ -69,8 +73,8 @@ final class CircuitDuel
 	public function drive(float $dt, Landscape $land, float $water, bool $lights): bool
 	{
 		if($this->retired) return false;
-		if($this->parked) return $this->lamps->step($dt,false,false,$lights);
 		$this->before = $this->now;
+		if($this->parked) return $this->lamps->step($dt,false,false,$lights);
 		[$gas,$steer,$brake,$boost] = $this->driver->controls($this->before,$dt,$this->race->state === 'finished');
 		$course = $this->driver->course;
 		$ok = $this->car->step($dt,$gas,$steer,$land,$water,$brake,$course->posts(),$boost);
@@ -86,6 +90,16 @@ final class CircuitDuel
 		if(!$ok || $this->before['recoveries'] !== $this->now['recoveries']) $this->before = $this->now;
 		$this->parked = $this->race->state === 'finished' && abs($this->now['speed']) < .01 && $this->now['motion'] === 'driving';
 		return $this->lamps->step($dt,$this->now['braking'],$this->now['reversing'],$lights) || $this->now !== $this->before;
+	}
+
+	public function collide(Car $player,array $before,array $after,float $dt,Landscape $land,float $water): bool
+	{
+		if($this->retired || !$this->contact->step($player,$before,$after,$this->car,$this->before,$this->now,
+			$dt,$land,$water,$this->driver->course->posts())) return false;
+		$this->parked = false;
+		$this->now = $this->car->state();
+		$this->motion->publish($this->before,$this->now);
+		return true;
 	}
 
 	public function pose(float $alpha): array
@@ -111,6 +125,17 @@ final class CircuitDuel
 		$split = $race->lastCrossing('car');
 		if(!$split) return [$race->state === 'idle' ? 0 : 1,0];
 		return $split['role'] === 'start' ? [$split['lap']+1,0] : [$split['lap'],$split['number']];
+	}
+
+	/** Record the order at the line after both cars have been scored, including crossings in the same tick. */
+	public function recordPlace(Race $player): void
+	{
+		$split = $player->lastCrossing('car');
+		if(!$split) return;
+		$order = self::passed($player) <=> self::passed($this->race);
+		$rival = $this->race->lastCrossing('car');
+		$behind = $order < 0 || ($order === 0 && $rival && $rival['at'] < $split['at']-1e-8);
+		$this->crossingPlace = !$this->retired && $behind ? 2 : 1;
 	}
 
 	/** On a directed polyline, segment index plus fraction orders positions without computing arc lengths. */
@@ -151,6 +176,6 @@ final class CircuitDuel
 			$this->place = $ahead < -1e-6 ? 2 : 1;
 			$this->nextComparison = $now + .20;
 		}
-		return ['countdown'=>$countdown,'place'=>$this->place,'winner'=>$winner,'playerTime'=>$player,'cpuTime'=>$cpu,'cpuDnf'=>$this->retired];
+		return ['difficulty'=>$this->driver->difficulty,'countdown'=>$countdown,'place'=>$this->place,'winner'=>$winner,'playerTime'=>$player,'cpuTime'=>$cpu,'cpuDnf'=>$this->retired,'crossingPlace'=>$this->crossingPlace];
 	}
 }

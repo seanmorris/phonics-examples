@@ -41,8 +41,9 @@ final class DemoEvents
 			foreach(self::OPPONENT_LAMPS as $key) $values[] = $opponent['lamps'][$key];
 			$state['opponent'] = base64_encode(pack('g*',...$values));
 			$state['duelClock'] = $s->runningClock();
+			$state['duelPlace'] = $s->cpuRace()['crossingPlace'];
 		} elseif(isset($this->last['opponent'])) {
-			$state['opponent'] = $state['duelClock'] = null;
+			$state['opponent'] = $state['duelClock'] = $state['duelPlace'] = null;
 		}
 		// Four four-bit strengths. Wheel positions are already in the resolved car pose.
 		$skids=0;
@@ -148,6 +149,7 @@ final class DemoEvents
 			$bytes = base64_decode($v,true);
 			return $bytes!==false && strlen($bytes)===68 && self::vector(array_values(unpack('g*',$bytes)),17);
 		}
+		if($key==='duelPlace') return in_array($v,[null,1,2],true);
 		if($key==='duelClock') return $v===null || (is_array($v) && count($v)===4
 			&& self::vector([$v['time'] ?? null],1) && $v['time']>=0.
 			&& is_int($v['lap'] ?? null) && $v['lap']>=1 && is_int($v['laps'] ?? null) && $v['laps']>=0

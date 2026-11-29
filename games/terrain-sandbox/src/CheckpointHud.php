@@ -12,7 +12,8 @@ final class CheckpointHud
 	private int $instances = 0, $timerInstances = 0, $rightInset = 0, $width = 0, $height = 0;
 	private float $seconds = -1.;
 	private string $title = '';
-	private bool $finalLap = false;
+	private bool $finalLap = false, $won = false;
+	private ?int $place = null;
 
 	private string $timerText = '', $lapText = '', $lapBytes = '';
 
@@ -36,7 +37,7 @@ flat out float opacity;
 const vec2 corners[6]=vec2[6](vec2(0,0),vec2(1,0),vec2(1,1),vec2(0,0),vec2(1,1),vec2(0,1));
 void main(){
 	vec2 corner=corners[gl_VertexID];
-	float reveal=lineSpan.z==0. ? checkpointPhase.x : (lineSpan.z==1. ? checkpointPhase.y : checkpointPhase.w);
+	float reveal=lineSpan.z==0. ? checkpointPhase.x : (lineSpan.z==1. ? checkpointPhase.y : checkpointPhase.w-(lineSpan.z-2.));
 	corner.x=min(corner.x,clamp((reveal-lineSpan.x)/lineSpan.y,0.,1.));
 	uv=atlasRect.xy+corner*atlasRect.zw;
 	opacity=lineSpan.z==0. ? 1. : checkpointPhase.z;
@@ -83,16 +84,21 @@ GLSL);
 	}
 
 	/** Give the final-lap notice its wipe time before starting the usual flash and hold. */
-	public static function duration(bool $finalLap): float
+	public static function duration(bool $finalLap,bool $place=false,bool $won=false): float
 	{
-		return 4. + ($finalLap ? self::LABEL_WIPE : 0.);
+		return 4. + ((int)$place+(int)($finalLap || $won))*self::LABEL_WIPE;
 	}
 
-	private function line(string $text,float $y,float $lineHeight,int $row,bool $rightAligned = false): string
+	public static function suffix(int $place): string
 	{
-		$glyphs = $this->font['glyphs'][$row === 1 ? 'font' : 'small'];
+		if($place%100 >= 11 && $place%100 <= 13) return 'th';
+		return match($place%10) { 1=>'st', 2=>'nd', 3=>'rd', default=>'th' };
+	}
+
+	/** Bounds of the visible ink and the final pen position in atlas pixels. */
+	private static function bounds(array $letters,array $glyphs): array
+	{
 		$pen = 0; $left = $top = INF; $right = $bottom = -INF;
-		$letters = str_split($text);
 		foreach($letters as $char) {
 			[,,$w,$h,$dx,$dy,$advance] = $glyphs[$char];
 			if($w && $h) {
@@ -101,26 +107,43 @@ GLSL);
 			}
 			$pen += $advance;
 		}
-		// Clock digits have equal advances but different italic overhangs. Anchor the cells
-		// to the same right edge so changes in the hundredths never shift the earlier digits.
+		return [$left,$top,$right,$bottom,$pen];
+	}
+
+	private function line(string $text,float $y,float $lineHeight,int $row,bool $rightAligned=false,string $suffix=''): string
+	{
+		$glyphs = $this->font['glyphs'][$row === 1 || $suffix !== '' ? 'font' : 'small'];
+		$letters = str_split($text);
+		[$left,$top,$right,$bottom,$pen] = self::bounds($letters,$glyphs);
+		$runs = [[$letters,$glyphs,1.,0.,0.]];
+		if($suffix !== '') {
+			$small = $this->font['glyphs']['small']; $tail = str_split($suffix);
+			[$l,$t,$r,$b] = self::bounds($tail,$small);
+			$h = $bottom-$top;
+			$ratio = .42*$h/($b-$t);
+			$x = $right+.045*$h-$l*$ratio;
+			$runs[] = [$tail,$small,$ratio,$x,$top+.035*$h-$t*$ratio];
+			$right = $x+$r*$ratio;
+		}
+		// Keep the hundredths cells right-aligned even when their italic strokes overhang differently.
 		if($rightAligned && $row === 1) $right = $pen + $glyphs['0'][4] + $glyphs['0'][2] - $glyphs['0'][6];
 		$span = $right-$left;
 		$maxWidth = $rightAligned ? min(.33*$this->width,max(1.,$this->width-$this->rightInset-20.)) : .9*$this->width;
 		$scale = min($lineHeight/($bottom-$top),$maxWidth/$span);
-		$inset = $this->rightInset + 10.;
-		$origin = $rightAligned ? 1.-2.*$inset/$this->width : 0.;
-		$pen = -$left;
+		$origin = $rightAligned ? 1.-2.*($this->rightInset+10.)/$this->width : 0.;
 		$anchor = $rightAligned ? $span : .5*$span;
 		$sx = 2*$scale/$this->width; $sy = -2*$scale/$this->height;
 		$fw = $this->font['width']; $fh = $this->font['height'];
 		$bytes = '';
-		foreach($letters as $char) {
-			[$u,$v,$w,$h,$dx,$dy,$advance] = $glyphs[$char];
-			$x = $pen+$dx;
-			$pen += $advance;
-			if(!$w || !$h) continue;
-			$bytes .= pack('g*',$origin+($x-$anchor)*$sx,1.-2*$y/$this->height+($dy-$top)*$sy,$w*$sx,$h*$sy,
-				$u/$fw,$v/$fh,$w/$fw,$h/$fh,$x/$span,$w/$span,(float)$row);
+		foreach($runs as [$chars,$atlas,$ratio,$start,$rise]) {
+			$pen = $start-$left;
+			foreach($chars as $char) {
+				[$u,$v,$w,$h,$dx,$dy,$advance] = $atlas[$char];
+				$x = $pen+$dx*$ratio; $pen += $advance*$ratio;
+				if(!$w || !$h) continue;
+				$bytes .= pack('g*',$origin+($x-$anchor)*$sx,1.-2*$y/$this->height+($rise+$dy*$ratio-$top)*$sy,
+					$w*$ratio*$sx,$h*$ratio*$sy,$u/$fw,$v/$fh,$w/$fw,$h/$fh,$x/$span,$w*$ratio/$span,(float)$row);
+			}
 		}
 		return $bytes;
 	}
@@ -155,6 +178,7 @@ GLSL);
 		$text = self::clock($timer['time']);
 		$lap = $timer['lap'] === null ? '' : 'LAP '.$timer['lap'].($timer['laps'] ? ' OF '.$timer['laps'] : '');
 		$standing = $timer['standing'] ?? '';
+		if($standing === 'YOU WIN') $standing = 'POS 1 OF 2';
 		$labels = $lap.'|'.$standing;
 		if($text !== $this->timerText || $labels !== $this->lapText) {
 			$y = min(12.,max(6.,.015*$this->height));
@@ -182,10 +206,11 @@ GLSL);
 	{
 		glBindVertexArray($this->vao[self::SPLIT]);
 		if($this->seconds !== (float)$split['seconds'] || $this->title !== $split['title']
-			|| $this->finalLap !== $split['finalLap']) {
+			|| $this->finalLap !== $split['finalLap'] || $this->place !== ($split['place'] ?? null) || $this->won !== ($split['won'] ?? false)) {
 			$width = $this->width; $height = $this->height;
 			$this->title = $split['title']; $this->seconds = $split['seconds'];
 			$this->finalLap = $split['finalLap'];
+			$this->place = $split['place'] ?? null; $this->won = $split['won'] ?? false;
 			$y = 12.+min(166.,.182*$height,.272*$width);
 			$titleHeight = max(16.,min(32.,.035*$height));
 			$gap = max(2.,min(6.,.005*$height));
@@ -193,19 +218,25 @@ GLSL);
 			$bytes = $this->line($this->title,$y,$titleHeight,0);
 			$y += $titleHeight+$gap;
 			$bytes .= $this->line(self::clock($this->seconds),$y,$clockHeight,1);
-			if($this->finalLap) $bytes .= $this->line('FINAL LAP',$y+$clockHeight+$gap,$titleHeight,2);
+			$row = 2; $y += $clockHeight+$gap;
+			if($this->place !== null) {
+				$bytes .= $this->line((string)$this->place,$y,$clockHeight,$row++,false,self::suffix($this->place));
+				$y += $clockHeight+$gap;
+			}
+			if($this->won || $this->finalLap) $bytes .= $this->line($this->won ? 'YOU WIN' : 'FINAL LAP',$y,$titleHeight,$row);
 			glBindBuffer(GL_ARRAY_BUFFER,$this->buffer[self::SPLIT]);
 			glBufferData(GL_ARRAY_BUFFER,strlen($bytes),$bytes,GL_DYNAMIC_DRAW);
 			$this->instances = intdiv(strlen($bytes),44);
 		}
 		$age = $split['age'];
-		$flashAge = $age - ($this->finalLap ? self::LABEL_WIPE : 0.);
+		$flashAge = $age - (self::duration($this->finalLap,$this->place!==null,$this->won)-4.);
 		$dim = !$reducedMotion && $flashAge >= .52 && $flashAge < 1.32 && fmod($flashAge-.52,.4) < .16;
 		glUniform4f($this->program->location('checkpointPhase'),
 			$reducedMotion ? 1. : min(1.,$age/self::LABEL_WIPE),
 			$reducedMotion ? 1. : max(0.,min(1.,($age-self::CLOCK_START)/self::CLOCK_WIPE)),
 			$dim ? .25 : 1.,
-			$reducedMotion ? 1. : max(0.,min(1.,($age-self::CLOCK_START-self::CLOCK_WIPE)/self::LABEL_WIPE)));
+			$reducedMotion ? 2. : min($this->place !== null && ($this->won || $this->finalLap) ? 2. : 1.,
+				max(0.,($age-self::CLOCK_START-self::CLOCK_WIPE)/self::LABEL_WIPE)));
 		glDrawArraysInstanced(GL_TRIANGLES,0,6,$this->instances);
 	}
 

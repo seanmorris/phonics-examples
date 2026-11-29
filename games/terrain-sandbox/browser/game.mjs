@@ -312,6 +312,7 @@ export function activate({module, canvas, session, services})
 	};
 
 	const fields = [...frame.querySelectorAll('[data-value]')];
+	const difficultyFields = fields.filter(field => field.dataset.value === 'cpuDifficulty');
 	const lapFields = fields.filter(field => field.dataset.value === 'gateLaps');
 	const controls = new Map(fields.map(field => [field.dataset.value, field]));
 
@@ -1923,6 +1924,12 @@ export function activate({module, canvas, session, services})
 
 		if(tab === 'circuit' || tab === 'race')
 		{
+			for(const field of difficultyFields)
+			{
+				field.disabled = Boolean(state.cpuRace);
+				field.value = values.cpuDifficulty ?? state.cpuDifficulty;
+			}
+
 			for(const entry of frame.querySelectorAll('[data-action="cpu-race"]'))
 			{
 				entry.disabled = !state.canRaceCpu && !state.cpuRace;
@@ -3511,6 +3518,10 @@ function markup(journeyMarkup)
 		, weatherRange('Burst height · m', 'fireworkHeight', 80, 500, 10, 200)
 	].join('');
 
+	const cpuDifficulty = '<label class="terrain-field">CPU difficulty<select data-value="cpuDifficulty">'
+		+ '<option value="easy">Easy</option><option value="normal">Normal</option>'
+		+ '<option value="hard" selected>Hard</option></select></label>';
+
 	const lapSelector = '<select data-value="gateLaps">' + Array.from({length: 20}, (_, i) =>
 		`<option value="${i+1}">${i+1}</option>`
 	).join('') + '<option value="0">∞ · Endless</option></select>';
@@ -4047,7 +4058,9 @@ function markup(journeyMarkup)
 	<p class="terrain-note" data-circuit-summary aria-live="polite"></p>
 	<canvas data-circuit-map width="272" height="154" role="img" aria-label="Circuit route and gates" style="width:100%;height:auto;background:#0c221c;border-radius:5px" hidden></canvas>
 	<p class="terrain-note" data-circuit-edit hidden>The route is listed as road sections. To reshape one before applying it, <button type="button" class="lab-link" data-open-page="roads">open the road editor</button>.</p>
-	<div class="terrain-row"><button data-action="circuit-dry" disabled>Apply dry course</button><button data-action="circuit-flooded" disabled>Apply flooded course</button><button data-action="cpu-race" disabled>Race CPU</button></div>
+	<div class="terrain-row"><button data-action="circuit-dry" disabled>Apply dry course</button><button data-action="circuit-flooded" disabled>Apply flooded course</button></div>
+	${cpuDifficulty}
+	<div class="terrain-row"><button data-action="cpu-race" disabled>Race CPU</button></div>
 	</section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-journey" aria-labelledby="terrain-tab-journey" data-tab-panel="journey" hidden>${journeyMarkup(
 		journeyOptions
@@ -4161,6 +4174,7 @@ function markup(journeyMarkup)
 	<h2>Race</h2>
 	<label class="terrain-field terrain-wide">Laps · start / finish courses only${lapSelector}</label>
 	<p class="terrain-note" data-gate-laps>Laps count when the start gate is also the finish.</p>
+	${cpuDifficulty}
 	<div class="terrain-row"><button data-action="race-reset">Restart race · R</button><button data-action="cpu-race" disabled>Race CPU</button><button data-action="cpu-demo" hidden>Watch CPU racer</button><button type="button" data-online-race>Online racing</button></div>
 	<h2>Gates</h2>
 	<div class="terrain-row"><button type="button" data-tool-pick="gate" data-tool-toggle aria-pressed="false">Place gates</button><button data-action="gates-clear">Clear gates</button></div>

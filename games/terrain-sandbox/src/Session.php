@@ -76,6 +76,7 @@ final class Session
 	/** Entity IDs of the local driver's vehicles. Each holds its authoritative physics object. */
 	private array $vehicles = [];
 	private ?int $demoEntity = null, $opponentEntity = null;
+	public string $cpuDifficulty = 'hard';
 	private ?CircuitDuel $duel = null;
 	private ?CircuitDriver $driver = null;
 	public JourneySigns $journeySigns;
@@ -693,6 +694,8 @@ final class Session
 				if($name === 'selectionInterval') $this->setSelectionInterval($value);
 				elseif($name === 'selectionSliceMs') $this->setSelectionSliceMs($value);
 				elseif($name === 'jetView' && in_array($value,['chase','cockpit'],true)) { $this->jetView = $value; $this->dirty = true; }
+				elseif($name === 'cpuDifficulty' && !$this->duel && is_string($value) && isset(CircuitDriver::PACE[$value]))
+					$this->cpuDifficulty = $value;
 				elseif($name === 'jetControls') $this->setJetControls($value);
 				elseif($name === 'headlights') $this->setHeadlights($value);
 				elseif($name === 'invertPitch')
@@ -870,6 +873,10 @@ final class Session
 			else
 			{
 				$after = $this->car->state();
+				if($this->duel && !$holdingGrid && $this->duel->collide($this->car,$before,$after,$seconds,$this->landscape,$this->water->level())) {
+					$after = $this->car->state();
+					$this->dirty = true;
+				}
 				if(!$flooded && !$racing && !$this->delivery && $this->journeyEntrances && $before['recoveries'] === $after['recoveries']) {
 					$this->journeyClock ??= new JourneyClock($this->time);
 					$this->journeySigns->update($this->landscape,$this->journeyEndpoints());
@@ -976,6 +983,7 @@ final class Session
 	/** Score each published segment against the same course and simulation clock. */
 	private function scoreRacers(Registry $entities, float $seconds): void
 	{
+		$playerCrossed = false;
 		foreach($entities->query(Query::all(Race::class, RacerMotion::class)) as $id)
 		{
 			$motion = $entities->get($id, RacerMotion::class);
@@ -989,10 +997,12 @@ final class Session
 					$seconds, $motion->vehicle, $motion->boarding);
 			if($event !== null && $id === $this->viewedRacer())
 			{
+				$playerCrossed = true;
 				$this->message = $event;
 				$this->dirty = true;
 			}
 		}
+		if($playerCrossed) $this->duel?->recordPlace($this->race);
 	}
 
 	private function viewedRacer(): ?int
@@ -1137,7 +1147,7 @@ final class Session
 		$grid = CircuitDuel::grid($this->car,$this->course,$this->landscape,$this->water->heightRange()[1]);
 		if(!$grid) { $this->message = 'No dry grid row wide enough for both cars.'; return; }
 		if(!$this->duel) {
-			$this->duel = new CircuitDuel($this->circuit,$this->course,$this->landscape);
+			$this->duel = new CircuitDuel($this->circuit,$this->course,$this->landscape,$this->cpuDifficulty);
 			$d = $this->duel;
 			$this->opponentEntity = $this->systems->registry->create($d->car,$d->race,$d->motion,$d->driver);
 		}
@@ -3823,8 +3833,16 @@ final class Session
 			$seconds = $split['seconds'];
 		}
 		$age = $this->time - $at;
-		if($age < 0. || $age >= CheckpointHud::duration($finalLap)) return null;
-		return ['title'=>$title, 'seconds'=>$seconds, 'age'=>$age, 'finalLap'=>$finalLap];
+		$place = $events === null ? $this->duel?->crossingPlace : ($events['duelPlace'] ?? null);
+		$won = false;
+		if($title === 'FINISH' && ($events === null ? $this->duel !== null : isset($events['duelClock']))) {
+			$label = $this->runningClock($events)['standing'];
+			$won = in_array($label,['YOU WIN','CPU DNF'],true);
+			$place = $label === 'CPU WINS' ? 2 : 1;
+		}
+		if($age < 0. || $age >= CheckpointHud::duration($finalLap,$place!==null,$won)) return null;
+		$result = ['title'=>$title, 'seconds'=>$seconds, 'age'=>$age, 'finalLap'=>$finalLap];
+		return $place === null ? $result : $result+['place'=>$place,'won'=>$won];
 	}
 
 	/**
@@ -3874,7 +3892,7 @@ final class Session
 					?? $this->landscape->recipe()['join']['destinations'][$this->journeyDriver->exit]['preset'] ?? $this->square,
 				'arrived'=>$this->journeyDriver->arrived] : null,
 			'airPatrol' => $this->mode==='car' ? $this->airPatrol->snapshot() : null,
-			'cpuRace'=>$this->cpuRace(), 'canRaceCpu'=>$this->canRaceCpu(),
+			'cpuDifficulty'=>$this->cpuDifficulty, 'cpuRace'=>$this->cpuRace(), 'canRaceCpu'=>$this->canRaceCpu(),
 			'cpuDriver' => $this->driver?->phase, 'canWatchDriver' => $this->canWatchDriver(),
 			'carMap' => $this->carMap,'carWideMap' => $this->carWideMap,'headlights' => $this->headlights,'headlightsLit' => $this->headlightsLit(),'lampAdaptation' => $this->lampAdaptation,
 			'roadPoints' => $this->road,'sketchVisible'=>$this->roadEditor->sketchVisible(),'message' => $this->message,

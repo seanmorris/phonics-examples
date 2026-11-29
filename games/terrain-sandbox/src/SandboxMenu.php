@@ -147,6 +147,16 @@ final class SandboxMenu
 		}
 		else $items['fly'] = $act('Return to flight', 'fly');
 
+		if($session->canRaceCpu() && !$session->cpuRace()) {
+			$items['cpu-difficulty'] = [
+				'label'=>'CPU difficulty', 'input'=>'select', 'options'=>array_map('ucfirst',array_keys(CircuitDriver::PACE)),
+				'get'=>fn(): string => ucfirst($session->cpuDifficulty),
+				'set'=>function(string $choice): bool {
+					$this->pending['values']['cpuDifficulty'] = strtolower($choice);
+					return true;
+				}
+			];
+		}
 		if($session->canRaceCpu() || $session->cpuRace() !== null)
 			$items['cpu-race'] = $act($session->cpuRace() ? 'End CPU race' : 'Race CPU','cpu-race');
 		if($session->watchingDriver() || $session->canWatchDriver())

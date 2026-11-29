@@ -17,6 +17,8 @@ final class CircuitDriver
 {
 	use DriverControls;
 
+	public const PACE = ['easy'=>.62, 'normal'=>.82, 'hard'=>1.];
+	private readonly float $paceScale;
 	private const TOP_SPEED = Car::TOP_SPEED_MPH * Car::MPS_PER_MPH;
 	/**
 	 * With the rear wheels locked and the wheel hard over, the tail swings toward 0.6 radians in about a third of
@@ -40,8 +42,10 @@ final class CircuitDriver
 	public string $phase = 'Driving';
 	public readonly int $revision;
 
-	public function __construct(public readonly Circuit $circuit, public readonly Course $course, ?Landscape $landscape = null)
+	public function __construct(public readonly Circuit $circuit, public readonly Course $course, ?Landscape $landscape = null,
+		public readonly string $difficulty = 'hard')
 	{
+		$this->paceScale = self::PACE[$difficulty] ?? throw new \InvalidArgumentException('Unknown CPU difficulty.');
 		$this->revision = $course->revision;
 		// Equal-distance samples bound the work per decision even on endurance circuits.
 		$this->count = min(8192, max(32, (int)ceil($circuit->length / 6.)));
@@ -83,11 +87,11 @@ final class CircuitDriver
 			// A very tight bend is over before the tail has swung out, so the slide gains less there.
 			$slide = self::slideSpeed($k,$share*max(0.,min(1.,(1./$k - 6.)/16.)));
 			// Below 14 m/s a locked rear axle swings the tail less, so the tires alone corner there.
-			$this->speedLimit[] = min(self::TOP_SPEED, max($rollingLimits[$i], $slide >= 14. ? $slide : 0.));
+			$this->speedLimit[] = $this->paceScale * min(self::TOP_SPEED, max($rollingLimits[$i], $slide >= 14. ? $slide : 0.));
 			// The brakes and the road's resistance slow the car, and the grade adds to that or takes from it.
 			// Plan on a little less than all of it, and less again on a narrow entry.
 			$grade = $heights ? ($heights[$this->wrap($i + 1)] - $heights[$i])/$this->spacing : 0.;
-			$firm = .88 + .05*$widthAllowance;
+			$firm = (.88 + .05*$widthAllowance)*$this->paceScale;
 			$braking[] = [$firm*Car::SERVICE_BRAKE + Session::DRIVING_GRAVITY*$grade,$firm];
 		}
 		// A car thrown off a crest can neither brake nor turn until it lands. Let it fly where the line beneath
@@ -461,7 +465,7 @@ final class CircuitDriver
 		if($need > 7. || $speed > $limit + 3.1) $this->serviceBraking = true;
 		elseif($need < 1. && $speed < $limit + .9) $this->serviceBraking = false;
 		if($this->serviceBraking) return -max(.1,min(1.,max($need/14.,.5*($speed - $limit))));
-		return max(0.,min(1.,.8 + .5*($limit - $speed)));
+		return max(0.,min($this->paceScale,.8 + .5*($limit - $speed)));
 	}
 
 	/** The line's position at a fractional station. */
@@ -566,7 +570,8 @@ final class CircuitDriver
 		$exit = $this->limitAt($at+$travel);
 		$nearExit = $this->limitAt($at+.45*$travel);
 		$opening = $exit > $speed+1. && $nearExit >= $speed-.5;
-		$spare = $charge - $this->reserve[$this->segment];
+		// Less experienced drivers save nitrous for a slide or crest and accelerate more gently on straights.
+		$spare = $this->difficulty === 'easy' ? 0. : $charge - $this->reserve[$this->segment] - (1.-$this->paceScale);
 		if($this->boosting) {
 			$this->boosting = $opening && $speed < $limit && abs($noseError) < .42 && $spare > .012
 				&& $speed < .985*self::TOP_SPEED;
