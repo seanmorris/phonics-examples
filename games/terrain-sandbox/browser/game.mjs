@@ -1830,6 +1830,7 @@ export function activate({module, canvas, session, services})
 			queueLab();
 			planner.sync(state, activeNetwork, journeyRequest);
 
+			frame.classList.toggle('has-race-clock', Boolean(state.showRaceClock));
 			updateRace(race, state, finishTimer !== null);
 			const label = state.checkpointAnnouncement ?? '';
 
@@ -3170,7 +3171,7 @@ function markup(journeyMarkup)
 	const surfaceId = `surface-${labCount}`;
 
 	return `<style>
-	.terrain-sandbox{container:terrain-view / size;--lab-inset:12px;--lab-width:min(620px,max(44%,400px),calc(100% - 24px));--lab-height:calc(100cqh - 26px - var(--radar-room,0px));position:relative;width:100%;height:100%;min-height:320px;overflow:hidden;background:#101f28;color:#edf4ee;font:14px/1.4 system-ui,sans-serif}
+	.terrain-sandbox{container:terrain-view / size;--lab-inset:12px;--lab-width:min(620px,max(44%,400px),calc(100% - 24px));--lab-height:calc(100cqh - 26px - var(--radar-room,0px) - var(--clock-room,0px));position:relative;width:100%;height:100%;min-height:320px;overflow:hidden;background:#101f28;color:#edf4ee;font:14px/1.4 system-ui,sans-serif}
 	.terrain-sandbox:has(.terrain-instruments:not([hidden])){--radar-room:min(20cqh,18cqw)}.terrain-flight-map{position:absolute;left:10px;bottom:10px;pointer-events:none}.terrain-sandbox.has-flight-map .terrain-hud{bottom:calc(var(--flight-map-size) + 18px)}.terrain-road-preview{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}.terrain-road-preview path{stroke:#efc275;stroke-width:3;fill:none;filter:drop-shadow(0 1px 2px #000);vector-effect:non-scaling-stroke}.terrain-road-preview circle{fill:#102822;stroke:#efc275;stroke-width:2}.terrain-road-preview text{fill:#fff;font:700 12px system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
 	.terrain-sandbox:has(.terrain-speedometer:not([hidden])){--radar-room:var(--speedometer-size)}.terrain-speedometer{position:absolute;right:10px;bottom:10px;pointer-events:none}
 	.in-cockpit:not(:has(.terrain-panel[open])) .terrain-hud{display:none}.in-cockpit:not(:has(.terrain-panel[open])) .terrain-hud:has([data-race]:not([hidden])){display:block;bottom:52px}.in-cockpit:not(:has(.terrain-panel[open])) .terrain-hud>:not([data-race]){display:none}.terrain-note a{color:inherit}.terrain-stage{position:absolute;inset:0}
@@ -3180,9 +3181,11 @@ function markup(journeyMarkup)
 	.terrain-split-time{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 	[data-journey-sign]{color:#ffe1a2;font-weight:600}
 	[data-journey-progress]:empty,[data-journey-error]:empty{display:none}
+	.terrain-sandbox.has-race-clock{--clock-room:clamp(46px,9.5cqh,82px)}
+	.has-race-clock .terrain-control-hints{max-width:min(max(235px,36%),calc(64% - 16px))}
 	.terrain-panel{
 		--header-height:48px;
-		position:absolute;z-index:1;top:var(--lab-inset);right:var(--lab-inset);width:var(--lab-width);
+		position:absolute;z-index:1;top:calc(var(--lab-inset) + var(--clock-room,0px));right:var(--lab-inset);width:var(--lab-width);
 		box-sizing:border-box;container:terrain-lab / inline-size;overflow:hidden;
 		color:#edf4ee;background:#112a24f7;border:1px solid #668477;border-radius:14px;
 		box-shadow:0 6px 24px #07171366;backdrop-filter:blur(10px)
@@ -3199,7 +3202,7 @@ function markup(journeyMarkup)
 	.terrain-panel[open] .lab-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 	.terrain-panel:not([open]){width:44px;border-radius:50%}
 	.terrain-menu-button{
-		position:absolute;z-index:1;top:var(--lab-inset);right:calc(var(--lab-inset) + 52px);width:44px;height:44px;
+		position:absolute;z-index:1;top:calc(var(--lab-inset) + var(--clock-room,0px));right:calc(var(--lab-inset) + 52px);width:44px;height:44px;
 		display:flex;align-items:center;justify-content:center;gap:5px;padding:0;cursor:pointer;
 		background:#19382f;border:1px solid #668477;border-radius:50%;box-shadow:0 6px 24px #07171366
 	}
@@ -3280,7 +3283,7 @@ function markup(journeyMarkup)
 		.terrain-tabs{grid-template-columns:repeat(9,minmax(0,1fr))}
 	}
 	@container terrain-view (max-width:560px){
-		.terrain-panel{--lab-inset:8px;--lab-width:calc(100% - 16px);--lab-height:min(62cqh,calc(100cqh - 16px - var(--radar-room,0px)))}
+		.terrain-panel{--lab-inset:8px;--lab-width:calc(100% - 16px);--lab-height:min(62cqh,calc(100cqh - 16px - var(--radar-room,0px) - var(--clock-room,0px)))}
 		.terrain-panel{--header-height:40px}
 		.terrain-panel>summary{font-size:15px}
 		.terrain-sandbox:has(.terrain-panel[open]) .terrain-menu-button{display:none}
@@ -3318,6 +3321,11 @@ function markup(journeyMarkup)
 	}
 	.terrain-sandbox:has(.terrain-music-credit:not([hidden])) .terrain-hud{margin-bottom:134px}
 	.terrain-sandbox:has(.terrain-speedometer:not([hidden])) .terrain-hud{left:calc(16px + var(--map-room));bottom:16px;max-width:calc(100% - var(--map-room) - var(--speedometer-size) - 58px)}
+	@container terrain-view (max-width:560px){
+		.terrain-sandbox.has-race-clock:has(.terrain-speedometer:not([hidden])) .terrain-hud{
+			left:10px;right:10px;bottom:calc(var(--speedometer-size) + 16px);max-width:none
+		}
+	}
 	@container terrain-view (min-width:960px){
 		.terrain-panel[open]~.terrain-hud{max-width:calc(100% - var(--lab-width) - 48px)}
 	}

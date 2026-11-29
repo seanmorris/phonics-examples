@@ -219,6 +219,13 @@ final class Race
 		return $why;
 	}
 
+	/** Read the live instruments without building the full course status on every render. */
+	public function runningClock(string $vehicle, float $now): ?array
+	{
+		if($this->state !== 'running' || $vehicle !== $this->vehicle) return null;
+		return ['time'=>$now-$this->startedAt, 'lap'=>$this->route[$this->index]['lap'], 'laps'=>$this->laps];
+	}
+
 	public function lastCrossing(string $vehicle): ?array
 	{
 		return $vehicle === $this->vehicle && $this->splits ? $this->splits[array_key_last($this->splits)] : null;

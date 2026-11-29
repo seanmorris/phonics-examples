@@ -3681,6 +3681,25 @@ final class Session
 		$this->message = 'Demo ended. Resume to continue your session.';
 	}
 
+	/** Elapsed race time and the lap being driven, sampled on the live or recorded simulation clock. */
+	public function runningClock(?array $events = null): ?array
+	{
+		if($this->course->count()) {
+			if($events === null) return $this->race->runningClock($this->mode, $this->time);
+			$race = $events['race'] ?? [];
+			if(($race['state'] ?? null) !== 'running' || ($race['vehicle'] ?? null) !== $this->mode
+				|| !is_numeric($race['time'] ?? null) || $race['time'] < 0.
+				|| !is_int($race['lap'] ?? null) || $race['lap'] < 1
+				|| !is_int($race['laps'] ?? null) || $race['laps'] < 0) return null;
+			return ['time'=>$race['time'], 'lap'=>$race['lap'], 'laps'=>$race['laps']];
+		}
+		if($this->mode !== 'car' || ($events === null ? $this->delivery : ($events['delivery'] ?? null))) return null;
+		$start = $events === null ? $this->journeyClock?->start : ($events['journeyClock']['start'] ?? null);
+		$split = $events === null ? $this->journeyClock?->split : ($events['journeyClock']['split'] ?? null);
+		if($start === null || ($split['label'] ?? '') === 'Journey finish') return null;
+		return ['time'=>max(0., $this->time-$start), 'lap'=>null, 'laps'=>null];
+	}
+
 	/** Sample the checkpoint and lap readout on the live or replay simulation clock. */
 	public function checkpointReadout(?array $events = null): ?array
 	{

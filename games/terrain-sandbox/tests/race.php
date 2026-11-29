@@ -362,6 +362,10 @@ $lapHud->time = 203.;
 $display = $lapHud->checkpointReadout(['race'=>$status]);
 expect($display['title'] === 'LAP #101' && !$display['finalLap'], 'An endless replay numbers its laps without announcing a final lap');
 
+expect($lapHud->runningClock() === null, 'The corner clock is hidden on the grid');
+expect($lapHud->runningClock(['race'=>$status]) === ['time'=>202.5,'lap'=>102,'laps'=>0],
+	'An endless race displays its current lap without a finite total');
+
 foreach([
 	[0.,1.,null,null,false],
 	[80.,3.,'CHECKPOINT',2.,false], [0.,6.,'LAP #1',5.,false],
@@ -372,6 +376,11 @@ foreach([
 	$lapHud->time = $at;
 	$live = $lapHud->checkpointReadout();
 	$recorded = ['race'=>$lapHud->race->status($lapHud->course,$at)];
+	$clock = $lapHud->runningClock();
+	expect($clock === $lapHud->runningClock($recorded), 'Live and recorded race clocks show the same elapsed time and lap');
+	$currentLap = $at < 6. ? 1 : ($at < 12. ? 2 : 3);
+	expect($clock === ($title === 'FINISH' ? null : ['time'=>$at-1., 'lap'=>$currentLap, 'laps'=>3]),
+		'The corner clock advances across lap lines and clears when the race ends');
 	expect($live === $lapHud->checkpointReadout($recorded), 'Playback and live timing agree at every crossing');
 	expect($live === ($title === null ? null : ['title'=>$title, 'seconds'=>$seconds, 'age'=>0., 'finalLap'=>$finalLap]),
 		'The three-lap HUD pairs the completed lap with its own time, and the finish with total race time');
@@ -382,6 +391,15 @@ foreach([
 		expect($lapHud->checkpointReadout() === null, 'The final lap notice clears together with the clock');
 	}
 }
+$journeyHud = new Session($flat);
+$journeyHud->mode = 'car';
+$journeyHud->journeyClock = new TerrainSandbox\JourneyClock(10.);
+$journeyHud->time = 85.5;
+expect($journeyHud->runningClock() === ['time'=>75.5,'lap'=>null,'laps'=>null]
+	&& $journeyHud->runningClock(['journeyClock'=>['start'=>10.]]) === $journeyHud->runningClock(),
+	'A point-to-point journey shows elapsed time without lap lettering, live and in replay');
+$journeyHud->journeyClock->split = ['label'=>'Journey finish','seconds'=>75.5,'at'=>85.5];
+expect($journeyHud->runningClock() === null, 'Finishing the journey clears the running clock');
 $loop->place('finish','road',0.,0.,160.,0.);
 expect($loop->laps()===1,'A separate finish is still point-to-point with an endless start gate');
 

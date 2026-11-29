@@ -578,6 +578,8 @@ $engine->start(
 				$scene->appearance, $scene->dirty()] : null;
 		$captureChart = $chartKey !== null && $chartKey !== $editor->captured;
 		$dirty = $dirty || $captureChart || $journeyAtlas->needsChart;
+		$clock = $session->runningClock($sample === null ? null : $events);
+		if($clock !== null && $session->time !== $lastRenderedTime) $dirty = true;
 		$now = microtime(true);
 		if($dirty)
 		{
@@ -636,7 +638,7 @@ $engine->start(
 			}
 			if($frame !== null && (!$liveSession->menu || $pauseMenu->screenshotView())) {
 				$split = $session->checkpointReadout($sample === null ? null : $events);
-				if($split !== null) $checkpointHud->draw($split,$width,$height,$reducedMotion);
+				if($clock !== null || $split !== null) $checkpointHud->draw($split,$clock,$width,$height,$reducedMotion);
 			}
 			// The pause menu draws last, over the frozen frame and its charts.
 			$pauseMenu->render($width, $height, $session->inputTheme);
@@ -666,7 +668,7 @@ $engine->start(
 		}
 		if($urgentStatus || $statusPending && $now - $lastStatus >= .2)
 		{
-			$status = $session->status() + ['screenshotView' => $pauseMenu->screenshotView(), 'renderer' => $scene->stats() + ($session->course->count() > 0
+			$status = $session->status() + ['showRaceClock'=>$clock !== null, 'screenshotView' => $pauseMenu->screenshotView(), 'renderer' => $scene->stats() + ($session->course->count() > 0
 					? ['gateDraws' => $gates->drawn, 'gateMs' => $gates->ms] : ['gateDraws' => 0, 'gateMs' => 0.0])
 					+ ['spotLights' => count($spotLights[0]),'curveSigns'=>$curveSigns->count,'curveSignsDrawn'=>$curveSigns->drawn,
 						'journeySigns'=>$journeySigns->count,'journeySignsDrawn'=>$journeySigns->drawn],

@@ -1502,8 +1502,10 @@ test('the checkpoint readout wipes in, flashes the time, and clears after the fi
 
 	try
 	{
+		await expect(page.locator('.terrain-sandbox')).toHaveClass(/has-race-clock/);
 		await expect(banner).toHaveText(/^CHECKPOINT \d+:\d{2}\.\d{2}$/);
 		await expect(banner).toHaveText(/^FINISH \d+:\d{2}\.\d{2}$/);
+		await expect(page.locator('.terrain-sandbox')).not.toHaveClass(/has-race-clock/);
 
 		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
 		await expect(banner).toHaveText('', {timeout: slow(20_000)});
@@ -1543,8 +1545,18 @@ test('the final lap wipes in beneath the completed lap time and flashes with it'
 	const buffer = execFileSync('php', [fixture]);
 	const banner = page.locator('[data-split-time]');
 	await page.locator('[data-demo-file]').setInputFiles({name: 'laps.json', mimeType: 'application/json', buffer});
+	await expect(page.locator('.terrain-sandbox')).toHaveClass(/has-race-clock/);
+
+	const labTop = await page.locator('.terrain-panel').evaluate(el => el.offsetTop);
+	expect(labTop).toBeGreaterThan(48);
+
 	await expect(banner).toHaveText('LAP #2 0:04.00 FINAL LAP', {timeout: slow(20_000)});
 	await expect(banner).toHaveText('', {timeout: slow(20_000)});
+
+	// Seven clock digits/punctuation and the seven inked letters/digits of LAP 3 OF 3.
+	const timer = await page.evaluate(() => window.checkpointDraws.filter(frame => frame[4] === 14));
+	expect(timer.length).toBeGreaterThan(2);
+	expect(timer.every(([title, time, alpha]) => title === 1 && time === 1 && alpha === 1)).toBe(true);
 
 	// Five inked title glyphs, seven clock glyphs, and eight inked glyphs on the third line.
 	const frames = await page.evaluate(() => window.checkpointDraws.filter(frame => frame[4] === 20));
