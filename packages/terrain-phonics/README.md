@@ -415,6 +415,12 @@ times along a bearing of 150 degrees, the direction of the old ice flow. About 6
 water, as long islands and knobs up to about 45 m high. Dark spruce and lichen heath cover it, pinkish granite breaks
 out on the steeper faces and knob crowns, and yellow-green sedge bog rings every lake.
 
+`paamayim-nekudotayim` is a straight sea coast. Broad wall floors under a strong coastal rise make a low plain that meets
+the sea in a bluff 30 to 70 m high, and rounded limestone hills cut by 18 m ravines at 140 m spacing climb inland past
+1,000 m. Pale golden sand runs up the foot of the bluff, orchards and fields cover the plain, dry golden grass, dark
+scrub and patches of red earth cover the hills, pine woods hold them above about 320 m, and limestone breaks out on the
+steep faces.
+
 The table lists the appearance settings for the coastal, mountain and canyon recipes.
 
 | Setting | Coast | Mountain | Version-one canyon | Canyon |

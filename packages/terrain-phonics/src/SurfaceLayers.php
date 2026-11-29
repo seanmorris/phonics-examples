@@ -449,6 +449,7 @@ final class SurfaceLayers
 			'yardang-desert' => self::yardangLayers($s),
 			'rice-terraces' => self::riceLayers($s),
 			'boreal-lakes' => self::borealLayers($s),
+			'paamayim-nekudotayim' => self::nekudotayimLayers($s),
 			default => [['color' => $s['grassColor']]],
 		};
 
@@ -555,6 +556,15 @@ final class SurfaceLayers
 				, 'Ravine forest'
 			],
 			'boreal-lakes' => ['Lichen heath', 'Spruce forest', 'Granite outcrops', 'Bare knobs', 'Bog margins'],
+			'paamayim-nekudotayim' => [
+				'Dry grass'
+				, 'Scrub'
+				, 'Red earth'
+				, 'Pine woods'
+				, 'Limestone'
+				, 'Orchards'
+				, 'Sand'
+			],
 			'emerald-ridges' => [
 				'Fern slopes'
 				, 'Rainforest canopy'
@@ -1833,6 +1843,116 @@ final class SurfaceLayers
 				, 'slopeFade' => $s['snowSlopeEnd'] - $s['snowSlopeStart']
 				, 'noise' => 30.
 				, 'scale' => 90.
+			]
+		];
+	}
+
+	/**
+	 * Summer-dry grass covers the ground, and dark scrub clumps across the hills with red earth showing through it in
+	 * patches. Pine woods hold the higher hills. Pale limestone breaks out on steep faces and in the
+	 * ravines. Orchards and fields make a green patchwork on the low coastal plain, and pale golden sand runs up the
+	 * foot of the coastal bluff.
+	 *
+	 * @param array $s Validated appearance settings.
+	 * @return array Material rows from the bottom up.
+	 */
+	private static function nekudotayimLayers(array $s): array
+	{
+		$rock = $s['rockColor'];
+
+		return [
+			[
+				'color' => $s['grassColor']
+				, 'field' => 'meadow'
+				, 'pattern' => 'fractal'
+				, 'patternColor' => self::tint($s['grassColor'], .92, 1.02, .86)
+				, 'patternScale' => 34.
+				, 'patternStretch' => 1.3
+				, 'patternAmount' => .5
+			]
+
+
+			, [
+				'color' => self::tint($s['forestColor'], 1.1, 1.08, 1.)
+				, 'field' => 'shrubs'
+				, 'patternColor' => $s['grassColor']
+				, 'low' => 30.
+				, 'fade' => 40.
+				, 'slopeHigh' => .55
+				, 'slopeFade' => .15
+				, 'opacity' => .9
+			]
+
+			, [
+				'color' => $s['soilColor']
+				, 'low' => 40.
+				, 'fade' => 40.
+				, 'slopeHigh' => .3
+				, 'slopeFade' => .12
+				, 'opacity' => .5
+				, 'pattern' => 'mottle'
+				, 'patternColor' => $s['grassColor']
+				, 'patternScale' => 140.
+				, 'patternAmount' => .8
+			]
+
+			, [
+				'mask' => 'trees'
+				, 'field' => 'crowns'
+				, 'channel' => 'both'
+				, 'relief' => 'crowns'
+				, 'strength' => .45
+				, 'color' => $s['forestColor']
+				, 'low' => 320.
+				, 'fade' => 120.
+				, 'noise' => 140.
+				, 'scale' => 700.
+				, 'pattern' => 'fractal'
+				, 'patternColor' => $s['meadowColor']
+				, 'patternScale' => 24.
+				, 'patternAmount' => .3
+			]
+
+			, self::exposedRock($s) + [
+				'color' => $rock
+				, 'pattern' => 'fractures'
+				, 'patternColor' => $s['rockBandColor']
+				, 'patternScale' => 4.5
+				, 'patternStretch' => 1.6
+				, 'patternAmount' => .55
+			]
+
+			, [
+				'color' => $s['meadowColor']
+				, 'datum' => 'water'
+				, 'low' => 12.
+				, 'high' => 90.
+				, 'fade' => 30.
+				, 'slopeHigh' => .08
+				, 'slopeFade' => .06
+				, 'noise' => 30.
+				, 'scale' => 320.
+				, 'opacity' => .85
+				, 'pattern' => 'mottle'
+				, 'patternColor' => self::tint($s['meadowColor'], .65, .78, .6)
+				, 'patternScale' => 60.
+				, 'patternAmount' => .6
+			]
+
+			, [
+				'color' => $s['sandColor']
+				, 'datum' => 'water'
+				, 'low' => -2.
+				, 'high' => $s['beachHeight']
+				, 'fade' => $s['beachWidth']
+				, 'slopeHigh' => .32
+				, 'slopeFade' => .1
+				, 'roughness' => .5
+				, 'reflectivity' => .05
+				, 'pattern' => 'gravel'
+				, 'patternColor' => self::tint($s['sandColor'], .85, .82, .78)
+				, 'patternScale' => .6
+				, 'patternAmount' => .3
 			]
 		];
 	}

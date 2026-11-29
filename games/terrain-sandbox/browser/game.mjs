@@ -201,7 +201,7 @@ export function activate({module, canvas, session, services})
 	const {signal} = shell;
 	const frame = document.createElement('div');
 	frame.className = 'terrain-sandbox';
-	frame.innerHTML = markup(module.terrainJourneyEditor.markup);
+	frame.innerHTML = markup(module.terrainJourneyEditor.markup, module.terrainGrassEditor.markup);
 	configureUnits(frame);
 
 	frame.addEventListener('input', ({target}) => {
@@ -1059,6 +1059,18 @@ export function activate({module, canvas, session, services})
 	const journeyMeter = frame.querySelector('[data-journey-meter]');
 
 	const planner = module.terrainJourneyEditor.mount(frame, canvas, signal, () => module.journeyMap);
+
+	// The Grass page names its presets as the Landscape page names the landforms they come from.
+	const presetNames = new Map(
+		[...frame.querySelectorAll('[name="preset"] option')].map(o => [o.value, o.textContent])
+	);
+
+	const showGrass = module.terrainGrassEditor.mount(
+		frame.querySelector('[data-tab-panel="grass"]')
+		, push
+		, id => presetNames.get(id) ?? presetNames.get(id.replace(/-v\d+$/, '')) ?? id
+	);
+
 	shell.bridge('terrainJourneyMap', planner.receive);
 	const guideError = frame.querySelector('[data-journey-error]');
 	let activeNetwork = null, preview = null, pendingDraft = null;
@@ -1915,6 +1927,8 @@ export function activate({module, canvas, session, services})
 			}
 		}
 
+		if(tab === 'grass') showGrass(state);
+
 		if(tab === 'shape')
 		{
 			for(const name of ['undo', 'redo'])
@@ -2678,7 +2692,7 @@ const LAB_AREAS = [
 	, [
 		'surface', 'Surface', 'Surface'
 		, '<path d="m12 3 9 4.5-9 4.5-9-4.5ZM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/>'
-		, ['surface', 'water']
+		, ['surface', 'grass', 'water']
 	]
 
 	, [
@@ -3476,7 +3490,7 @@ function weatherButton(name)
 
 let labCount = 0;
 
-function markup(journeyMarkup)
+function markup(journeyMarkup, grassMarkup)
 {
 	const weatherPresets = ['Clear', 'Cloudy', 'Rain', 'Snow', 'Storm'].map(weatherButton).join('');
 
@@ -3576,6 +3590,7 @@ function markup(journeyMarkup)
 		, ['yardang-desert', 'Yardang Desert']
 		, ['rice-terraces', 'Rice Terraces']
 		, ['boreal-lakes', 'Boreal Lakes']
+		, ['paamayim-nekudotayim', 'Paamayim Nekudotayim']
 	];
 
 	const option = ([value, label]) => `<option value="${value}">${label}</option>`;
@@ -3876,7 +3891,7 @@ function markup(journeyMarkup)
 	<button type="button" data-music-play aria-label="Play music" title="Play music"><i aria-hidden="true"></i></button>
 	<button type="button" data-music-pause aria-label="Pause music" title="Pause music"><i aria-hidden="true"></i></button>
 	<button type="button" data-music-next aria-label="Next track" title="Next track"><i aria-hidden="true"></i></button></div></div>
-	<div class="terrain-tabs" role="tablist" aria-label="Landscape Lab sections"><button type="button" role="tab" id="terrain-tab-landscape" aria-controls="terrain-section-landscape" data-tab="landscape" aria-selected="true" tabindex="0">Landscape</button><button type="button" role="tab" id="terrain-tab-shape" aria-controls="terrain-section-shape" data-tab="shape" aria-selected="false" tabindex="-1">Sculpt</button><button type="button" role="tab" id="terrain-tab-roads" aria-controls="terrain-section-roads" data-tab="roads" aria-selected="false" tabindex="-1">Roads</button><button type="button" role="tab" id="terrain-tab-circuit" aria-controls="terrain-section-circuit" data-tab="circuit" aria-selected="false" tabindex="-1">Circuit</button><button type="button" role="tab" id="terrain-tab-journey" aria-controls="terrain-section-journey" data-tab="journey" aria-selected="false" tabindex="-1">Journey</button><button type="button" role="tab" id="terrain-tab-surface" aria-controls="terrain-section-surface" data-tab="surface" aria-selected="false" tabindex="-1">Surface</button><button type="button" role="tab" id="terrain-tab-water" aria-controls="terrain-section-water" data-tab="water" aria-selected="false" tabindex="-1">Water</button><button type="button" role="tab" id="terrain-tab-sky" aria-controls="terrain-section-sky" data-tab="sky" aria-selected="false" tabindex="-1">Sky</button><button type="button" role="tab" id="terrain-tab-weather" aria-controls="terrain-section-weather" data-tab="weather" aria-selected="false" tabindex="-1">Weather</button><button type="button" role="tab" id="terrain-tab-explore" aria-controls="terrain-section-explore" data-tab="explore" aria-selected="false" tabindex="-1">Drive</button><button type="button" role="tab" id="terrain-tab-race" aria-controls="terrain-section-race" data-tab="race" aria-selected="false" tabindex="-1">Race</button><button type="button" role="tab" id="terrain-tab-demos" aria-controls="terrain-section-demos" data-tab="demos" aria-selected="false" tabindex="-1">Demos</button><button type="button" role="tab" id="terrain-tab-settings" aria-controls="terrain-section-settings" data-tab="settings" aria-selected="false" tabindex="-1">Settings</button></div>
+	<div class="terrain-tabs" role="tablist" aria-label="Landscape Lab sections"><button type="button" role="tab" id="terrain-tab-landscape" aria-controls="terrain-section-landscape" data-tab="landscape" aria-selected="true" tabindex="0">Landscape</button><button type="button" role="tab" id="terrain-tab-shape" aria-controls="terrain-section-shape" data-tab="shape" aria-selected="false" tabindex="-1">Sculpt</button><button type="button" role="tab" id="terrain-tab-roads" aria-controls="terrain-section-roads" data-tab="roads" aria-selected="false" tabindex="-1">Roads</button><button type="button" role="tab" id="terrain-tab-circuit" aria-controls="terrain-section-circuit" data-tab="circuit" aria-selected="false" tabindex="-1">Circuit</button><button type="button" role="tab" id="terrain-tab-journey" aria-controls="terrain-section-journey" data-tab="journey" aria-selected="false" tabindex="-1">Journey</button><button type="button" role="tab" id="terrain-tab-surface" aria-controls="terrain-section-surface" data-tab="surface" aria-selected="false" tabindex="-1">Surface</button><button type="button" role="tab" id="terrain-tab-grass" aria-controls="terrain-section-grass" data-tab="grass" aria-selected="false" tabindex="-1">Grass</button><button type="button" role="tab" id="terrain-tab-water" aria-controls="terrain-section-water" data-tab="water" aria-selected="false" tabindex="-1">Water</button><button type="button" role="tab" id="terrain-tab-sky" aria-controls="terrain-section-sky" data-tab="sky" aria-selected="false" tabindex="-1">Sky</button><button type="button" role="tab" id="terrain-tab-weather" aria-controls="terrain-section-weather" data-tab="weather" aria-selected="false" tabindex="-1">Weather</button><button type="button" role="tab" id="terrain-tab-explore" aria-controls="terrain-section-explore" data-tab="explore" aria-selected="false" tabindex="-1">Drive</button><button type="button" role="tab" id="terrain-tab-race" aria-controls="terrain-section-race" data-tab="race" aria-selected="false" tabindex="-1">Race</button><button type="button" role="tab" id="terrain-tab-demos" aria-controls="terrain-section-demos" data-tab="demos" aria-selected="false" tabindex="-1">Demos</button><button type="button" role="tab" id="terrain-tab-settings" aria-controls="terrain-section-settings" data-tab="settings" aria-selected="false" tabindex="-1">Settings</button></div>
 	<div class="lab-pages"><section class="terrain-section" role="tabpanel" id="terrain-section-landscape" aria-labelledby="terrain-tab-landscape" data-tab-panel="landscape">
 	<label class="terrain-field terrain-wide">Preset<select name="preset">${presetOptions}</select></label>
 	<label class="terrain-field">Seed<input name="seed" type="text" maxlength="256" value="first-light"></label>
@@ -4078,6 +4093,9 @@ function markup(journeyMarkup)
 	<div id="${surfaceId}" data-layer-fields></div><div class="terrain-row"><button data-layer-add>Add layer</button><button data-layer-apply disabled>Apply layers</button></div>
 	<details><summary>Shared field settings</summary><p class="terrain-note">Each setting changes every layer that uses that feature.</p><div class="terrain-grid" data-shared-fields></div></details>
 	<details><summary>Paint inks</summary><p class="terrain-note" id="${surfaceId}-paint">These colors apply to existing and new paint strokes and roads. At full coverage, paint covers the natural color and relief.</p><div class="terrain-grid" data-paint-inks></div></details>
+	</section>
+	<section class="terrain-section" role="tabpanel" id="terrain-section-grass" aria-labelledby="terrain-tab-grass" data-tab-panel="grass" hidden>
+	${grassMarkup()}
 	</section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-water" aria-labelledby="terrain-tab-water" data-tab-panel="water" hidden>
 	<label class="terrain-field">Water level · ft<input data-unit="ft" data-value="waterLevel" data-increment=".1" type="number" min="-10000" max="10000" step="any" value="0"></label>

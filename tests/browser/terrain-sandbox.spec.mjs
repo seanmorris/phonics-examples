@@ -3752,6 +3752,66 @@ test('gates and balloons are placed from Play, and Settings holds the controls, 
 	await expect(transport).toBeVisible();
 });
 
+test(
+	'the Grass page loads a preset, changes one setting at a time, grows none and follows the surface again'
+	, async({page}) => {
+		test.setTimeout(slow(180_000));
+		await boot(page);
+		await load(page, fixture());
+		await labPage(page, 'Grass');
+		const grass = page.locator('.terrain-sandbox [data-tab-panel="grass"]');
+		const picker = grass.getByRole('combobox', {name: 'Grass', exact: true});
+
+		const setting = async() => (await status(page)).grassSetting;
+
+		// The coast grows its own grass, and the page shows it.
+		await expect(picker).toHaveValue('');
+		await expect(picker.locator('option').first()).toHaveText('Follows the surface · Coast');
+		expect((await setting()).origin).toBe('surface');
+		await expect(grass.getByLabel('Height · in')).toHaveValue(String(Number((.3/.0254).toFixed(1))));
+
+		// The coast's grass keeps off its sand.
+		await expect(grass.getByRole('checkbox', {name: 'Sand'})).toBeChecked();
+
+		await picker.selectOption('rolling-prairie');
+		await expect.poll(async() => (await setting()).preset).toBe('rolling-prairie');
+		await expect(grass.getByLabel('Height · in')).toHaveValue(String(Number((.8/.0254).toFixed(1))));
+
+		// One slider changes one setting, and the grass becomes the landscape's own.
+		await grass.getByLabel('Height · in').fill('20');
+		await expect.poll(async() => (await setting()).style.height).toBeCloseTo(20*.0254, 6);
+		expect((await setting()).preset).toBeNull();
+		await expect(picker).toHaveValue('custom');
+		expect((await setting()).style.density).toBe(13);
+
+		// A slope band that would end before it starts pushes its other end along.
+		await grass.getByLabel('Thins on slopes from · °').fill('60');
+		await expect.poll(async() => (await setting()).style.slope[0]).toBeCloseTo(.5, 6);
+		expect((await setting()).style.slope[1]).toBeGreaterThan(.5);
+
+		// The elevation limit appears when it is turned on.
+		const top = grass.getByLabel('Thins above elevation · ft');
+		await expect(top).toBeHidden();
+		await grass.getByLabel('Thins out high up').check();
+		await expect.poll(async() => (await setting()).style.top).toEqual([600, 700]);
+		await expect(top).toBeVisible();
+
+		// The prairie keeps off no layer. Ticking the sand keeps this grass off the beach.
+		const sand = grass.getByRole('checkbox', {name: 'Sand'});
+		await expect(sand).not.toBeChecked();
+		await sand.check();
+		await expect.poll(async() => (await setting()).style.bare).toEqual(['sand']);
+
+		await picker.selectOption('none');
+		await expect.poll(async() => (await setting()).style).toBeNull();
+		await expect(grass.getByLabel('Height · in')).toBeDisabled();
+
+		await picker.selectOption('');
+		await expect.poll(async() => (await setting()).origin).toBe('surface');
+		await expect(grass.getByLabel('Height · in')).toBeEnabled();
+	}
+);
+
 test('the foot of the Lab keeps the file and the view in reach and lists what waits to be applied', async({page}) => {
 	test.setTimeout(slow(180_000));
 	await boot(page);
@@ -3963,7 +4023,7 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
 
 	const tab = name => page.locator(`.terrain-sandbox #terrain-tab-${name}`);
-	await expect(page.locator('.terrain-sandbox [role="tab"]')).toHaveCount(13);
+	await expect(page.locator('.terrain-sandbox [role="tab"]')).toHaveCount(14);
 	await expect(tab('landscape')).toHaveAttribute('aria-selected', 'true');
 
 	// The active landscape already has layers. Its unopened editor has no rows to reconcile.
@@ -4216,6 +4276,9 @@ const surfacePresetPairs = [
 	]
 	, [{label: 'Rice Terraces', name: 'rice-terraces', layer: 'earth-bunds'}
 		, {label: 'Boreal Lakes', name: 'boreal-lakes', layer: 'bog-margins'}
+	]
+	, [{label: 'Paamayim Nekudotayim', name: 'paamayim-nekudotayim', layer: 'red-earth'}
+		, {label: 'Rolling Prairie', name: 'rolling-prairie', layer: 'green-swales'}
 	]
 ];
 
