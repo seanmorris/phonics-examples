@@ -55,6 +55,12 @@ FORM_UNIFORM(vec4,uMacroAxesSet);
 #if defined(FORM_AXES) || defined(COAST_PROFILE)
 FORM_UNIFORM(vec4,uDetailCoastSet);
 #endif
+#ifdef COAST_SURROUND
+uniform vec4 uShore; // world inland normal, signed intercept in meters, transition width
+#endif
+#ifdef COAST_PROFILE
+FORM_UNIFORM(float,uCoastShiftSet);
+#endif
 #ifdef DETAIL_SHAPE
 FORM_UNIFORM(float,uDetailShapeSet);
 #endif
@@ -218,7 +224,7 @@ float terrainHeight(vec2 world,vec4 profile,vec2 subcell)
 	if(uShape.z!=0.) {
 		#ifdef COAST_PROFILE
 		vec2 coastAxis=FORM_VALUE(uDetailCoastSet).zw;
-		float coast=tanh(dot(p,coastAxis));
+		float coast=tanh(dot(p,coastAxis)-FORM_VALUE(uCoastShiftSet));
 		h+=uShape.z*vec3(coast,(1.-coast*coast)*coastAxis);
 		#else
 		float coast=tanh(p.x/4500.);
@@ -500,6 +506,15 @@ void main()
 			float ridges=sampleNoise(field,uNoiseOffset.zw,.00031,0.,ivec2(-38,119),vec2(.17,.26)).x;
 			target=uField.x*(.42-length(vec2(ridges,.04))+.24*broad);
 		}
+		#ifdef COAST_SURROUND
+		// Each axis blends independently across its two edges. In the four corners both blends apply.
+		// Sample global coordinates so both ends of the shore continue beyond the neighboring squares.
+		vec2 edge=smoothstep(vec2(0.),vec2(uRegion.z),abs(world)-uRegion.x);
+		t=1.-(1.-edge.x)*(1.-edge.y);
+		float inland=(dot(world,uShore.xy)+uShore.z)/uShore.w+.45*broad;
+		target=mix(h,min(h,uRegion.w-100.-45.*abs(broad)),smoothstep(.15,1.2,-inland));
+		target=mix(target,max(h,uRegion.w+16.+8.*broad),smoothstep(.15,1.2,inland));
+		#endif
 		h=mix(h,target,t);
 	}
 	#endif

@@ -16,18 +16,51 @@ final class JourneySurvey
 	private int $span;
 	private array $cache = [];
 	private bool $mountainPass=false;
+	/** Centers of the marine squares in this junction. */
+	private array $coasts = [];
 
 	public function __construct(array $recipe)
 	{
 		$this->ground = new JoinedTerrain($recipe);
 		$this->sea = $recipe['waterLevel'];
 		$this->span=$recipe['join']['span'];
+		$east=$recipe['join']['destinations'];
+		$origins=JoinedTerrain::origins($this->span,count($east));
+		foreach([$recipe,...$east] as $i=>$form)
+		if(in_array($form['preset'], \TerrainPhonics\Recipe::COASTS, true)) $this->coasts[]=$origins[$i];
 	}
 
 	private function height(float $x, float $z): float
 	{
 		$i = (int)round($x); $j = (int)round($z);
 		return $this->cache[$i][$j] ??= $this->ground->height($i,$j);
+	}
+
+	/** Distance to sampled water on either side of each road candidate. Reuse the terrain survey's
+	 * height cache and stop at the edge of each landscape so a neighboring valley cannot bias the road. */
+	private function shoreCosts(float $x,float $first,float $spacing,int $count): \Generator
+	{
+		$cost=[];
+		$half=$this->span/2;
+		foreach($this->coasts as [$cx,$cz]) {
+			if(abs($x-$cx)>$half) continue;
+			$lo=max(0,(int)ceil(($cz-$half-$first)/$spacing));
+			$hi=min($count-1,(int)floor(($cz+$half-$first)/$spacing));
+			$water=[];
+			for($k=$lo;$k<=$hi;$k++) {
+				if($this->height($x,$first+$k*$spacing)<=$this->sea) $water[]=$k;
+				if(($k&15)===0) yield;
+			}
+			if(!$water) continue;
+			$j=0; $last=count($water)-1;
+			for($k=$lo;$k<=$hi;$k++) {
+				while($j<$last && abs($water[$j+1]-$k)<abs($water[$j]-$k)) $j++;
+				$distance=abs($water[$j]-$k)*$spacing;
+				// No preference within a beach-width of water. Grade and flooding still set the cost of a cliff or marsh.
+				$cost[$k]=min(6.,max(0.,($distance-320.)/320.));
+			}
+		}
+		return $cost;
 	}
 
 	/** Search across the slope as well as along the highway. Multiple lanes per forward step
@@ -178,8 +211,10 @@ final class JourneySurvey
 		[$access]=yield from $this->accessProfiles(JoinedTerrain::GAP*.5,$from,$center,[$from]);
 		$best=INF; $landing=$center;
 		$reach=$this->span/2-1024.;
+		$shore=$this->coasts ? yield from $this->shoreCosts($from,$center-$reach,128.,(int)floor(2*$reach/128.)+1) : [];
 		for($offset=-$reach;$offset<=$reach;$offset+=128.) {
 			$z=$center+$offset; $cost=.20*abs($offset)+self::accessCost($access,$z);
+			if($shore) $cost+=($to-$from)*($shore[(int)round(($offset+$reach)/128.)]??0.);
 			$old=$this->height($from-512.,$z);
 			for($x=$from-384.;$x<=$to;$x+=128.) {
 				$h=$this->height($x,$z);
@@ -318,12 +353,13 @@ final class JourneySurvey
 				$limit=self::branchLimit($x,$from,$divider,$side,$this->span);
 				if($side*($c-$limit)<0.) $c=$limit;
 			}
+			$shore=$this->coasts ? yield from $this->shoreCosts($x,$c-$radius*$spacing,$spacing,$width) : [];
 			for($k=0;$k<$width;$k++) {
 				$z=$c+($k-$radius)*$spacing; $id=$i*$width+$k;
 				if(abs($z)>$this->span+JoinedTerrain::GAP*.5-32.) continue;
 				if($divider!==null && $side*($z-$limit)<0.) continue;
 				$h=$this->height($x,$z);
-				$nodes[$id]=[$x,$z,$h];
+				$nodes[$id]=[$x,$z,$h,$shore[$k]??0.];
 				if($i===0 && ($freeStart || $k===$radius)) $starts[$id]=.1*abs($z-$z0);
 				foreach($neighbors as [$di,$dk]) {
 					if($i+$di<0 || $k+$dk<0 || $k+$dk>=$width) continue;
@@ -337,6 +373,7 @@ final class JourneySurvey
 					$depth=max(0.,$this->sea+5.-min($h,$old,$mid));
 					$cost=$run*(1.+.001*max(0.,min($h,$mid,$old)-$this->sea))+self::climb($h-$mid,$run*.5)+self::climb($mid-$old,$run*.5)
 						+$run*(.20*$depth+($divider!==null ? .012*$depth*$depth : 0.));
+					if($this->coasts) $cost+=.5*$run*($nodes[$id][3]+$nodes[$j][3]);
 					$edges[$id][$j]=$edges[$j][$id]=$cost;
 				}
 				if(($k&3)===0) yield;

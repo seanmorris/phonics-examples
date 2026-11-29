@@ -11,7 +11,7 @@ final class Clipmap
 	// Only the last set of overlay footprints is retained. Each LOD snaps and changes visibility independently.
 	private array $overlayRegions = [], $overlayClips = [];
 	private bool $joined = false;
-	private const AXES = 1, DETAIL_SHAPE = 2, GULLY_CUT = 4, COAST_PROFILE = 8;
+	private const AXES = 1, DETAIL_SHAPE = 2, GULLY_CUT = 4, COAST_PROFILE = 8, COAST_SURROUND = 16;
 	private int $formFeatures = 0;
 	private ?TerrainAppearance $chartAppearance = null;
 	private ?TriangleShadows $shadows = null;
@@ -99,6 +99,7 @@ final class Clipmap
 			, self::DETAIL_SHAPE => 'DETAIL_SHAPE'
 			, self::GULLY_CUT => 'GULLY_CUT'
 			, self::COAST_PROFILE => 'COAST_PROFILE'
+			, self::COAST_SURROUND => 'COAST_SURROUND'
 		] as $bit => $flag)
 		if($features & $bit) $defines .= "\n#define " . $flag;
 		$fragment = str_replace('#version 300 es', '#version 300 es' . $defines, $fragment);
@@ -174,14 +175,14 @@ final class Clipmap
 
 		if($newRecipe)
 		{
-			$features = 0;
+			$features = !$joined && $r['surround'] === 'coastline' ? self::COAST_SURROUND : 0;
 
 			foreach([$r,...($r['join']['destinations'] ?? [])] as $form)
 			{
 				if($form['ridgeStretch'] != 1 || $form['domainRotation'] != 0) $features |= self::AXES;
 
 				if($form['directionalRise'] != 0 && ($form['ridgeStretch'] != 1
-					|| $form['coastBearing'] != 0 || $form['coastWidth'] != 4500
+					|| isset($form['coastOffset']) || $form['coastBearing'] != 0 || $form['coastWidth'] != 4500
 				)) $features |= self::COAST_PROFILE;
 
 				if($form['detailShape'] != 0) $features |= self::DETAIL_SHAPE;
@@ -240,10 +241,18 @@ final class Clipmap
 		glUniform4f(
 			$p->location('uRegion')
 			, $r['worldSize'] / 2
-			, $r['surround'] === 'natural' ? 0 : (int)array_search($r['surround'], ['none','sea','plateau','mountains'], true)
+			, $r['surround'] === 'natural' ? 0 : (int)array_search($r['surround'], ['none','sea','plateau','mountains','coastline'], true)
 			, $r['transitionWidth']
 			, $r['waterLevel']
 		);
+
+		if($features & self::COAST_SURROUND)
+		{
+			$angle = deg2rad($r['domainRotation'] + $r['coastBearing']);
+			$x = cos($angle); $z = sin($angle);
+			glUniform4f($p->location('uShore'), $x, $z,
+				$x*$r['noiseOffsetX'] + $z*$r['noiseOffsetZ'] - ($r['coastOffset'] ?? 0.), $r['coastWidth']);
+		}
 
 		glUniform1i(
 			$p->location('uNaturalMountains')
@@ -288,6 +297,9 @@ final class Clipmap
 
 			glUniform4f($p->location('uDetailCoast' . $slot), ...array_merge($axes['rotation'], $axes['coast']));
 		}
+
+		if($this->formFeatures & self::COAST_PROFILE)
+		glUniform1f($p->location('uCoastShift' . $slot), ($r['coastOffset'] ?? 0.) / $r['coastWidth']);
 
 		if($this->formFeatures & self::DETAIL_SHAPE)
 		glUniform1f($p->location('uDetailShape' . $slot), $r['detailShape']);

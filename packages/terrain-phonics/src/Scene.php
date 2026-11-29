@@ -2809,7 +2809,8 @@ final class Scene
 			$floor = $bounds['minY'];
 			$ceiling = $bounds['maxY'];
 
-			if($recipe['surround'] === 'sea') $floor = min($floor, $recipe['waterLevel'] - 200);
+			if(in_array($recipe['surround'], ['sea','coastline'], true)) $floor = min($floor, $recipe['waterLevel'] - 200);
+			if($recipe['surround'] === 'coastline') $ceiling = max($ceiling, $recipe['waterLevel'] + 32);
 
 			if($recipe['surround'] === 'mountains')
 			{
@@ -2983,7 +2984,7 @@ final class Scene
 		$uEdges = $waterProgram->location('uEdges');
 		$uCorners = $waterProgram->location('uCorners');
 
-		if($this->clipmap && ($recipe['surround'] === 'sea' || $waterMax >= $floor))
+		if($this->clipmap && (in_array($recipe['surround'], ['sea','coastline'], true) || $waterMax >= $floor))
 		{
 			glUniform1i($wakeLocation, $wakeCount);
 

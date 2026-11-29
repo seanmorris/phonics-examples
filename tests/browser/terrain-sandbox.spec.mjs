@@ -4314,6 +4314,30 @@ for(const [first, second] of surfacePresetPairs)
 	);
 }
 
+test('a coastal angle and offset survive reload and reset on a new canyon', async({page}) => {
+	await boot(page);
+	await labPage(page, 'Landscape');
+	await page.locator('[name="preset"]').selectOption('paamayim-nekudotayim');
+	await page.getByText('Landform parameters', {exact: true}).click();
+	const angle = page.getByLabel('Shoreline angle · °');
+	const offset = page.getByLabel('Shoreline offset · mi');
+	await expect(angle).toHaveValue('0');
+	await expect(offset).toHaveValue('0');
+	await angle.fill('27');
+	await offset.fill('0.5');
+	await press(page, 'generate');
+	await expect.poll(async() => (await status(page)).recipe.coastBearing).toBe(27);
+	const document = await save(page);
+	expect(document.landscape.recipe.coastOffset).toBeCloseTo(804.672, 6);
+	await load(page, document);
+	await expect(angle).toHaveValue('27');
+	await expect(offset).toHaveValue('0.5');
+	await page.locator('[name="preset"]').selectOption('canyon');
+	await press(page, 'generate');
+	await expect.poll(async() => (await status(page)).recipe.surround).toBe('plateau');
+	expect((await status(page)).recipe).not.toHaveProperty('coastOffset');
+});
+
 test('landform parameters and nested colors survive a save and reload', async({page}) => {
 	await page.setViewportSize({width: 720, height: 460});
 	await boot(page);

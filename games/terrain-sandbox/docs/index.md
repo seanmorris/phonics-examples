@@ -68,6 +68,8 @@ In **Grass**, the grass is a set of settings: blade height, spacing, width, lean
 - **Boreal Lakes** opens at floatplane height over a maze of dark lakes and long spruce islands with yellow bog rims. Descend to the water to explore by watercraft.
 - **Paamayim Nekudotayim** opens offshore on a warm eastern sea, looking up a straight coast. Pale golden sand runs up the foot of a low sandstone bluff to a coastal plain of orchards and fields, and limestone hills cut by dry ravines climb inland past 3,300 ft. Dry golden grass, dark scrub and red earth cover the hills, with pine woods higher up.
 
+Coastal presets open with the shore running east–west. Under **Landscape**, set **Shoreline angle** to rotate the coast clockwise from east. At 0° the land is to the south. **Shoreline offset** moves the beach inland or seaward while keeping the seeded hills in place. **Continuing coastline** carries the shore past the edges of a standalone map. Journey highways favor dry ground near the water and can turn inland around cliffs and inlets.
+
 ## Fly over the landscape
 
 Right-drag on the view to look around. Use **W/A/S/D** to move horizontally and **Q/E** to descend or climb. Hold **Shift** to fly at 583 kts. The **Flight speed** slider, in knots, changes the ordinary movement speed.

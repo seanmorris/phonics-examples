@@ -10,6 +10,24 @@ function expectJourney(bool $ok,string $reason): void {
 	if(!$ok) throw new RuntimeException($reason);
 }
 
+// Sample the ungraded land at regular road stations. A dry coastal highway can follow a winding beach.
+$shore = new JoinedTerrain(JourneyRoad::recipe('coast',['rolling-prairie'],16384));
+$survey = new JourneySurvey($shore->values());
+$highway = $survey->route([[-18432.,0.],[-2048.,0.]],true,true);
+iterator_count($highway);
+$near = $stations = 0;
+foreach($highway->getReturn() as $i=>[$x,$z]) {
+	if($i%3 || $x < -17000. || $x > -4096.) continue;
+	$stations++;
+	if($shore->height($x,$z) <= 0.) continue;
+	for($offset=90.;$offset<=1000.;$offset+=90.) {
+		if(min($shore->height($x,$z-$offset),$shore->height($x,$z+$offset)) > 0.) continue;
+		$near++;
+		break;
+	}
+}
+expectJourney($stations>30 && $near>.8*$stations,'Most coastal road stations stay on dry ground within a kilometer of water.');
+
 // The terminal pad can use the last stretch of an open landscape, but only its actual footprint is graded.
 $finishGround=new Landscape(['worldSize'=>1024,'waterLevel'=>-20.,'heightScale'=>0.,'detailAmplitude'=>0.]);
 $edge=$finishGround->recipe()['worldSize']/2;

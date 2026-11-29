@@ -28,6 +28,12 @@ final class Recipe
 		, 'paamayim-nekudotayim'
 	];
 
+	/** Marine landscapes whose new Lab presets follow a continuous shoreline. */
+	public const COASTS = [
+		'coast', 'namib-coast', 'black-sand-coast', 'paamayim-nekudotayim', 'chalk-headlands',
+		'basalt-fjords', 'tidal-lagoon', 'karst-bay', 'emerald-ridges',
+	];
+
 	/** Parameters are immutable after normalization. */
 	private array $values;
 	/** One deterministic noise source, sampled with distinct octave offsets. */
@@ -37,6 +43,7 @@ final class Recipe
 	private bool $layered = false;
 	private ?array $axes = null;
 	private ?array $coast = null;
+	private float $shoreShift = 0.;
 	private float $detailShape = 0., $detailLinear = 1., $gullyDepth = 0.;
 	private array $octaveSteps = [];
 	/** Lattice hash of the noise source. coarse() and height() read these tables directly to avoid Noise calls. */
@@ -59,6 +66,13 @@ final class Recipe
 	 */
 	public static function showcase(string $preset): array
 	{
+		// Rotate the whole seeded landscape so the beaches, headlands and inland relief keep their relationship.
+		if(in_array($preset, self::COASTS, true)) return [
+			'preset' => $preset,
+			// The southern fjord shore leaves the low pass open on the Prairie / Canyon / Fjords junction.
+			'domainRotation' => $preset === 'basalt-fjords' ? -90. : 90., 'surround' => 'coastline',
+		] + ($preset === 'karst-bay' ? ['directionalRise' => .20] : []);
+
 		return ['preset' => $preset] + match($preset)
 		{
 			'mountain' => ['heightScale' => 1400.,'baseFrequency' => 1 / 2200],
@@ -827,6 +841,7 @@ final class Recipe
 			, 'ridgeBearing' => 0.
 			, 'coastBearing' => 0.
 			, 'coastWidth' => 4500.
+			, 'coastOffset' => 0.
 			, 'detailShape' => 0.
 			, 'gullyDepth' => 0.
 			, 'gullySpacing' => 80.
@@ -862,7 +877,7 @@ final class Recipe
 
 		if(strlen($values['seed']) > 256) throw new \InvalidArgumentException('Terrain seed is too long');
 
-		if(!in_array($values['surround'], ['none','sea','plateau','mountains','natural'], true))
+		if(!in_array($values['surround'], ['none','sea','plateau','mountains','natural','coastline'], true))
 		throw new \InvalidArgumentException('Unknown terrain surround');
 
 		foreach([
@@ -889,6 +904,7 @@ final class Recipe
 			, 'ridgeBearing' => [-360,360]
 			, 'coastBearing' => [-360,360]
 			, 'coastWidth' => [10,65536]
+			, 'coastOffset' => [-65536,65536]
 			, 'detailShape' => [-1,1]
 			, 'gullyDepth' => [0,64]
 			, 'gullySpacing' => [8,1024]
@@ -936,11 +952,14 @@ final class Recipe
 			$this->wallWidth += .105 * $values['terraceStrength'] * $values['bedding'];
 		}
 
+		$this->shoreShift = $values['coastOffset'] / $values['coastWidth'];
+		// A zero intercept is implicit in earlier saved landscapes and circuit fingerprints.
+		if($values['coastOffset'] === 0.) unset($values['coastOffset']);
 		$this->values = $values;
 
 		if($values['domainRotation'] != 0 || $values['ridgeStretch'] != 1) $this->axes = self::axes($values);
 
-		if($values['coastBearing'] != 0 || $values['coastWidth'] != 4500 || $values['ridgeStretch'] != 1)
+		if($this->shoreShift != 0. || $values['coastBearing'] != 0 || $values['coastWidth'] != 4500 || $values['ridgeStretch'] != 1)
 		$this->coast = ($this->axes ?? self::axes($values))['coast'];
 
 		$this->detailShape = $values['detailShape'];
@@ -1399,7 +1418,7 @@ final class Recipe
 			if($this->coast)
 			{
 				[$cx,$cz] = $this->coast;
-				$coast = tanh($cx * $x + $cz * $z);
+				$coast = tanh($cx * $x + $cz * $z - $this->shoreShift);
 				$factor = $r['directionalRise'] * (1 - $coast * $coast);
 				$dx += $cx * $factor;
 				$dz += $cz * $factor;
@@ -1640,7 +1659,7 @@ final class Recipe
 		if($r['directionalRise'] != 0)
 		{
 			[$cx,$cz] = $this->coast ?? [1 / 4500,0.];
-			$center = $cx * $wx + $cz * $wz;
+			$center = $cx * $wx + $cz * $wz - $this->shoreShift;
 			$radius = abs($cx) * $hx + abs($cz) * $hz;
 			$left = $r['directionalRise'] * tanh($center - $radius);
 			$right = $r['directionalRise'] * tanh($center + $radius);

@@ -1169,7 +1169,7 @@ export function activate({module, canvas, session, services})
 	let presetSeed = seedField.defaultValue;
 
 	presetField.addEventListener('change', () => {
-		const {seed, ...parameters} = surface.presets[presetField.value];
+		const {seed, ...parameters} = shorelineFields(surface.presets[presetField.value]);
 
 		if(seedField.value === '' || seedField.value === presetSeed) seedField.value = seed;
 
@@ -1749,11 +1749,12 @@ export function activate({module, canvas, session, services})
 
 				worldSize.value = size;
 
+				const fields = shorelineFields({...defaults, ...state.recipe});
 				for(const key of Object.keys(defaults))
 				setFieldValue(
 					frame.querySelector(`[name="${key}"]`)
-					, state.recipe[key]
-					, state.recipe[key] === defaults[key]
+					, fields[key]
+					, (state.recipe[key] ?? defaults[key]) === defaults[key]
 				);
 
 				keepLandform(true);
@@ -2534,6 +2535,13 @@ function raceClock(seconds, digits = 2)
 }
 
 /** Read only the recipe controls; presentation settings travel through their own input channel. */
+function shorelineFields(recipe)
+{
+	// The recipe stores an inland bearing in seed space. The Lab shows the shoreline in world space.
+	const angle = recipe.coastBearing + recipe.domainRotation - 90;
+	return {...recipe, coastBearing: angle % 360};
+}
+
 function generationValues(frame)
 {
 	const result = {
@@ -2544,6 +2552,9 @@ function generationValues(frame)
 
 	for(const field of frame.querySelectorAll('[data-landform] [name]'))
 		result[field.name] = field.tagName==='SELECT' ? field.value : metricValue(field);
+
+	const bearing = result.coastBearing - result.domainRotation + 90;
+	result.coastBearing = Math.abs(bearing) <= 360 ? bearing : bearing % 360;
 
 	return result;
 }
@@ -3961,8 +3972,10 @@ function markup(journeyMarkup, grassMarkup)
 	<div class="landform-field"><label class="terrain-field">Domain rotation · °<input aria-describedby="${hintPrefix}-domainRotation" name="domainRotation" type="number" min="-360" max="360" step="any" data-increment="1"></label>
 		<small id="${hintPrefix}-domainRotation">Rotates the whole seeded landscape about the noise origin.</small></div>
 
-	<div class="landform-field"><label class="terrain-field">Coast bearing · °<input aria-describedby="${hintPrefix}-coastBearing" name="coastBearing" type="number" min="-360" max="360" step="any" data-increment="1"></label>
-		<small id="${hintPrefix}-coastBearing">Direction of increasing coastal elevation, clockwise from east before domain rotation. Requires directional rise.</small></div>
+	<div class="landform-field"><label class="terrain-field">Shoreline angle · °<input aria-describedby="${hintPrefix}-coastBearing" name="coastBearing" type="number" min="-360" max="360" step="any" data-increment="1"></label>
+		<small id="${hintPrefix}-coastBearing">0° runs east–west with land to the south. Positive angles rotate clockwise on the map.</small></div>
+	<div class="landform-field"><label class="terrain-field">Shoreline offset · mi<input data-unit="mi" aria-describedby="${hintPrefix}-coastOffset" name="coastOffset" type="number" min="-65536" max="65536" step="any" data-increment="0.05"></label>
+		<small id="${hintPrefix}-coastOffset">Move the coastal rise inland with positive values or out to sea with negative values. The hills keep their seed coordinates.</small></div>
 	<div class="landform-field"><label class="terrain-field">Coast transition · ft<input data-unit="ft" aria-describedby="${hintPrefix}-coastWidth" name="coastWidth" type="number" min="10" max="65536" step="any" data-increment="1"></label>
 		<small id="${hintPrefix}-coastWidth">Distance along the coast bearing at which directional rise reaches 76% of its maximum.</small></div>
 
@@ -3986,7 +3999,7 @@ function markup(journeyMarkup, grassMarkup)
 	<fieldset class="terrain-landform-group"><legend>Water and world edge</legend><div class="terrain-grid">
 	<div class="landform-field"><label class="terrain-field">Starting water level · ft<input data-unit="ft" aria-describedby="${hintPrefix}-waterLevel" name="waterLevel" data-increment=".1" type="number" min="-10000" max="10000" step="any" value="0"></label>
 		<small id="${hintPrefix}-waterLevel">Sets the water elevation on generation. Ground below this level is flooded.</small></div>
-	<div class="landform-field"><label class="terrain-field">Surround<select aria-describedby="${hintPrefix}-surround" name="surround"><option value="sea">Open sea</option><option value="plateau">Desert plateau</option><option value="mountains">Continuing terrain</option><option value="natural">Natural continuation</option><option value="none">None</option></select></label>
+	<div class="landform-field"><label class="terrain-field">Surround<select aria-describedby="${hintPrefix}-surround" name="surround"><option value="sea">Open sea</option><option value="coastline">Continuing coastline</option><option value="plateau">Desert plateau</option><option value="mountains">Continuing terrain</option><option value="natural">Natural continuation</option><option value="none">None</option></select></label>
 		<small id="${hintPrefix}-surround">Chooses the scenery beyond the playable area.</small></div>
 	<div class="landform-field"><label class="terrain-field">Transition width · ft<input data-unit="ft" aria-describedby="${hintPrefix}-transitionWidth" name="transitionWidth" data-increment="1" type="number" step="any"></label>
 		<small id="${hintPrefix}-transitionWidth">Sets how far beyond the boundary the terrain takes to blend into the surrounding scenery.</small></div>

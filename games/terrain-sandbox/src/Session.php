@@ -14,6 +14,7 @@ use TerrainPhonics\GrassShells;
 use TerrainPhonics\JoinedTerrain;
 use TerrainPhonics\Landscape;
 use TerrainPhonics\RayQuery;
+use TerrainPhonics\Recipe;
 use TerrainPhonics\Scene;
 use TerrainPhonics\SurfaceLayers;
 use TerrainPhonics\AtmosphereLayers;
@@ -488,7 +489,7 @@ final class Session
 			$origin = $action['preset'];
 			if(!in_array($origin,self::SURFACES,true)) throw new \InvalidArgumentException('Unknown material preset.');
 			$name = $origin === 'canyon-v1' ? 'canyon' : $origin;
-			$recipe = (new \TerrainPhonics\Recipe(['preset'=>$name] + ($origin === 'canyon-v1' ? ['version'=>1] : [])
+			$recipe = (new Recipe(['preset'=>$name] + ($origin === 'canyon-v1' ? ['version'=>1] : [])
 				+ self::preset($name)))->values();
 			$candidate = SurfaceLayers::landscape($recipe,new TerrainAppearance(self::PRESET_LOOK[$name] ?? []));
 		} else {
@@ -698,7 +699,9 @@ final class Session
 		$this->terrainAppearance = new TerrainAppearance;
 		$this->gateShapes = $gateShapes ?? GateShapes::packaged();
 		$this->course = new Course($this->gateShapes);
-		$this->landscape = new Landscape($recipe + ['preset' => 'coast']);
+		$preset = $recipe['preset'] ?? 'coast';
+		$this->landscape = new Landscape($recipe + (in_array($preset, Recipe::COASTS, true)
+			? Recipe::showcase($preset) : ['preset' => $preset]));
 		$this->water = new Water($this->landscape->recipe()['waterLevel'], [
 			['amplitude' => .48,'wavelength' => 34,'direction' => [1,.35]],
 			['amplitude' => .23,'wavelength' => 17,'direction' => [-.25,1],'phase' => 1.2],
@@ -1955,9 +1958,9 @@ final class Session
 	/** Values the Landscape tab fills when a preset is selected. */
 	public static function preset(string $name): array
 	{
-		$fields = (new \TerrainPhonics\Recipe(\TerrainPhonics\Recipe::showcase($name)))->values();
+		$fields = (new Recipe(Recipe::showcase($name)))->values();
 		foreach(['preset', 'version', 'maxTiles', 'tileSize', 'worldSize', 'spacing'] as $key) unset($fields[$key]);
-		return $fields;
+		return $fields + ['coastOffset' => 0.];
 	}
 
 	/**
@@ -2698,17 +2701,30 @@ final class Session
 	 */
 	private function resetCamera(): void
 	{
-		$half = $this->landscape->recipe()['worldSize'] / 2;
-		$preset = $this->landscape->recipe()['preset'];
+		$r = $this->landscape->recipe();
+		$half = $r['worldSize'] / 2;
+		$preset = $r['preset'];
+		// A coastal preset's opening view rotates with the shore and stays on the same stretch of beach.
+		$marine = in_array($preset, Recipe::COASTS, true);
+		$heading = $marine
+			? deg2rad($r['domainRotation'] + $r['coastBearing']) : 0.;
+		$coastalView = static function(float $x, float $z) use ($heading, $r, $half): array {
+			$x += $r['coastOffset'] ?? 0.;
+			$limit = $half - 2.;
+			return [max(-$limit,min($limit,cos($heading)*$x-sin($heading)*$z)),
+				max(-$limit,min($limit,sin($heading)*$x+cos($heading)*$z))];
+		};
 		if(isset(self::PRESET_VIEWS[$preset]))
 		{
 			$view = self::PRESET_VIEWS[$preset];
 			$wavelength = 1 / $this->landscape->recipe()['baseFrequency'];
 			$x = max(-.3*$half,min(.3*$half,$view['x']*$wavelength));
 			$z = max(-.3*$half,min(.3*$half,$view['z']*$wavelength));
+			if($marine)
+			[$x,$z] = $coastalView($x,$z);
 			$ground = max($this->landscape->height($x,$z),$this->water->level());
 			$this->camera->position = [$x,max($view['minimum'],$ground+$view['clearance']),$z];
-			$this->camera->yaw = deg2rad($view['heading']);
+			$this->camera->yaw = deg2rad($view['heading']) + $heading;
 			$this->camera->pitch = $view['pitch'];
 		}
 		else
@@ -2717,12 +2733,13 @@ final class Session
 			$canyon = $preset === 'canyon';
 			$x = $canyon ? -min(340, $half * .35) : min($coast ? 3600 : 600, $half * ($coast ? .22 : .15));
 			$z = min($canyon ? 1600 : 1800, $half * .3);
+			if($coast) [$x,$z] = $coastalView($x,$z);
 			$ground = $this->landscape->height($x, $z);
 			$height = $coast ? max(300, $this->water->level() + 300, $ground + 280)
 				: ($canyon ? max(50, $this->water->level() + 120, $ground + 120)
 					: max(500, $this->water->level() + 300, $ground + 400));
 			$this->camera->position = [$x,$height,$z];
-			$this->camera->yaw = $coast ? .7 : ($canyon ? 2.68 : -.3);
+			$this->camera->yaw = $coast ? .7 + $heading : ($canyon ? 2.68 : -.3);
 			$this->camera->pitch = $coast ? -.35 : ($canyon ? -.17 : -.25);
 		}
 		$this->mode = 'fly'; $this->carSearch = null; $this->releasePin();
