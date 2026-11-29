@@ -15,6 +15,36 @@ final class Fireworks
 	public const FINALE = 5.6;
 	public const FINALE_LIFE = self::FINALE + self::CLIMB + self::BURN;
 
+	/** Journey displays schedule five launches a second for 24 seconds. Only live shells need positions. */
+	public const JOURNEY_COUNT = 120;
+	public const JOURNEY_LIFE = 24. + self::CLIMB + self::BURN;
+
+	public static function journeySeed(int $seed,int $index): int
+	{
+		return crc32(pack('V2',$seed,$index)) & 0xFFFFFF;
+	}
+
+	/** Each second has a tighter or looser volley, with a variable pause between salvos. */
+	public static function journeyDelay(int $seed,int $index): float
+	{
+		$group=intdiv($index,5); $slot=$index%5;
+		$pattern=crc32(pack('V2',$seed ^ 0x5A17,$group));
+		$span=.26+.62*($pattern & 1023)/1023.;
+		$start=$group===0 ? 0. : (.96-$span)*(($pattern >> 10) & 1023)/1023.;
+		$phase=$slot/4.;
+		if($slot>0 && $slot<4) $phase+=.16*((self::journeySeed($seed,$index) & 1023)/1023.-.5);
+		return $group+$start+$span*$phase;
+	}
+
+	/** Horizontal displacement at burst height. Mix nearly vertical comets with visibly inclined ones. */
+	public static function journeyDrift(int $seed,float $height): array
+	{
+		$slant=($seed & 7)<3 ? .3+.38*(($seed >> 3) & 255)/255. : .025;
+		$distance=min(180.,$height*$slant);
+		$angle=2.*M_PI*(($seed >> 11) & 8191)/8192.;
+		return [$distance*cos($angle),$distance*sin($angle)];
+	}
+
 	/** Finite, clock-driven shells from a single event. Their tails expire independently. */
 	public static function finale(float $start, float $time, int $seed): array
 	{

@@ -10,6 +10,26 @@ function expectJourney(bool $ok,string $reason): void {
 	if(!$ok) throw new RuntimeException($reason);
 }
 
+// The terminal pad can use the last stretch of an open landscape, but only its actual footprint is graded.
+$finishGround=new Landscape(['worldSize'=>1024,'waterLevel'=>-20.,'heightScale'=>0.,'detailAmplitude'=>0.]);
+$edge=$finishGround->recipe()['worldSize']/2;
+$raw=[['type'=>'road','width'=>28.,'material'=>'road','points'=>[[-$edge,0.,0.],[$edge,0.,0.]]]];
+$buildFinish=static function(array $records) use($finishGround) {
+	$work=JourneyRoad::turnarounds($records,$finishGround,[0]);
+	iterator_count($work); return $work->getReturn();
+};
+$open=$buildFinish($raw);
+$tip=static fn($roads)=>end($roads)['points'][1][0]+JourneyRoad::TURN_RADIUS;
+expectJourney($tip($open)===$edge && $buildFinish($open)===$open,'An open turnaround meets the boundary exactly and survives reload.');
+$wall=['type'=>'raise','x'=>$edge-60.,'z'=>36.,'radius'=>25.,'amount'=>70.];
+$finishGround->queue($wall); $finishGround->commit();
+$blocked=$buildFinish($raw);
+expectJourney($tip($blocked)<$edge-100. && $buildFinish($blocked)===$blocked,'A wall inside the outside lane keeps the original inland turnaround.');
+$finishGround->undo();
+$finishGround->queue(['z'=>100.]+$wall); $finishGround->commit();
+expectJourney($buildFinish($raw)===$open && $buildFinish($blocked)===$open,'A neighboring bluff clears the pad and a saved inland finish can be extended once.');
+$finishGround->close();
+
 // Measure the driven path across section boundaries and preserve the actual turning points.
 $mile=JourneySigns::MILE;
 $shape=static function(array $sections,callable $allows,array $ties=[]) {

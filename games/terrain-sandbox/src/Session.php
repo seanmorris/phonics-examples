@@ -6,6 +6,7 @@ use Phonics\Ecs\Query;
 use Phonics\Ecs\Registry;
 use Phonics\Ecs\Scheduler;
 use TerrainPhonics\Weather;
+use TerrainPhonics\Fireworks;
 use TerrainPhonics\Atmosphere;
 use TerrainPhonics\Starfield;
 use TerrainPhonics\Camera;
@@ -834,7 +835,7 @@ final class Session
 		{
 			$before = $this->car->state();
 			$settling = !$racing && !$this->delivery ? ($this->journeyClock?->brakingTime($this->time) ?? 0.) : 0.;
-			$this->chase->look = $settling > 0. ? 0. : $this->lookAngle();
+			$this->chase->look = $this->lookAngle();
 			if($settling > 0.) {
 				$this->car->finishBrake($seconds,$settling);
 				[$pedal,$steer,$handbrake,$boost] = [0.,0.,true,false];
@@ -880,6 +881,7 @@ final class Session
 				if($hadDust || $this->tireDust->active()) $this->dirty = true;
 				if($this->chase->advance($this->camera, $before, $after, $this->landscape, $seconds))
 					$this->dirty = true;
+				if($this->weather->finale()) $this->weather->advanceFinale($this->time+$seconds,$this->finishLaunch(...));
 				if($this->delivery !== null && $this->carSearch === null)
 				{
 					$event = $this->delivery->step($this->landscape,$this->water->level(),$before,$after,$this->time + $seconds);
@@ -2762,20 +2764,77 @@ final class Session
 		foreach([0.,-.14,.14] as $angle) {
 			$dx=$fx*cos($angle)-$fz*sin($angle); $dz=$fx*sin($angle)+$fz*cos($angle);
 			$distance=max(950.,($edge+350.-$x)/$dx);
-			$slope=-INF;
-			for($i=1;$i<=16;$i++) {
-				$d=$distance*$i/16.;
-				$sx=$x+$dx*$d; $sz=$z+$dz*$d;
-				$ground=max($this->water->level(),$this->landscape->sceneryHeight($sx,$sz));
-				$slope=max($slope,($ground-$eye[1])/max(1.,hypot($sx-$eye[0],$sz-$eye[2])));
-			}
-			// Clear the ridge even for the lowest burst, while keeping it near the upper middle of the view.
+			[$sx,$ground,$sz,$rise]=$this->finishSite($eye,$x+$dx*$distance,$z+$dz*$distance,.075,.8);
 			$depth=hypot($sx-$eye[0],$sz-$eye[2]);
-			$rise=max(110., ($eye[1]+$depth*max(.075,$slope+.045)-$ground)/.8);
 			$angleCost=($ground+$rise-$eye[1])/$depth+.04*abs($angle);
 			if($angleCost<$best) { $best=$angleCost; $site=[$sx,$ground,$sz,$rise]; }
 		}
-		$this->weather->startFinale($this->journeyClock->split['at'],...$site);
+		$this->weather->startFinale($this->journeyClock->split['at'],...$site,directed:true);
+	}
+
+	/** Pick a point on the player's ring within the viewed arc outside the driving boundary. */
+	private function finishLaunch(int $index,int $seed): ?array
+	{
+		$camera=$this->view(1.)[0];
+		$car=$this->car->state();
+		$radius=950.;
+		$edge=$this->landscape->recipe()['worldSize']/2+60.;
+		$bearing=$camera->yaw-M_PI/2;
+		$half=.88*atan(tan(.5*$camera->fov)*$this->aspect);
+		// Each boundary clips the player's ring to an outside arc. Merge overlaps near a corner.
+		$arcs=[];
+		foreach([[0.,$car['x']],[M_PI_2,$car['z']],[M_PI,-$car['x']],[-M_PI_2,-$car['z']]] as [$normal,$offset]) {
+			$limit=($edge-$offset)/$radius;
+			if($limit>=1.) continue;
+			$arc=acos(max(-1.,$limit));
+			$center=atan2(sin($normal-$bearing),cos($normal-$bearing));
+			$lo=max(-$half,$center-$arc); $hi=min($half,$center+$arc);
+			if($hi>$lo) $arcs[]=[$lo,$hi];
+		}
+		if(!$arcs) return null;
+		sort($arcs);
+		$visible=[];
+		foreach($arcs as [$lo,$hi]) {
+			$last=array_key_last($visible);
+			if($last!==null && $lo<=$visible[$last][1]) $visible[$last][1]=max($hi,$visible[$last][1]);
+			else $visible[]=[$lo,$hi];
+		}
+		$width=0.;
+		foreach($visible as [$lo,$hi]) $width+=$hi-$lo;
+		$look=Fireworks::shell($seed);
+		// Independent positions give the display both clusters and gaps, even when the car is parked.
+		$phase=(crc32(pack('V2',$seed,$index)) & 65535)/65536.;
+		$planes=$camera->clipPlanes(max(1,(int)round($this->aspect*1000)),1000);
+		foreach([$phase,.5,1.-$phase] as $u) {
+			$offset=$width*$u;
+			foreach($visible as [$lo,$hi]) {
+				if($offset<=$hi-$lo) break;
+				$offset-=$hi-$lo;
+			}
+			$a=$bearing+$lo+$offset;
+			$x=$car['x']+$radius*cos($a); $z=$car['z']+$radius*sin($a);
+			$elevation=$camera->pitch+$camera->fov*(.18+.12*(($seed & 255)/255.));
+			$site=$this->finishSite($camera->position,$x,$z,tan(min(1.35,$elevation)),$look['height']);
+			$height=$site[3]*$look['height'];
+			[$dx,$dz]=Fireworks::journeyDrift($seed,$height);
+			$burst=$site[1]+$height;
+			$point=['x'=>$x+$dx,'z'=>$z+$dz,'size'=>0.];
+			if(max(abs($point['x']),abs($point['z']))<=$edge-60.) continue;
+			if(Camera::inView($planes,$camera->position,$point,$burst,$burst)) return $site;
+		}
+		return null;
+	}
+
+	/** Place the burst above the intervening skyline and the launch at the scenery's own elevation. */
+	private function finishSite(array $eye,float $x,float $z,float $slope,float $heightScale): array
+	{
+		$dx=$x-$eye[0]; $dz=$z-$eye[2]; $depth=max(1.,hypot($dx,$dz));
+		for($i=1;$i<=16;$i++) {
+			$t=$i/16.;
+			$ground=max($this->water->level(),$this->landscape->sceneryHeight($eye[0]+$t*$dx,$eye[2]+$t*$dz));
+			$slope=max($slope,($ground-$eye[1])/($t*$depth)+.045);
+		}
+		return [$x,$ground,$z,max(110.,($eye[1]+$depth*$slope-$ground)/$heightScale)];
 	}
 
 	private function driveJourney(bool $fork,bool $cpu=false,?array $checkpoint=null): void
@@ -2914,7 +2973,7 @@ final class Session
 			$eye=$this->airPatrol->glanceView($eye,$this->paused ? 1. : $alpha);
 		// Keep the burst inside the finish shot on a steep skyline or after an angled crossing.
 		// Ease back to the driver's framing as control returns.
-		if($this->mode==='car' && ($show=$this->weather->finale()) && $this->time >= $show[0]) {
+		if($this->mode==='car' && !$this->manualLook() && ($show=$this->weather->finale()) && $this->time >= $show[0]) {
 			$age=$this->time-$show[0];
 			$weight=min(1.,$age/.25,max(0.,(JourneyClock::BRAKE_SECONDS+.35-$age)/.35));
 			if($weight>0.) {
@@ -3464,7 +3523,8 @@ final class Session
 			$r=$candidate->recipe();
 			$ends=$network ? $network->endpoints[$square]['finishes'] : range(1,count($r['join']['destinations']));
 			$old=$candidate->roadRecords();
-			$new=JourneyRoad::turnarounds($old,$r,$ends);
+			$finish=JourneyRoad::turnarounds($old,$candidate,$ends);
+			iterator_count($finish); $new=$finish->getReturn();
 			foreach($old as $id=>$road) {
 				if(!isset($new[$id])) $candidate->queue(['type'=>'delete-road','id'=>$id]);
 				elseif($new[$id]!==$road) $candidate->queue($new[$id]+['replaceAt'=>$id]);

@@ -351,13 +351,19 @@ foreach([['B','journey-fork'],['G','journey-cpu'],['C','journey-drive']] as [$st
 		$event=$s->weather->finale();
 		networkCheck($event && $event[1]>$east && !$s->watchingJourney() && $s->status()['journeyBraking'],
 			'Crossing the terminal banner hands CPU control to the finish brake and launches beyond the world edge.');
+		$firstYaw=$s->view(1.)[0]->yaw;
+		$s->input(['pad'=>[0,0,1,0,0,1,0],'keys'=>['KeyW'=>true]],0.,1.);
+		for($j=0;$j<55;$j++) $s->step(1/60);
+		$angle=$s->view(1.)[0]->yaw-$firstYaw;
+		networkCheck($s->status()['journeyBraking'] && abs(atan2(sin($angle),cos($angle)))>.6,'The right stick can look around during the finish brake.');
+		$s->input(['pad'=>[0,0,0,0,0,0,0],'keys'=>['KeyW'=>true,'ShiftLeft'=>true]],0.,1.);
 		while($s->time+1/60 < $event[0]+2.) $s->step(1/60);
 		$parked=$s->car->state();
 		networkCheck(abs($parked['speed'])<.05 && $parked['braking'] && $s->landscape->material($parked['x'],$parked['z'])==='road',
 			'The car is stopped on the bulb even with acceleration and boost held.');
 		for($j=0;$j<40;$j++) $s->step(1/60);
 		networkCheck(!$s->status()['journeyBraking'] && $s->car->state()['speed']>1.,'Control returns after two simulation seconds.');
-		networkCheck($s->landscape->material($east-20.,$gz)!=='road','Real landscape continues past the bulb.');
+		networkCheck($s->landscape->material($east-1.,$gz)==='road','The unobstructed terminal pavement reaches the world boundary.');
 		// A fast manual finish uses the same braking distance budget as the CPU one.
 		$s->journeyClock=null;
 		$s->car->spawn($site,$s->landscape,$s->water->level());
@@ -371,7 +377,32 @@ foreach([['B','journey-fork'],['G','journey-cpu'],['C','journey-drive']] as [$st
 		while($s->time<$high[0]+1.9) $s->step(1/60);
 		$stopped=$s->car->state();
 		networkCheck(abs($stopped['speed'])<.1 && $s->landscape->material($stopped['x'],$stopped['z'])==='road'
-			&& $stopped['x']>$gx && $stopped['x']<$east-90.,'A top-speed arrival brakes on the paved turnaround.');
+			&& $stopped['x']>$gx && $stopped['x']<$east-3.,'A top-speed arrival brakes on the paved turnaround.');
+		// Leave the car parked while the right stick turns the view away and back.
+		$s->input(['pad'=>[0,0,0,1,0,0,0],'keys'=>[]],0.,1.);
+		for($j=0;$j<90;$j++) $s->step(1/60);
+		$away=$s->weather->finale();
+		for($j=0;$j<30;$j++) $s->step(1/60);
+		$later=$s->weather->finale();
+		networkCheck($later[6]>$away[6] && end($later[7])===end($away[7]),'Looking inland leaves airborne shells in place and skips launches outside the view.');
+		$s->input(['pad'=>[0,0,0,-1,0,0,0],'keys'=>[]],0.,1.);
+		$seen=$later[6]; $fresh=[];
+		for($j=0;$j<120;$j++) {
+			$s->step(1/60);
+			$show=$s->weather->finale();
+			if($show[6]===$seen) continue;
+			$car=$s->car->state();
+			foreach($show[7] as $site) if($site[0]>$seen) {
+				[,$x,,$z]=$site;
+				networkCheck(max(abs($x),abs($z))>$east && abs(hypot($x-$car['x'],$z-$car['z'])-950.)<.01,
+					'Each fresh shell starts on the ring around the moving car, beyond the driving boundary.');
+				$fresh[]=$site;
+			}
+			$seen=$show[6];
+		}
+		networkCheck(count($fresh)>=3,'Returning to the visible arc resumes the volley.');
+		networkCheck(max(array_column($fresh,3))-min(array_column($fresh,3))>90.,'Launches spread across the visible arc.');
+
 		$s->load($s->save());
 		networkCheck($s->journeySquare()==='G','A terminal map can be saved and reopened.');
 	}

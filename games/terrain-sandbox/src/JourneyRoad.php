@@ -14,14 +14,15 @@ final class JourneyRoad
 	public const SPLIT_RUN = 160.;
 	public const SPLIT_OFFSET = 2.*self::WIDTH;
 
-	// The graded bulb and its shoulder fit entirely inside the editable landscape.
+	// The inland bulb provides a fallback when the extra pavement would cut into a wall.
 	public const FINISH_INSET = 192., TURN_RADIUS = 64., TURN_SPINE = 4.;
 	public const FINISH_GATE = 42.;
 
 	/** Clip just the connected ends of terminal highways. Intermediate exits retain their exact edge joints. */
-	public static function turnarounds(array $roads, array $recipe, array $finishes): array
+	public static function turnarounds(array $roads, Landscape $ground, array $finishes): \Generator
 	{
 		if(!$finishes) return $roads;
+		$recipe=$ground->recipe();
 		$edge = $recipe['worldSize']/2;
 		$cut = $edge - self::FINISH_INSET;
 		$parents = $pending = [];
@@ -58,7 +59,68 @@ final class JourneyRoad
 			$roads[]=['type'=>'road','points'=>[$p,[$cut+self::TURN_SPINE,$p[1],$p[2]]],
 				'width'=>2*self::TURN_RADIUS,'shoulder'=>18.,'crown'=>0.,'material'=>'road','stationSpacing'=>2.];
 		}
+		// This also upgrades the matching pad in an older saved journey.
+		$bare=null;
+		try {
+			foreach($roads as $id=>$bulb) {
+				if(count($bulb['points'])!==2 || $bulb['width']!=2*self::TURN_RADIUS || ($bulb['material'] ?? null)!=='road') continue;
+				[$p,$q]=$bulb['points'];
+				if(abs($p[0]-$cut)>.01 || abs($q[0]-$cut-self::TURN_SPINE)>.01 || abs($p[2])>$edge
+					|| abs($q[2]-$p[2])>.01 || abs($q[1]-$p[1])>.01) continue;
+				$square=isset($recipe['join']) ? 1+(int)(count($recipe['join']['destinations'])===2 && $p[2]>0.) : 0;
+				if(!in_array($square,$finishes,true)) continue;
+				// On reload, see the terrain under the old pad, including sculpted cliffs.
+				$bare ??= $ground->previewWithoutRoads(array_keys($ground->roadRecords()));
+				$extension=yield from self::extension($bare,$p,$edge);
+				if($extension===null) continue;
+				$roads[$id]=$extension;
+				$mouth=end($extension['points']);
+				$bulb['points']=[$mouth,[$edge-self::TURN_RADIUS,$mouth[1],$mouth[2]]];
+				$roads[]=$bulb;
+			}
+		} finally { if($bare!==null && $bare!==$ground) $bare->close(); }
 		return $roads;
+	}
+
+	/** End the small change of grade before the broad pad starts grading the same pavement. */
+	private static function extension(Landscape $land,array $p,float $edge): \Generator
+	{
+		$x=$edge-self::TURN_RADIUS-self::TURN_SPINE;
+		$run=$x-$p[0]-self::TURN_RADIUS-18.;
+		$natural=max($land->recipe()['waterLevel']+6.,$land->height($x,$p[2]));
+		$rise=min(.07*$run,max(-.07*$run,$natural-$p[1]));
+		if(yield from self::wallAhead($land,$p,$edge,$rise)) return null;
+		$y=$p[1]+$rise;
+		$level=[$p[0]+$run,$y,$p[2]];
+		return ['type'=>'road','points'=>[$p,$level,[$x,$y,$p[2]]],'width'=>self::WIDTH,'shoulder'=>18.,
+			'crown'=>0.,'material'=>'road','stationSpacing'=>4.,'handles'=>[
+				['out'=>[$run/3,0.,0.]],['in'=>[-$run/3,0.,0.],'out'=>[($x-$level[0])/3,0.,0.]],
+				['in'=>[-($x-$level[0])/3,0.,0.]]]];
+	}
+
+	/** Probe the added highway and round pad before they grade the ground. A side wall outside the pavement can stay. */
+	private static function wallAhead(Landscape $land,array $start,float $edge,float $rise): \Generator
+	{
+		[$x,$y,$z]=$start;
+		$center=$edge-self::TURN_RADIUS;
+		$rows=(int)ceil(($edge-$x)/8.);
+		for($i=1;$i<=$rows;$i++) {
+			yield;
+			$d=($edge-$x)*$i/$rows;
+			$px=$x+$d;
+			$axial=max(0.,$px-$center,$center-self::TURN_SPINE-$px);
+			$radius=sqrt(max(0.,self::TURN_RADIUS**2-$axial**2));
+			if($px<=$center) $radius=max(self::WIDTH/2,$radius);
+			$steps=(int)ceil($radius/12.);
+			for($j=-$steps;$j<=$steps;$j++) {
+				$pz=max(-$edge,min($edge,$z+$radius*$j/max(1,$steps)));
+				$h=$land->height($px,$pz);
+				// Allow small cuts and gradual climbs. Check a local rise as well as a face already above the approach.
+				if($h>$y+max(0.,$rise)+6. && ($h>$y+8.+.105*$d
+					|| $h-$land->height(max($x,$px-16.),$pz)>.38*min($d,16.))) return true;
+			}
+		}
+		return false;
 	}
 
 	/** Clip at the turnaround, then ease the approach onto the flat deck over the last four radii. */
@@ -109,7 +171,7 @@ final class JourneyRoad
 
 	public static function atTurnaround(float $x,float $edge): bool
 	{
-		return abs($x-($edge-self::FINISH_INSET+self::TURN_SPINE))<.1;
+		return abs($x-($edge-self::TURN_RADIUS))<.1 || abs($x-($edge-self::FINISH_INSET+self::TURN_SPINE))<.1;
 	}
 
 	public static function recipe(string $west, array $east, int $span): array
@@ -128,7 +190,7 @@ final class JourneyRoad
 		}
 		$survey=yield from self::survey($land,$report,$entry);
 		$r=$land->recipe();
-		$roads=self::turnarounds($survey['roads'],$r,range(1,count($r['join']['destinations'])));
+		$roads=yield from self::turnarounds($survey['roads'],$land,range(1,count($r['join']['destinations'])));
 		foreach($roads as $road) yield from $land->queueSteps($road);
 		$land->commit();
 		return $survey['views'];

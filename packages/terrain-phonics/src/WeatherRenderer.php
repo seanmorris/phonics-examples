@@ -118,8 +118,7 @@ final class WeatherRenderer
 		$flying = $ground !== null ? Fireworks::flying($weather, $time) : [];
 
 		$event = $weather->finale();
-		$salute = $ground && $event && $time < $event[0] + Fireworks::FINALE_LIFE
-			? Fireworks::finale($event[0], $time, $event[5]) : [];
+		$salute = $ground ? $weather->finaleShells($time) : [];
 
 		$this->active = $c['coverage'] > 0 || ($c['kind'] !== 'none' && $c['intensity'] > 0) || max($this->ground) > 0.
 			|| $flying || $salute;
@@ -304,16 +303,17 @@ final class WeatherRenderer
 		$size = $this->controls['fireworkSize'] / 100.;
 		$brightest = $soonest = null;
 
-		foreach($flying as [$seed, $age])
+		foreach($flying as $shell)
 		{
+			[$seed,$age]=$shell;
 			$look = Fireworks::shell($seed);
-			$from = [$site[0] + $look['aside'][0], $height, $site[1] + $look['aside'][1]];
-			// A shell drifts a little farther from the site as it climbs.
-			$burst = [
-				$from[0] + .4 * $look['aside'][0]
-				, $height + $rise * $look['height']
-				, $from[2] + .4 * $look['aside'][1]
-			];
+			if($age >= $look['climb']+$look['burn']) continue;
+			[$x,$y,$z,$climb]=$shell[2] ?? [$site[0],$height,$site[1],$rise];
+			$from = isset($shell[2]) ? [$x,$y,$z] : [$x+$look['aside'][0],$y,$z+$look['aside'][1]];
+			$heightAtBurst=$climb*$look['height'];
+			[$dx,$dz]=isset($shell[2]) ? Fireworks::journeyDrift($seed,$heightAtBurst)
+				: [.4*$look['aside'][0],.4*$look['aside'][1]];
+			$burst=[$from[0]+$dx,$y+$heightAtBurst,$from[2]+$dz];
 
 			$this->shells[] = [$seed, $age, $from, $burst, $look];
 			$power = $size * Fireworks::light($age - $look['climb']);

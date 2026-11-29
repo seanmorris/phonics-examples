@@ -350,10 +350,12 @@ test('a journey finish stops the car and draws a volley beyond the boundary in t
 			if(info?.[1] === 'uViewProjection') matrices.set(info[0], data.slice(offset, offset + 16));
 			return matrix.call(this, loc, transpose, data, offset, ...rest);
 		};
-		let visible = false;
+		let visible = false, inclined = false, ground;
 		gl.uniform3f = function(loc, x, y, z) {
 			const info = names.get(loc);
+			if(info?.[1] === 'uGround') ground = [x,y,z];
 			if(info?.[1] === 'uBurst') {
+				inclined = ground && Math.hypot(x-ground[0], z-ground[2]) > .28*(y-ground[1]);
 				const m = matrices.get(info[0]);
 				if(m) {
 					const clip = i => m[i]*x + m[i+4]*y + m[i+8]*z + m[i+12];
@@ -363,9 +365,12 @@ test('a journey finish stops the car and draws a volley beyond the boundary in t
 			return vector.call(this, loc, x, y, z);
 		};
 		window.finishBursts = new Set();
+		window.inclinedBursts = new Set();
 		gl.uniform4f = function(loc, seed, age, climb, burn) {
-			if(names.get(loc)?.[1] === 'uShell' && visible && age >= climb && age < climb + burn)
+			if(names.get(loc)?.[1] === 'uShell' && visible && age >= climb && age < climb + burn) {
 				window.finishBursts.add(seed);
+				if(inclined) window.inclinedBursts.add(seed);
+			}
 			return shell.call(this, loc, seed, age, climb, burn);
 		};
 	});
@@ -376,12 +381,17 @@ test('a journey finish stops the car and draws a volley beyond the boundary in t
 	const recipe = {preset: 'rolling-prairie', seed: 'finish-drive', worldSize: 16384, spacing: 4,
 		surround: 'none', heightScale: 0, detailAmplitude: 0, waterLevel: -24};
 	const road = {type: 'road', points: [[7600,4,0], [8192,4,0]], width: 28, shoulder: 18};
-	const world = {schema: 'phonics-landscape-sandbox', version: 1, camera: {position: [7915,8,0], yaw: Math.PI/2, pitch: -.08},
+	const world = {schema: 'phonics-landscape-sandbox', version: 1, camera: {position: [8040,8,0], yaw: Math.PI/2, pitch: -.08},
 		landscape: {format: 'terrain-phonics', version: 1, recipe, history: [[road]], cursor: 1, revision: 1},
 		settings: {elevation: -8, waterLevel: -24, quality: .5}, journeyNetwork: {plan: 'A rolling-prairie -> B\nB rolling-prairie', square: 'B'}};
 	await page.locator('[data-file]').setInputFiles({name: 'last-stage.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(world))});
 	await expect.poll(async() => (await status(page)).generation).toBe(generation + 1);
-	await view.evaluate(el => el.terrainSandboxDebug.action('car'));
+	await expect.poll(async() => (await status(page)).journeyCheckpoints.some(([, , order]) => order === 4)).toBe(true);
+	await view.evaluate(el => {
+		const s = el.terrainSandboxDebug.state;
+		const [checkpoint] = s.journeyCheckpoints.find(([, , order]) => order === 4);
+		el.terrainSandboxDebug.action({type: 'journey-checkpoint', stage: 'B', checkpoint, generation: s.generation, revision: s.revision});
+	});
 	await expect.poll(async() => (await status(page)).mode).toBe('car');
 	await view.evaluate(el => el.terrainSandboxDebug.keys({KeyW: true}));
 	try {
@@ -400,7 +410,11 @@ test('a journey finish stops the car and draws a volley beyond the boundary in t
 	const final = await status(page);
 	expect(final.journeySplit.label).toBe('Journey finish');
 	expect(final.recipe.surround).toBe('natural');
+	expect(final.car.x).toBeGreaterThan(8080);
 	expect(final.car.x).toBeLessThan(8192);
-	await expect.poll(() => page.evaluate(() => window.finishBursts.size), {intervals: [100]}).toBeGreaterThan(1);
+	await expect.poll(() => page.evaluate(() => window.finishBursts.size), {intervals: [200], timeout: slow(45_000)}).toBeGreaterThan(65);
+	const [all, tilted] = await page.evaluate(() => [window.finishBursts.size, window.inclinedBursts.size]);
+	expect(tilted).toBeGreaterThan(8);
+	expect(all-tilted).toBeGreaterThan(8);
 	await testInfo.attach('finish-fireworks', {body: await view.screenshot(), contentType: 'image/png'});
 });

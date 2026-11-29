@@ -99,19 +99,72 @@ final class Weather
 
 	public function finale(): array { return $this->finale; }
 
-	public function startFinale(float $time, float $x, float $y, float $z, float $rise): void
+	public function startFinale(float $time, float $x, float $y, float $z, float $rise, bool $directed=false): void
 	{
 		$event = [$time,$x,$y,$z,$rise,crc32(pack('e',$time)) & 0xFFFFFF];
+		if($directed) { $event[]=-1; $event[]=[]; }
 		if(!self::validFinale($event)) throw new \InvalidArgumentException('Invalid fireworks display.');
 		$this->finale = $event;
 	}
 
+	/** Sample the launch view once per scheduled shell. Null means no launch site is visible. */
+	public function advanceFinale(float $time,callable $site): void
+	{
+		if(!isset($this->finale[6])) return;
+		$elapsed=$time-$this->finale[0];
+		if($elapsed>=Fireworks::JOURNEY_LIFE) { $this->finale=[]; return; }
+		$seed=$this->finale[5];
+		for($i=$this->finale[6]+1;$i<Fireworks::JOURNEY_COUNT;$i++) {
+			$at=Fireworks::journeyDelay($seed,$i);
+			if($at>$elapsed) break;
+			$this->finale[6]=$i;
+			$sites=&$this->finale[7];
+			$life=Fireworks::CLIMB+Fireworks::BURN;
+			while($sites && $elapsed-Fireworks::journeyDelay($seed,$sites[0][0])>=$life) array_shift($sites);
+			if($elapsed-$at>=$life) continue;
+			$pose=$site($i,Fireworks::journeySeed($seed,$i));
+			if($pose!==null) $sites[]=[$i,...$pose];
+		}
+	}
+
+	/** Visible shells and their fixed launch sites at the current playback time. */
+	public function finaleShells(float $time): array
+	{
+		$event=$this->finale;
+		if(!$event || $time<$event[0] || $time>=$event[0]+$this->finaleLife()) return [];
+		if(!isset($event[6])) return Fireworks::finale($event[0],$time,$event[5]);
+		$flying=[];
+		foreach($event[7] as [$index,$x,$y,$z,$rise]) {
+			$age=$time-$event[0]-Fireworks::journeyDelay($event[5],$index);
+			if($age>=0. && $age<Fireworks::CLIMB+Fireworks::BURN)
+				$flying[]=[Fireworks::journeySeed($event[5],$index),$age,[$x,$y,$z,$rise]];
+		}
+		return $flying;
+	}
+
+	private function finaleLife(): float
+	{
+		return isset($this->finale[6]) ? Fireworks::JOURNEY_LIFE : Fireworks::FINALE_LIFE;
+	}
+
 	private static function validFinale(mixed $event): bool
 	{
-		if(!is_array($event) || !array_is_list($event) || count($event) !== 6) return false;
-		foreach($event as $value)
-			if((!is_int($value) && !is_float($value)) || !is_finite($value) || abs($value) > 1e12) return false;
-		return $event[4] > 0. && is_int($event[5]) && $event[5] >= 0 && $event[5] < (1 << 24);
+		if(!is_array($event) || !array_is_list($event) || !in_array(count($event),[6,8],true)) return false;
+		$finite=static fn($v)=>(is_int($v) || is_float($v)) && is_finite($v) && abs($v)<=1e12;
+		foreach(array_slice($event,0,6) as $value) if(!$finite($value)) return false;
+		if($event[4]<=0. || !is_int($event[5]) || $event[5]<0 || $event[5]>0xFFFFFF) return false;
+		if(count($event)===6) return true;
+		if(!is_int($event[6]) || $event[6]<-1 || $event[6]>=Fireworks::JOURNEY_COUNT
+			|| !is_array($event[7]) || !array_is_list($event[7]) || count($event[7])>Fireworks::JOURNEY_COUNT) return false;
+		$previous=-1;
+		foreach($event[7] as $row) {
+			if(!is_array($row) || !array_is_list($row) || count($row)!==5 || !is_int($row[0])
+				|| $row[0]<=$previous || $row[0]>$event[6]) return false;
+			foreach(array_slice($row,1) as $value) if(!$finite($value)) return false;
+			if($row[4]<=0.) return false;
+			$previous=$row[0];
+		}
+		return true;
 	}
 
 	/**
@@ -209,7 +262,7 @@ final class Weather
 			, 'time' => $time ?? $this->start
 			, 'ground' => $time === null ? [$this->wet,$this->snow] : $this->ground($time)
 			, 'offset' => $time === null ? [$this->x,$this->z] : $this->offset($time)
-		] + $strike + $shell + ($this->finale && ($time ?? $this->start) < $this->finale[0] + Fireworks::FINALE_LIFE
+		] + $strike + $shell + ($this->finale && ($time ?? $this->start) < $this->finale[0] + $this->finaleLife()
 			? ['finale'=>$this->finale] : []);
 	}
 
@@ -420,6 +473,8 @@ final class Weather
 		if($this->finale) {
 			$this->finale[1] += $x;
 			$this->finale[3] += $z;
+			if(isset($this->finale[7])) foreach($this->finale[7] as &$site) { $site[1]+=$x; $site[3]+=$z; }
+			unset($site);
 		}
 		if($this->called) [$this->called[0], $this->called[1]] = [$this->called[0] + $x, $this->called[1] + $z];
 	}
@@ -448,7 +503,7 @@ final class Weather
 			|| ($this->controls['coverage'] > 0 && $this->controls['lightning'] > 0)
 			|| $this->controls['fireworks'] > 0
 			|| $shell
-			|| ($this->finale && $time >= $this->finale[0] && $previous < $this->finale[0] + Fireworks::FINALE_LIFE)
+			|| ($this->finale && $time >= $this->finale[0] && $previous < $this->finale[0] + $this->finaleLife())
 			|| $strike
 			|| (($this->wet > 0. || $this->snow > 0.) && $this->ground($time) !== $this->ground($previous));
 	}
