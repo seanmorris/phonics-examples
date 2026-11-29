@@ -996,6 +996,7 @@ function mount(frame, canvas, signal, roadMap)
 		pending = surveying ? {id,...request.params,survey: true} : {id};
 		describe();
 	}
+
 	on(survey, 'click', surveyRoads);
 
 	function requestMissingCheckpoints()

@@ -1190,6 +1190,7 @@ export function activate({canvas, module, session})
 		active = visible;
 		clearTimeout(requestTimer);
 		send(visible ? 'open' : 'close');
+
 		if(visible) queueEditor();
 	}
 

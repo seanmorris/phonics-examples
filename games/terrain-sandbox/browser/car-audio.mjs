@@ -182,13 +182,16 @@ export function playBurstTap(context, buffer, output, at, rate, gain, cutoff, be
 	function update(gain, cutoff, bearing, doppler)
 	{
 		const initial = lastGain === undefined, now = context.currentTime;
+
 		const set = (param, value, smoothing) => {
 			if(initial) param.value = value;
 			else param.setTargetAtTime(value, now, smoothing);
 		};
 
 		if(gain !== lastGain) set(level.gain, gain, .018);
+
 		if(cutoff !== lastCutoff) set(filter.frequency, Math.min(.45*context.sampleRate, cutoff), .018);
+
 		if(doppler !== lastDoppler) set(source.playbackRate, rate*doppler, .045);
 
 		if(bearing !== lastBearing)
@@ -206,7 +209,9 @@ export function playBurstTap(context, buffer, output, at, rate, gain, cutoff, be
 	}
 
 	update(gain, cutoff, bearing, doppler);
+
 	source.onended = () => { for(const node of nodes) node.disconnect(); };
+
 	source.start(Math.max(at, context.currentTime));
 
 	return {source, update};
@@ -247,6 +252,7 @@ export function activate({module, canvas, archive, signal})
 			for(const [slot, arrival] of event.arrivals)
 			{
 				if(arrival.voice) continue;
+
 				const at = event.origin + arrival.delay;
 
 				if(at < context.currentTime - .35)
@@ -255,8 +261,18 @@ export function activate({module, canvas, archive, signal})
 					continue;
 				}
 
-				const voice = playBurstTap(context, burstBuffer, buses.master, at, event.rate,
-					arrival.gain, arrival.cutoff, arrival.bearing, arrival.doppler);
+				const voice = playBurstTap(
+					context
+					, burstBuffer
+					, buses.master
+					, at
+					, event.rate
+					, arrival.gain
+					, arrival.cutoff
+					, arrival.bearing
+					, arrival.doppler
+				);
+
 				arrival.voice = voice;
 				voice.source.addEventListener('ended', () => event.arrivals.delete(slot), {once: true});
 			}
@@ -483,6 +499,7 @@ export function activate({module, canvas, archive, signal})
 		if(!fresh)
 		{
 			const arrival = event?.arrivals.get(slot);
+
 			if(!arrival) return false;
 
 			if(arrival.voice) arrival.voice.update(gain, cutoff, bearing, doppler);
@@ -508,6 +525,7 @@ export function activate({module, canvas, archive, signal})
 
 		event.arrivals.set(slot, {delay: direct && !mix.burstDelay ? 0 : delay, gain, cutoff, bearing, doppler});
 		flushBursts();
+
 		return true;
 	};
 

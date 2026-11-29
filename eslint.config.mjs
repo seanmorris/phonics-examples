@@ -9,8 +9,10 @@ const linted = [
 	, 'games/terrain-sandbox/**'
 	, 'scripts/sync-terrain.mjs'
 	, 'scripts/generate-terrain-gates.mjs'
+	, 'scripts/generate-terrain-checkpoint-font.mjs'
 	, 'tests/terrain-*.test.mjs'
 	, 'tests/browser/terrain-sandbox.spec.mjs'
+
 	, 'games/rpsc/**'
 	, 'scripts/generate-rpsc-assets.mjs'
 	, 'tests/rpsc-*.test.mjs'

@@ -1841,6 +1841,7 @@ export function activate({module, canvas, session, services})
 
 			updateRace(race, state, finishTimer !== null);
 			const label = state.checkpointAnnouncement ?? '';
+
 			if(label !== announcement.textContent) announcement.textContent = label;
 		}
 	});

@@ -1349,8 +1349,6 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 		aim(2);
 		const steered = draw(green, 1);
 
-		// A lightning strike 600 meters off on the viewer's side flashes the unlit sheeting. One behind the sign, or
-		// one that has spent its light, leaves it as dark as before.
 		const struck = (z, strength) => {
 			gl.uniform4f(loc('uBoltFlash'), 0, 100, z, strength);
 
@@ -1374,6 +1372,8 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 	expect(Math.min(...white)).toBeGreaterThan(240);
 	expect(black).toEqual([0,0,0]);
 
+	// A lightning strike 600 meters off on the viewer's side flashes the unlit sheeting. One behind the sign, or
+	// one that has spent its light, leaves it as dark as before.
 	for(const [n, rgb] of samples.flashed.entries()) expect(rgb[1]).toBeGreaterThan(samples.dark[n][1]+60);
 
 	expect(samples.behind).toEqual(samples.dark);
@@ -1383,6 +1383,7 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 test('the checkpoint readout wipes in, flashes the time, and clears after the finish', async({page}) => {
 	await page.emulateMedia({reducedMotion: 'no-preference'});
 	await page.setViewportSize({width: 960, height: 600});
+
 	// Observe the actual uniform and instanced draw issued to the terrain canvas.
 	await page.addInitScript(() => {
 		const gl = WebGL2RenderingContext.prototype;
@@ -1390,51 +1391,71 @@ test('the checkpoint readout wipes in, flashes the time, and clears after the fi
 		const phases = new WeakSet();
 		let frame = null;
 		window.checkpointDraws = [];
+
 		gl.getUniformLocation = function(program, name) {
 			const loc = location.call(this, program, name);
+
 			if(loc && name === 'checkpointPhase') phases.add(loc);
+
 			return loc;
 		};
+
 		gl.uniform3f = function(loc, title, time, alpha) {
 			if(phases.has(loc)) frame = [title, time, alpha];
+
 			return uniform.call(this, loc, title, time, alpha);
 		};
+
 		gl.drawArraysInstanced = function(mode, first, count, instances) {
 			if(frame) window.checkpointDraws.push([...frame, instances]);
+
 			frame = null;
+
 			return draw.call(this, mode, first, count, instances);
 		};
 	});
+
 	await boot(page);
 	const world = fixture();
 	world.settings.waterLevel = -5;
 	world.landscape.recipe.worldSize = 512;
 	world.camera = {position: [0,15,0], yaw: Math.PI, pitch: -.35};
-	world.course = {gates: [
-		{role: 'start', kind: 'road', x: 0, y: 0, z: 8, yaw: 0, width: 32, height: 4, laps: 1},
-		{role: 'checkpoint', kind: 'road', x: 0, y: 0, z: 27, yaw: 0, number: 1},
-		{role: 'finish', kind: 'road', x: 0, y: 0, z: 120, yaw: 0}
-	]};
+
+	world.course = {
+		gates: [
+			{role: 'start', kind: 'road', x: 0, y: 0, z: 8, yaw: 0, width: 32, height: 4, laps: 1}
+			, {role: 'checkpoint', kind: 'road', x: 0, y: 0, z: 27, yaw: 0, number: 1}
+			, {role: 'finish', kind: 'road', x: 0, y: 0, z: 120, yaw: 0}
+		]
+	};
+
 	await load(page, world);
 	await press(page, 'car');
 	await expect.poll(async() => (await status(page)).mode).toBe('car');
 	const view = canvas(page);
 	await view.evaluate(el => el.terrainSandboxDebug.action({type: 'race-reset'}));
+
 	// Start on the grid facing the gates, regardless of the free camera's boarding direction.
 	await expect.poll(async() => {
 		const {car} = await status(page);
+
 		return car.z < 0 && Math.cos(car.yaw) > .99 && Math.abs(car.x) < 1;
 	}).toBe(true);
+
 	const panel = page.locator('.terrain-panel[open] > summary');
+
 	if(await panel.count()) await panel.click();
+
 	const banner = page.locator('[data-split-time]');
 	await expect(banner).toHaveText('');
 	await expect(banner.locator('canvas')).toHaveCount(0);
 	await view.evaluate(el => el.terrainSandboxDebug.keys({KeyW: true}));
+
 	try
 	{
 		await expect(banner).toHaveText(/^CHECKPOINT \d+:\d{2}\.\d{2}$/);
 		await expect(banner).toHaveText(/^FINISH \d+:\d{2}\.\d{2}$/);
+
 		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
 		await expect(banner).toHaveText('', {timeout: slow(20_000)});
 	}
@@ -1442,16 +1463,22 @@ test('the checkpoint readout wipes in, flashes the time, and clears after the fi
 	{
 		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
 	}
+
 	const draws = await page.evaluate(() => window.checkpointDraws);
+
 	// 7 clock glyphs at these times, plus the letters in CHECKPOINT or FINISH.
-	for(const label of ['CHECKPOINT', 'FINISH']) {
+	for(const label of ['CHECKPOINT', 'FINISH'])
+	{
 		const frames = draws.filter(([, , , instances]) => instances === label.length + '0:00.00'.length);
 		expect(frames.some(([title, time]) => title > 0 && title < 1 && time < title)).toBe(true);
 		expect(frames.some(([title, time]) => title === 1 && time > 0 && time < 1)).toBe(true);
 		const flash = frames.findIndex(([, , alpha]) => alpha === .25);
 		expect(flash).toBeGreaterThan(-1);
-		expect(frames.slice(flash + 1).some(([title, time, alpha]) => title === 1 && time === 1 && alpha === 1)).toBe(true);
+
+		const afterFlash = frames.slice(flash + 1);
+		expect(afterFlash.some(([title, time, alpha]) => title === 1 && time === 1 && alpha === 1)).toBe(true);
 	}
+
 	const count = draws.length;
 	await page.waitForTimeout(250);
 	expect(await page.evaluate(() => window.checkpointDraws.length)).toBe(count);
@@ -4255,6 +4282,7 @@ test('rendered exhaust holds a steady note and follows an upshift through the th
 test('a single sounding burst moves between ears with a direction-dependent arrival time', async({page}) => {
 	const file = new URL('../../games/terrain-sandbox/browser/car-audio.mjs', import.meta.url);
 	const module = 'data:text/javascript;base64,' + (await fs.readFile(file)).toString('base64');
+
 	const hits = await page.evaluate(async module => {
 		const {playBurstTap} = await import(module);
 		const rate = 48000, context = new OfflineAudioContext(2, rate, rate);
@@ -4276,13 +4304,16 @@ test('a single sounding burst moves between ears with a direction-dependent arri
 		}
 
 		const sound = await render;
+
 		return times.map(t => [0,1].map(channel => {
 			const start = Math.round(t*rate);
 			const samples = sound.getChannelData(channel).slice(start, start+360).map(Math.abs);
 			const peak = Math.max(...samples);
+
 			return {peak, time: samples.indexOf(peak)};
 		}));
-	}, module);
+	}, module
+	);
 
 	const delays = hits.map(([left,right]) => left.time-right.time);
 	expect(delays[0]).toBeCloseTo(115, 0);
@@ -4828,9 +4859,14 @@ test('a Journey layer plots its own square and jumps to its surveyed checkpoints
 	{
 		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
 	}
+
 	await page.locator('[data-stage-picker]').selectOption('B');
-	await expect(picker.locator('option')).toContainText(['¼ checkpoint','½ checkpoint','¾ checkpoint','Finish'],
-		{timeout: slow(60_000)});
+
+	await expect(picker.locator('option')).toContainText(
+		['¼ checkpoint','½ checkpoint','¾ checkpoint','Finish']
+		, {timeout: slow(60_000)}
+	);
+
 	await picker.selectOption({label: 'Finish'});
 	await control(page, 'journey-checkpoint').click();
 	await expect.poll(async() => (await status(page)).journeySquare, {timeout: slow(60_000)}).toBe('B');

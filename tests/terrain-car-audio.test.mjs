@@ -170,24 +170,47 @@ test('the saved master reaches the soundtrack at startup and when the listener a
 
 test('a moving burst updates the same source and delays the ear opposite its bearing', () => {
 	const nodes = [];
-	const param = () => ({setTargetAtTime(value) { this.value = value; }});
+
+	const param = () => ({
+
+		setTargetAtTime(value) { this.value = value; }
+	});
+
 	const node = fields => {
-		const result = {...fields, links: [], connect(next, from = 0, to = 0) {
-			this.links.push([next, from, to]);
-			return next;
-		}, disconnect() { this.links.length = 0; }};
+		const result = {
+			...fields
+			, links: []
+
+			, connect(next, from = 0, to = 0) {
+				this.links.push([next, from, to]);
+
+				return next;
+			}
+
+			, disconnect() { this.links.length = 0; }
+		};
+
 		nodes.push(result);
+
 		return result;
 	};
+
 	const context = {
-		currentTime: 1, sampleRate: 48000,
-		createBufferSource: () => node({playbackRate: param(), start(at) { this.at = at; }}),
-		createGain: () => node({gain: param()}),
-		createBiquadFilter: () => node({frequency: param(), Q: param()}),
-		createStereoPanner: () => node({pan: param()}),
-		createChannelSplitter: () => node({}), createChannelMerger: () => node({}),
-		createDelay: () => node({delayTime: param()})
+		currentTime: 1
+		, sampleRate: 48000
+		, createBufferSource: () => node({
+			playbackRate: param()
+
+			, start(at) { this.at = at; }
+		})
+		, createGain: () => node({gain: param()})
+		, createBiquadFilter: () => node({frequency: param(), Q: param()})
+		, createStereoPanner: () => node({pan: param()})
+		, createChannelSplitter: () => node({})
+		, createChannelMerger: () => node({})
+		, createDelay: () => node({delayTime: param()})
 	};
+
 	const master = {}, buffer = {};
 	const voice = playBurstTap(context, buffer, master, 2.4, .98, .16, 920, 1);
 	const [source,filter,level,pan,split,merge,left,right] = nodes;
