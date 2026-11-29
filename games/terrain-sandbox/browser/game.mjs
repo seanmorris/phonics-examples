@@ -494,10 +494,38 @@ export function activate({module, canvas, session, services})
 
 	// Tabs: a click or the arrow, Home and End keys select one, and the page remembers the last for next time.
 	const tabs = [...frame.querySelectorAll('[role="tab"]')];
+	const tablist = frame.querySelector('[role="tablist"]');
+
+	// The strip chooses an area. The row of tabs under the head then lists that area's pages, and is put away when
+	// the area has only one. An area returns to the page it last showed.
+	const areaButtons = [...frame.querySelectorAll('[data-lab-area]')];
+	const areaTitle = frame.querySelector('[data-lab-area-title]');
+	const areaOf = new Map(LAB_AREAS.flatMap(row => row[4].map(page => [page, row[0]])));
+	const lastPage = new Map;
+	let selectedArea = '';
+
+	// Each tab names its area, so a script or a test can find the way to a page without knowing the grouping.
+	for(const tab of tabs) tab.dataset.labIn = areaOf.get(tab.dataset.tab);
+
+	const showArea = area => {
+		if(area === selectedArea) return;
+
+		selectedArea = area;
+
+		for(const button of areaButtons) button.setAttribute('aria-pressed', String(button.dataset.labArea === area));
+
+		for(const tab of tabs) tab.hidden = areaOf.get(tab.dataset.tab) !== area;
+
+		tablist.hidden = tabs.filter(tab => !tab.hidden).length < 2;
+		areaTitle.textContent = LAB_AREAS.find(row => row[0] === area)[2];
+	};
 
 	let selectedTab = 'landscape', refreshLab = () => {};
 
 	const selectTab = (tab, moveFocus = false) => {
+		showArea(areaOf.get(tab.dataset.tab));
+		lastPage.set(selectedArea, tab);
+
 		for(const other of tabs)
 		{
 			const selected = other === tab;
@@ -529,16 +557,27 @@ export function activate({module, canvas, session, services})
 
 	for(const tab of tabs) tab.addEventListener('click', () => selectTab(tab), {signal});
 
-	frame.querySelector('[role="tablist"]').addEventListener('keydown', event => {
-		const index = tabs.indexOf(event.target);
+	const openArea = area => {
+		const page = lastPage.get(area) ?? tabs.find(tab => areaOf.get(tab.dataset.tab) === area);
+
+		if(page) selectTab(page);
+	};
+
+	for(const button of areaButtons) button.addEventListener('click', () => openArea(button.dataset.labArea), {signal});
+
+	showArea(areaOf.get(selectedTab));
+
+	tablist.addEventListener('keydown', event => {
+		const shown = tabs.filter(tab => !tab.hidden);
+		const index = shown.indexOf(event.target);
 
 		if(index < 0) return;
 
-		const next = {ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1}[event.code];
+		const next = {ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: shown.length - 1}[event.code];
 
 		if(next === undefined) return;
 
-		selectTab(tabs[(next + tabs.length) % tabs.length], true);
+		selectTab(shown[(next + shown.length) % shown.length], true);
 		event.preventDefault();
 		event.stopPropagation();
 	}, {signal});
@@ -552,6 +591,138 @@ export function activate({module, canvas, session, services})
 	catch
 	{
 		/* An unreadable preference leaves the first tab open. */
+	}
+
+	// The Lab slides in from the right edge and out again. Its open attribute still says whether it is open, so the
+	// rest of the page reads and sets that as before. A change made that way takes effect at once, without the slide.
+	const lab = frame.querySelector('.terrain-panel');
+	let labLeaving = 0;
+
+	const closeLab = () => {
+		lab.classList.remove('lab-leaving');
+		lab.open = false;
+	};
+
+	const slideLab = open => {
+		clearTimeout(labLeaving);
+		lab.classList.remove('lab-entering', 'lab-leaving');
+
+		if(open && !lab.open)
+		{
+			lab.open = true;
+			lab.classList.add('lab-entering');
+		}
+		else if(!open && lab.open)
+		{
+			const wait = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 200;
+
+			lab.classList.add('lab-leaving');
+			labLeaving = setTimeout(closeLab, wait);
+		}
+
+		try
+		{
+			localStorage.setItem(LAB_OPEN_PREFERENCE, open ? '1' : '0');
+		}
+		catch
+		{
+			/* Without storage the Lab opens with the page next time. */
+		}
+	};
+
+	/** Whether the Lab is open and staying open: false once it has begun to slide away. */
+	const labShown = () => lab.open && !lab.classList.contains('lab-leaving');
+
+	lab.addEventListener('animationend', () => lab.classList.remove('lab-entering'), {signal});
+	signal.addEventListener('abort', () => clearTimeout(labLeaving), {once: true});
+
+	lab.querySelector(':scope > summary').addEventListener('click', event => {
+		event.preventDefault();
+		slideLab(!labShown());
+	}, {signal});
+
+	// Dragging the bar's inner edge sets its width. The arrow keys do the same from the keyboard, and a double
+	// click returns it to the width it came with.
+	const labEdge = frame.querySelector('[data-lab-resize]');
+
+	const setLabWidth = (width, keep) => {
+		const most = Math.max(340, Math.min(760, frame.clientWidth - 120));
+		const next = Math.round(Math.max(340, Math.min(most, width)));
+
+		frame.style.setProperty('--lab-user-width', next + 'px');
+		labEdge.setAttribute('aria-valuemax', String(most));
+		labEdge.setAttribute('aria-valuenow', String(next));
+
+		if(!keep) return;
+
+		try
+		{
+			localStorage.setItem(LAB_WIDTH_PREFERENCE, String(next));
+		}
+		catch
+		{
+			/* Without storage the bar returns to its own width next time. */
+		}
+	};
+
+	labEdge.addEventListener('pointerdown', event => {
+		if(event.button) return;
+
+		labEdge.setPointerCapture(event.pointerId);
+		frame.classList.add('lab-resizing');
+		event.preventDefault();
+	}, {signal});
+
+	labEdge.addEventListener('pointermove', event => {
+		if(labEdge.hasPointerCapture(event.pointerId))
+		setLabWidth(frame.getBoundingClientRect().right - event.clientX, false);
+	}, {signal});
+
+	const endLabResize = event => {
+		if(!labEdge.hasPointerCapture(event.pointerId)) return;
+
+		labEdge.releasePointerCapture(event.pointerId);
+		frame.classList.remove('lab-resizing');
+		setLabWidth(lab.getBoundingClientRect().width, true);
+	};
+
+	for(const type of ['pointerup', 'pointercancel']) labEdge.addEventListener(type, endLabResize, {signal});
+
+	labEdge.addEventListener('keydown', event => {
+		const step = {ArrowLeft: 24, ArrowRight: -24}[event.code];
+
+		if(!step) return;
+
+		setLabWidth(lab.getBoundingClientRect().width + step, true);
+		event.preventDefault();
+		event.stopPropagation();
+	}, {signal});
+
+	labEdge.addEventListener('dblclick', () => {
+		frame.style.removeProperty('--lab-user-width');
+		labEdge.removeAttribute('aria-valuenow');
+
+		try
+		{
+			localStorage.removeItem(LAB_WIDTH_PREFERENCE);
+		}
+		catch
+		{
+			/* Nothing was kept, so there is nothing to forget. */
+		}
+	}, {signal});
+
+	try
+	{
+		const width = Number(localStorage.getItem(LAB_WIDTH_PREFERENCE));
+
+		if(width >= 340) setLabWidth(width, false);
+
+		if(localStorage.getItem(LAB_OPEN_PREFERENCE) === '0') lab.open = false;
+	}
+	catch
+	{
+		/* An unreadable preference leaves the Lab open at its own width. */
 	}
 
 	const surveyBox = frame.querySelector('[data-survey]');
@@ -913,11 +1084,7 @@ export function activate({module, canvas, session, services})
 			event.preventDefault();
 		}
 
-		if(event.code === 'KeyH' && !event.repeat && !latest?.menu)
-		{
-			const panel = frame.querySelector('.terrain-panel');
-			panel.open = !panel.open;
-		}
+		if(event.code === 'KeyH' && !event.repeat && !latest?.menu) slideLab(!labShown());
 	}, {signal});
 
 	globalThis.addEventListener('keyup', event => { delete keys[event.code]; }, {signal});
@@ -2278,6 +2445,48 @@ function readout(value, step)
 
 /** Local storage key for the panel tab shown last. */
 const TAB_PREFERENCE = 'terrain-sandbox.tab';
+const LAB_OPEN_PREFERENCE = 'terrain-sandbox.lab-open';
+const LAB_WIDTH_PREFERENCE = 'terrain-sandbox.lab-width';
+
+/**
+ * The Lab's areas in the order of its strip. Each row is the area's name, its label in the strip, its title in the
+ * head, its icon as the inside of a 24 by 24 SVG, and the pages it holds, named by their tabs.
+ */
+const LAB_AREAS = [
+	[
+		'terrain', 'Terrain', 'Terrain'
+		, '<path d="M2.5 19 9 7.5l3.6 6.2 2.6-4L21.5 19Z"/><path d="m7.2 10.7 1.8 1.5 1.8-1.4"/>'
+		, ['landscape', 'shape']
+	]
+	, [
+		'roads', 'Roads', 'Roads'
+		, '<path d="M8 21 10.4 3M16 21 13.6 3M12 5.5v2M12 10.5v2.5M12 16v3"/>'
+		, ['roads', 'journey']
+	]
+	, [
+		'surface', 'Surface', 'Surface'
+		, '<path d="m12 3 9 4.5-9 4.5-9-4.5ZM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/>'
+		, ['surface', 'water']
+	]
+	, [
+		'sky', 'Sky', 'Sky and weather'
+		, '<circle cx="8" cy="8" r="2.8"/><path d="M8 2.2v1.3M2.2 8h1.3M3.9 3.9l.9.9M12.1 3.9l-.9.9'
+			+ 'M8.5 20h8.3a3.4 3.4 0 0 0 .6-6.75A4.9 4.9 0 0 0 8.2 14.6 2.75 2.75 0 0 0 8.5 20Z"/>'
+		, ['sky', 'weather']
+	]
+	, [
+		'play', 'Play', 'Play'
+		, '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/>'
+			+ '<path d="M3.8 10.6h6.3M13.9 10.6h6.3M12 14v6.4"/>'
+		, ['explore']
+	]
+	, [
+		'settings', 'Settings', 'Settings'
+		, '<circle cx="12" cy="12" r="7" stroke-width="3.4" stroke-dasharray="3.1 2.4"/>'
+			+ '<circle cx="12" cy="12" r="2.6"/>'
+		, []
+	]
+];
 
 const LAYER_FIELDS = {
 	name: ['Layer name', 'Use a name you can recognize when choosing this layer as a mask.']
@@ -3147,10 +3356,19 @@ function markup(journeyMarkup)
 
 	const surfaceId = `surface-${labCount}`;
 
+	// An area with no page yet stays in the strip, switched off, so the strip keeps its final order.
+	const areaStrip = LAB_AREAS.map(
+		([area, label, , icon, pages]) => `<button type="button" data-lab-area="${area}"`
+			+ ` aria-pressed="${area === LAB_AREAS[0][0]}"`
+			+ `${pages.length ? '' : ' disabled title="Arrives with the next step"'}>`
+			+ `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${icon}</svg>`
+			+ `<span>${label}</span></button>`
+	).join('');
+
 	return `<style>
-	.terrain-sandbox{container:terrain-view / size;--lab-inset:12px;--lab-width:min(620px,max(44%,400px),calc(100% - 24px));--lab-height:calc(100cqh - 26px - var(--radar-room,0px));position:relative;width:100%;height:100%;min-height:320px;overflow:hidden;background:#101f28;color:#edf4ee;font:14px/1.4 system-ui,sans-serif}
+	.terrain-sandbox{container:terrain-view / size;--lab-inset:12px;--lab-width:clamp(340px,var(--lab-user-width,456px),calc(100cqw - 76px));--lab-slide:translateX(100%);position:relative;width:100%;height:100%;min-height:320px;overflow:hidden;background:#101f28;color:#edf4ee;font:14px/1.4 system-ui,sans-serif}
 	.terrain-sandbox:has(.terrain-instruments:not([hidden])){--radar-room:min(20cqh,18cqw)}.terrain-flight-map{position:absolute;left:10px;bottom:10px;pointer-events:none}.terrain-sandbox.has-flight-map .terrain-hud{bottom:calc(var(--flight-map-size) + 18px)}.terrain-road-preview{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}.terrain-road-preview path{stroke:#efc275;stroke-width:3;fill:none;filter:drop-shadow(0 1px 2px #000);vector-effect:non-scaling-stroke}.terrain-road-preview circle{fill:#102822;stroke:#efc275;stroke-width:2}.terrain-road-preview text{fill:#fff;font:700 12px system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
-	.terrain-sandbox:has(.terrain-speedometer:not([hidden])){--radar-room:var(--speedometer-size)}.terrain-speedometer{position:absolute;right:10px;bottom:10px;pointer-events:none}
+	.terrain-sandbox:has(.terrain-speedometer:not([hidden])){--radar-room:var(--speedometer-size)}.terrain-speedometer{position:absolute;right:calc(var(--lab-room,0px) + 10px);bottom:10px;pointer-events:none;transition:right .22s cubic-bezier(.2,.7,.2,1)}
 	.in-cockpit:not(:has(.terrain-panel[open])) .terrain-hud{display:none}.in-cockpit:not(:has(.terrain-panel[open])) .terrain-hud:has([data-race]:not([hidden])){display:block;bottom:52px}.in-cockpit:not(:has(.terrain-panel[open])) .terrain-hud>:not([data-race]){display:none}.terrain-note a{color:inherit}.terrain-stage{position:absolute;inset:0}
 	.terrain-sandbox button,.terrain-sandbox select,.terrain-sandbox input[type=number],.terrain-sandbox input[type=text]{box-sizing:border-box;background:#244437;color:#fff;border:1px solid #658271;border-radius:6px;min-height:34px;padding:5px 9px;font:inherit}
 	.terrain-sandbox button{cursor:pointer}.terrain-sandbox button:hover{background:#355e4b}.terrain-sandbox button:disabled{opacity:.45;cursor:default}.terrain-sandbox :focus-visible{outline:2px solid #efc275;outline-offset:2px}.terrain-sandbox input{accent-color:#e5bc75}.terrain-sandbox input[type=range]{min-width:0;width:100%}@media(pointer:coarse){.terrain-sandbox input[type=range]{min-height:32px}}
@@ -3158,41 +3376,44 @@ function markup(journeyMarkup)
 	.terrain-split-time{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 	[data-journey-sign]{color:#ffe1a2;font-weight:600}
 	[data-journey-progress]:empty,[data-journey-error]:empty{display:none}
+	/* The Lab is a bar docked to the right edge, as tall as the view. It covers the view instead of squeezing it, and the
+	   things it would cover move left by --lab-room. Closed, its box is the round button in the top corner. */
+	.terrain-sandbox:has(.terrain-panel[open]:not(.lab-leaving))>*{--lab-room:var(--lab-width)}
 	.terrain-panel{
-		--header-height:48px;
-		position:absolute;z-index:1;top:var(--lab-inset);right:var(--lab-inset);width:var(--lab-width);
-		box-sizing:border-box;container:terrain-lab / inline-size;overflow:hidden;
-		color:#edf4ee;background:#112a24f7;border:1px solid #668477;border-radius:14px;
-		box-shadow:0 6px 24px #07171366;backdrop-filter:blur(10px)
+		--header-height:48px;--rail-width:64px;
+		position:absolute;z-index:1;top:0;right:0;bottom:0;width:var(--lab-width);box-sizing:border-box;
+		color:#edf4ee;background:#112a24;border-left:1px solid #668477;box-shadow:-8px 0 28px #0717134d
 	}
+	.terrain-sandbox:has(.terrain-instruments:not([hidden])) .terrain-panel[open]{bottom:var(--radar-room)}
+	.terrain-panel:not([open]){top:var(--lab-inset);right:var(--lab-inset);bottom:auto;width:44px;height:44px;background:none;border:0;border-radius:50%;box-shadow:none}
+	.terrain-panel.lab-entering{animation:lab-slide .22s cubic-bezier(.2,.7,.2,1)}
+	.terrain-panel.lab-leaving{animation:lab-slide .2s cubic-bezier(.6,0,.9,.4) reverse forwards}
+	@keyframes lab-slide{from{transform:var(--lab-slide)}}
+	/* The handle is the same round button open or closed. Open, it rides just outside the bar's edge, so when the bar
+	   has slid away it is exactly where the closed button sits. */
 	.terrain-panel>summary{
-		box-sizing:border-box;height:var(--header-height);display:flex;align-items:center;gap:12px;padding:0 16px;
-		list-style:none;cursor:pointer;background:#19382f;color:#fff7de;font-size:17px;font-weight:650
+		position:absolute;top:var(--lab-inset);right:calc(100% + var(--lab-inset) + 1px);box-sizing:border-box;width:44px;height:44px;
+		display:flex;align-items:center;justify-content:center;list-style:none;cursor:pointer;
+		background:#19382f;color:#fff7de;border:1px solid #668477;border-radius:50%;box-shadow:0 6px 24px #07171366
 	}
+	.terrain-panel:not([open])>summary{position:static}
 	.terrain-panel>summary::-webkit-details-marker{display:none}
 	.terrain-panel>summary:hover{background:#254737}
-	.terrain-panel[open]{background:linear-gradient(#19382f,#19382f) 0 0/100% var(--header-height) no-repeat,#112a24f7}
-	.terrain-panel[open]>summary{width:calc(100% - 182px)}
-	.terrain-panel[open]>summary::after{content:"";position:absolute;top:0;right:0;width:45px;height:var(--header-height);background:linear-gradient(#d9e7d7,#d9e7d7) center/13px 2px no-repeat}
-	.terrain-panel[open] .lab-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-	.terrain-panel:not([open]){width:44px;border-radius:50%}
+	.terrain-panel[open]>summary .lab-sliders{display:none}
+	.terrain-panel[open]>summary::after{content:"";width:9px;height:9px;margin-left:-4px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg)}
+	.lab-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 	.terrain-menu-button{
-		position:absolute;z-index:1;top:var(--lab-inset);right:calc(var(--lab-inset) + 52px);width:44px;height:44px;
+		position:absolute;z-index:1;top:var(--lab-inset);right:calc(var(--lab-room,0px) + var(--lab-inset) + 52px);transition:right .22s cubic-bezier(.2,.7,.2,1);width:44px;height:44px;
 		display:flex;align-items:center;justify-content:center;gap:5px;padding:0;cursor:pointer;
 		background:#19382f;border:1px solid #668477;border-radius:50%;box-shadow:0 6px 24px #07171366
 	}
-	.terrain-demo-status{position:absolute;top:10px;left:50%;transform:translateX(-50%);padding:4px 9px;border-radius:5px;background:#102822d9;color:#fff7de;font-variant-numeric:tabular-nums;pointer-events:none}
+	.terrain-demo-status{position:absolute;top:10px;left:calc(50% - var(--lab-room,0px)/2);transform:translateX(-50%);padding:4px 9px;border-radius:5px;background:#102822d9;color:#fff7de;font-variant-numeric:tabular-nums;pointer-events:none}
 	.terrain-menu-button:hover{background:#254737}
 	.terrain-menu-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 	.terrain-menu-button i{width:4px;height:15px;border-radius:1px;background:#fff7de}
-	.terrain-sandbox:has(.terrain-panel[open]) .terrain-menu-button{right:calc(var(--lab-inset) + var(--lab-width) + 8px)}
 	.terrain-menu-open .terrain-panel,
 	.terrain-menu-open:not(.terrain-screenshot-view) :is(.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-menu-button,.terrain-credit-space){visibility:hidden}
-	.terrain-panel:not([open])>summary{height:42px;padding:0;justify-content:center}
-	.terrain-panel:not([open]) .lab-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-	.terrain-panel>summary:focus-visible{outline-offset:-4px;border-radius:inherit}
-	.lab-music{position:absolute;top:0;right:45px;height:var(--header-height);display:flex;align-items:center;gap:3px}
-	.terrain-panel:not([open]) .lab-music{display:none}
+	.lab-music{flex:none;display:flex;align-items:center;gap:3px}
 	.lab-music button{display:grid;place-items:center;width:32px;min-height:32px;padding:0;border-color:transparent;background:transparent;color:#e2ebe1}
 	.lab-music button:hover{background:#355747}
 	.lab-music button[aria-pressed=true]{color:#f2cc82;background:#304c3e}
@@ -3201,21 +3422,31 @@ function markup(journeyMarkup)
 	[data-music-pause] i{background:linear-gradient(to right,transparent 6%,currentColor 6% 38%,transparent 38% 62%,currentColor 62% 94%,transparent 94%)}
 	[data-music-prev] i,[data-music-next] i{clip-path:polygon(0 0,20% 0,20% 47%,100% 0,100% 100%,20% 53%,20% 100%,0 100%)}
 	[data-music-next] i{transform:scaleX(-1)}
-	@container terrain-lab (max-width:350px){
-		.terrain-panel[open]>summary{width:calc(100% - 147px);gap:6px;padding-inline:8px 2px}
-		.terrain-panel[open]>summary::after{width:32px}
-		.terrain-panel[open] .lab-title{font-size:14px}
-		.lab-music{right:32px;gap:1px}.lab-music button{width:28px}
-	}
 	.lab-sliders{display:grid;gap:4px;width:19px;color:#edcb82}
 	.lab-sliders i{position:relative;height:2px;background:currentColor;border-radius:2px}
 	.lab-sliders i::after{content:"";position:absolute;left:3px;top:-2px;width:4px;height:6px;border-radius:2px;background:currentColor;box-shadow:0 0 0 1px #19382f}
 	.lab-sliders i:nth-child(2)::after{left:12px}
-	.lab-workspace{display:flex;flex-direction:column;max-height:calc(var(--lab-height) - 50px)}
-	.lab-pages{overflow:auto;overscroll-behavior:contain;min-height:0;padding:16px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#819a8b transparent}
-	.terrain-tabs{display:grid;flex:none;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:4px 8px;background:#0e231d;border-block:1px solid #446050}
-	.terrain-tabs [role=tab]{min-height:32px;padding:4px 0;font-size:13px;border-color:transparent;background:transparent;color:#c9d6cb}
+	.lab-bar{position:absolute;inset:0;display:grid;grid-template-columns:var(--rail-width) minmax(0,1fr);overflow:hidden}
+	.lab-resize{position:absolute;z-index:2;top:0;bottom:0;left:-5px;width:9px;cursor:ew-resize;touch-action:none}
+	.lab-resize:is(:hover,:focus-visible),.lab-resizing .lab-resize{background:linear-gradient(#e5bc75,#e5bc75) 4px 0/2px 100% no-repeat}
+	.lab-resizing{cursor:ew-resize;user-select:none}
+	/* The strip of areas down the bar's inner edge. An area holds one page or a few, which the row of tabs switches. */
+	.lab-areas{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;gap:2px;padding:8px 0;background:#0e231d;border-right:1px solid #2f4a3d;overflow:auto;scrollbar-width:none}
+	.lab-areas button{display:grid;justify-items:center;gap:3px;min-height:58px;padding:8px 2px 6px;border:0;border-left:3px solid transparent;border-radius:0;background:transparent;color:#a9bfb1;font-size:11px;line-height:1.1}
+	.lab-areas button:hover{background:#1b3a2f;color:#e8f0e7}
+	.lab-areas button[aria-pressed=true]{background:#19382f;color:#fff4d3;border-left-color:#e5bc75}
+	.lab-areas svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+	.lab-workspace{display:flex;flex-direction:column;min-width:0;min-height:0;container:terrain-lab / inline-size}
+	.lab-head{flex:none;display:flex;align-items:center;gap:8px;height:var(--header-height);padding:0 6px 0 16px;background:#19382f;border-bottom:1px solid #2f4a3d}
+	.lab-head p{display:grid;flex:1;min-width:0;margin:0}
+	.lab-eyebrow{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:#a9bfb1}
+	.lab-area-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:650;color:#fff7de}
+	.lab-pages{flex:1;overflow:auto;overscroll-behavior:contain;min-height:0;padding:16px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#819a8b transparent}
+	.terrain-tabs{display:flex;flex:none;gap:3px;padding:4px 8px;background:#0e231d;border-bottom:1px solid #446050}
+	.terrain-tabs[hidden]{display:none}
+	.terrain-tabs [role=tab]{flex:1 1 0;min-width:0;min-height:32px;padding:4px 0;font-size:13px;border-color:transparent;background:transparent;color:#c9d6cb}
 	.terrain-tabs [role=tab][aria-selected=true]{background:#304c3e;color:#fff4d3;box-shadow:inset 0 -2px #e5bc75}
+	@media(prefers-reduced-motion:reduce){.terrain-panel:is(.lab-entering,.lab-leaving){animation-duration:.01s}.terrain-menu-button,.terrain-speedometer{transition:none}}
 	.terrain-section,.terrain-grid,.terrain-surface-group{display:grid;grid-template-columns:minmax(0,1fr);gap:12px 18px;align-items:start}
 	.terrain-section>*,.terrain-grid>*,.terrain-surface-group>*{min-width:0}
 	.terrain-section>:is(h2,p,details,.terrain-row,div),.terrain-grid>:is(p,canvas,.terrain-row),.terrain-surface-group>:is(h2,.terrain-row){grid-column:1/-1}
@@ -3254,15 +3485,20 @@ function markup(journeyMarkup)
 	@container terrain-lab (min-width:380px){
 		.terrain-section,.terrain-grid,.terrain-surface-group{grid-template-columns:repeat(2,minmax(0,1fr))}
 	}
-	@container terrain-lab (min-width:490px){
-		.terrain-tabs{grid-template-columns:repeat(9,minmax(0,1fr))}
-	}
 	@container terrain-view (max-width:560px){
-		.terrain-panel{--lab-inset:8px;--lab-width:calc(100% - 16px);--lab-height:min(62cqh,calc(100cqh - 16px - var(--radar-room,0px)))}
-		.terrain-panel{--header-height:40px}
-		.terrain-panel>summary{font-size:15px}
+		/* On a narrow view the bar becomes a sheet across the top that slides up, with the areas in a row. */
+		.terrain-panel{--lab-inset:8px;--header-height:38px;--lab-slide:translateY(-100%);left:0;bottom:auto;width:auto;height:min(66cqh,calc(100cqh - 16px - var(--radar-room,0px)));border-left:0;border-bottom:1px solid #668477;box-shadow:0 8px 28px #0717134d}
+		.terrain-sandbox:has(.terrain-instruments:not([hidden])) .terrain-panel[open]{bottom:auto}
+		.terrain-panel:not([open]){left:auto;height:44px}
+		.terrain-panel>summary{top:calc(100% + var(--lab-inset));right:var(--lab-inset)}
+		.terrain-panel[open]>summary::after{margin:4px 0 0;transform:rotate(-45deg)}
 		.terrain-sandbox:has(.terrain-panel[open]) .terrain-menu-button{display:none}
-		.lab-workspace{max-height:calc(var(--lab-height) - 42px)}
+		.terrain-sandbox:has(.terrain-panel[open]:not(.lab-leaving))>*{--lab-room:0px}
+		.lab-bar{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+		.lab-resize{display:none}
+		.lab-areas{flex-direction:row;padding:0 4px;border-right:0;border-bottom:1px solid #2f4a3d}
+		.lab-areas button{flex:1 1 0;min-height:46px;padding:5px 2px 4px;border-left:0;border-bottom:3px solid transparent}
+		.lab-areas button[aria-pressed=true]{border-bottom-color:#e5bc75}
 		.terrain-tabs [role=tab]{min-height:30px}
 		.lab-pages{padding:12px}
 		.lab-pages:has([data-tab-panel=landscape]:not([hidden])){scroll-padding-bottom:100px}
@@ -3274,7 +3510,7 @@ function markup(journeyMarkup)
 	.terrain-sandbox{--credit-left:12px}
 	.terrain-sandbox.has-flight-map{--credit-left:calc(10px + var(--flight-map-size) + 8px)}
 	.terrain-sandbox:has(.terrain-speedometer:not([hidden])){--credit-right:calc(var(--speedometer-size) + 16px)}
-	.terrain-credit-space{position:absolute;z-index:2;left:var(--credit-left);bottom:10px;width:min(580px,calc(100% - var(--credit-left) - var(--credit-right,12px)));container:music-credit / inline-size;pointer-events:none}
+	.terrain-credit-space{position:absolute;z-index:2;left:var(--credit-left);bottom:10px;width:min(580px,calc(100% - var(--credit-left) - var(--credit-right,12px) - var(--lab-room,0px)));container:music-credit / inline-size;pointer-events:none}
 	.terrain-music-credit{box-sizing:border-box;display:flex;align-items:center;width:max-content;max-width:100%;height:128px;gap:18px;padding:12px 20px 12px 14px;border-radius:14px;background:#102822ed;color:#edf4ee}
 	.terrain-music-credit img{width:96px;height:96px;object-fit:contain;flex:none}
 	.terrain-music-credit div{min-width:0}.terrain-music-credit strong,.terrain-music-credit span,.terrain-music-credit small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}
@@ -3295,7 +3531,7 @@ function markup(journeyMarkup)
 		.terrain-music-credit div{text-align:left}
 	}
 	.terrain-sandbox:has(.terrain-music-credit:not([hidden])) .terrain-hud{margin-bottom:134px}
-	.terrain-sandbox:has(.terrain-speedometer:not([hidden])) .terrain-hud{left:calc(16px + var(--map-room));bottom:16px;max-width:calc(100% - var(--map-room) - var(--speedometer-size) - 58px)}
+	.terrain-sandbox:has(.terrain-speedometer:not([hidden])) .terrain-hud{left:calc(16px + var(--map-room));bottom:16px;max-width:calc(100% - var(--map-room) - var(--speedometer-size) - 58px - var(--lab-room,0px))}
 	@container terrain-view (min-width:960px){
 		.terrain-panel[open]~.terrain-hud{max-width:calc(100% - var(--lab-width) - 48px)}
 	}
@@ -3310,13 +3546,17 @@ function markup(journeyMarkup)
 	<button type="button" class="terrain-menu-button" data-action="menu" title="Pause menu (Esc)" aria-label="Pause menu"><i></i><i></i></button>
 	<details class="terrain-panel" open>
 	<summary title="Landscape Lab (H)"><span class="lab-sliders" aria-hidden="true"><i></i><i></i><i></i></span><span class="lab-title">Landscape Lab</span></summary>
+	<div class="lab-resize" data-lab-resize role="separator" aria-orientation="vertical" aria-label="Lab width" aria-valuemin="340" tabindex="0" title="Drag to resize. Double-click to reset."></div>
+	<div class="lab-bar">
+	<div class="lab-areas" role="navigation" aria-label="Lab areas">${areaStrip}</div>
+	<div class="lab-workspace">
+	<div class="lab-head"><p><span class="lab-eyebrow">Landscape Lab</span><strong class="lab-area-title" data-lab-area-title>${LAB_AREAS[0][2]}</strong></p>
 	<div class="lab-music" role="group" aria-label="Soundtrack controls">
 	<button type="button" data-music-prev aria-label="Previous track" title="Previous track"><i aria-hidden="true"></i></button>
 	<button type="button" data-music-play aria-label="Play music" title="Play music"><i aria-hidden="true"></i></button>
 	<button type="button" data-music-pause aria-label="Pause music" title="Pause music"><i aria-hidden="true"></i></button>
 	<button type="button" data-music-next aria-label="Next track" title="Next track"><i aria-hidden="true"></i></button>
-	</div>
-	<div class="lab-workspace">
+	</div></div>
 	<div class="terrain-tabs" role="tablist" aria-label="Landscape Lab sections"><button type="button" role="tab" id="terrain-tab-landscape" aria-controls="terrain-section-landscape" data-tab="landscape" aria-selected="true" tabindex="0">Landscape</button><button type="button" role="tab" id="terrain-tab-shape" aria-controls="terrain-section-shape" data-tab="shape" aria-selected="false" tabindex="-1">Shape</button><button type="button" role="tab" id="terrain-tab-roads" aria-controls="terrain-section-roads" data-tab="roads" aria-selected="false" tabindex="-1">Roads</button><button type="button" role="tab" id="terrain-tab-journey" aria-controls="terrain-section-journey" data-tab="journey" aria-selected="false" tabindex="-1">Journey</button><button type="button" role="tab" id="terrain-tab-surface" aria-controls="terrain-section-surface" data-tab="surface" aria-selected="false" tabindex="-1">Surface</button><button type="button" role="tab" id="terrain-tab-water" aria-controls="terrain-section-water" data-tab="water" aria-selected="false" tabindex="-1">Water</button><button type="button" role="tab" id="terrain-tab-sky" aria-controls="terrain-section-sky" data-tab="sky" aria-selected="false" tabindex="-1">Sky</button><button type="button" role="tab" id="terrain-tab-weather" aria-controls="terrain-section-weather" data-tab="weather" aria-selected="false" tabindex="-1">Weather</button><button type="button" role="tab" id="terrain-tab-explore" aria-controls="terrain-section-explore" data-tab="explore" aria-selected="false" tabindex="-1">Explore</button></div>
 	<div class="lab-pages"><section class="terrain-section" role="tabpanel" id="terrain-section-landscape" aria-labelledby="terrain-tab-landscape" data-tab-panel="landscape">
 	<label class="terrain-field">Preset<select name="preset">${landscapeOptions.map(option).join('')}</select></label>
@@ -3638,5 +3878,5 @@ function markup(journeyMarkup)
 	<p class="terrain-note">D-pad ↑ boards the F5, ← boards the car and → boards the watercraft. In the F5, ↑ cycles targets. On the watercraft, ↓ returns to free flight. Novice uses RT/LT for speed. Expert uses LT/RT for rudder and Y/B for speed. Tap Back for handling, Back + ↓ for free flight, or Back + Y to reset the race. Hold Back and tap L1/LB for the previous track or R1/RB for the next. Click the right stick to return to the road during a race or landscape journey. Start opens the pause menu.</p>
 	</details><details><summary>Credits</summary><p class="terrain-note">Watercraft adapted from <a href="https://sketchfab.com/3d-models/jetski-15e79c65f67a468592cdc2ac1f5b389b" target="_blank" rel="noopener">Jetski by Futurealiti</a>  · Car adapted from <a href="https://sketchfab.com/3d-models/ferrari-testarossa-84-low-poly-2eb128eab34a4c25bfcdb2d75152d31a" target="_blank" rel="noopener">Ferrari-Testarossa-84-low-poly by XGLOL235</a> · Aircraft adapted from <a href="https://sketchfab.com/3d-models/f5-8089d66a8a8748b2a4b049b3c06f6a02" target="_blank" rel="noopener">F5 by manilov.ap</a> · <a href="https://sketchfab.com/3d-models/cc0-balloon-6068c15b20bc4d9689c72b9e15a78891" target="_blank" rel="noopener">Balloon by plaggy</a> · Adapted from <a href="https://sketchfab.com/3d-models/beach-ball-low-poly-609035202d29492bba35e1103ba27580" target="_blank" rel="noopener">Beach Ball Low-poly by MaX3Dd</a> · Race gates adapted from <a href="https://sketchfab.com/3d-models/finish-line-70aecb6bac234266bdebd22322396caa" target="_blank" rel="noopener">Finish Line by Kemal Çolak</a> and <a href="https://sketchfab.com/3d-models/davita-finish-line-2020-003d816301084f719897503bdb4ffbc3" target="_blank" rel="noopener">Davita Finish-Line 2020 by BrandXR</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. <a href="https://sketchfab.com/3d-models/heatseeker-air-air-missile-e9c5bba6f3b34f73b22961a726667856" target="_blank" rel="noopener">Projectile by Martini-SF</a> · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>. HUD reference: Airforce Delta, Konami.</p></details>
 	</section>
-	</div></div></details><p class="terrain-menu-live" data-menu-live aria-live="polite"></p><output class="terrain-demo-status" data-demo-status aria-live="off" hidden></output><output class="terrain-split-time" data-split-time aria-live="polite" aria-atomic="true"></output><div class="terrain-hud"><p data-journey-sign hidden></p><p data-status role="status">Preparing the landscape…</p><p class="terrain-race" data-race hidden></p><p class="terrain-pending" data-pending>Preparing terrain…</p><pre data-diagnostics></pre></div>`;
+	</div></div></div></details><p class="terrain-menu-live" data-menu-live aria-live="polite"></p><output class="terrain-demo-status" data-demo-status aria-live="off" hidden></output><output class="terrain-split-time" data-split-time aria-live="polite" aria-atomic="true"></output><div class="terrain-hud"><p data-journey-sign hidden></p><p data-status role="status">Preparing the landscape…</p><p class="terrain-race" data-race hidden></p><p class="terrain-pending" data-pending>Preparing terrain…</p><pre data-diagnostics></pre></div>`;
 }

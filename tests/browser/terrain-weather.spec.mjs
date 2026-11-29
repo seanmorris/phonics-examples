@@ -1,6 +1,7 @@
 import {test, expect} from '@playwright/test';
 import {PNG} from 'pngjs';
 import {slow} from './slow.mjs';
+import {labPage} from './lab.mjs';
 
 const canvas = page => page.locator('canvas[data-terrain-sandbox]');
 
@@ -249,7 +250,7 @@ test('a fired shell bursts in front of the camera and lights the land, and the p
 
 	if(await collapsed.count()) await collapsed.click();
 
-	await page.locator('#terrain-tab-weather').click();
+	await labPage(page, 'Weather');
 	const panel = page.locator('#terrain-section-weather');
 	await expect(panel.locator('[data-weather="fireworkHeight"]')).toHaveValue('150');
 	await panel.locator('[data-weather="fireworks"]').fill('20');
@@ -284,7 +285,7 @@ test('the Weather panel sets wetness and lightning and refuses a strike from a c
 
 	if(await collapsed.count()) await collapsed.click();
 
-	await page.locator('#terrain-tab-weather').click();
+	await labPage(page, 'Weather');
 	const panel = page.locator('#terrain-section-weather');
 
 	await panel.locator('[data-weather-strike]').click();
