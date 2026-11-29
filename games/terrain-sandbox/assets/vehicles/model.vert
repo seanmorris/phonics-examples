@@ -110,12 +110,14 @@ void main()
 			position.y += uGateSize.y;
 		}
 	}
-	if(tag == 1 || tag == 225)
+	bool caliper = tag == 230;
+	if(tag == 1 || tag == 225 || caliper)
 	{
 		bool front = position.z > 0.0;
 		vec3 hub = vec3(sign(position.x) * (front ? uWheelLayout.x : uWheelLayout.y),
 			front ? uWheelLayout.w : uRearHubHeight, sign(position.z) * uWheelLayout.z);
-		float spin = front ? uWheelAngles.x : uWheelAngles.w;
+		// A caliper rides the upright through steering and suspension travel. Only the rotor spins.
+		float spin = caliper ? 0.0 : (front ? uWheelAngles.x : uWheelAngles.w);
 		float steer = front ? (hub.x < 0.0 ? uWheelAngles.y : uWheelAngles.z) : 0.0;
 		mat2 rolling = mat2(cos(spin),sin(spin),-sin(spin),cos(spin));
 		mat2 steering = mat2(cos(steer),-sin(steer),sin(steer),cos(steer));

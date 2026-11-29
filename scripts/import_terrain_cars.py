@@ -20,7 +20,7 @@ CARS = {
     "ford_mustang_gt_2005.zip": ("mustang-gt", 4.77, {"Material.003", "Material.004", "Material.005"}),
     "toyota_supra_a80_1993.zip": ("supra-a80", 4.52, {"rubber.002"}),
 }
-BODY, WHEEL, TAIL, REVERSE, HEADLIGHT, PRINTED_LENSES = range(224, 230)
+BODY, WHEEL, TAIL, REVERSE, HEADLIGHT, PRINTED_LENSES, CALIPER = range(224, 231)
 
 # These two models paint their lights directly onto the body atlas. The apertures on each end are mirrored
 # across the centerline. Each tuple is (center X, center Y, half-width, half-height) in model meters.
@@ -125,6 +125,32 @@ def bake_atlas(scene, archive, parts):
     return size, pixels, atlas_uv
 
 
+def straighten_jaguar_front_wheels(parts, materials):
+    # The XJ220 is modeled with 20 degrees of steering baked into its vertices.
+    # Its tire, rim, rotor and caliper live in separate meshes; the two brake meshes span both axles.
+    hubs = {}
+    for _, mat, points, *_ in parts:
+        if materials[mat]["name"] == "tyre" and points[0][2] > 0:
+            x, _, z = [sum(pair)/2 for pair in bounds(points)]
+            hubs[x > 0] = (x, z)
+    if len(hubs) != 2:
+        raise ValueError("Expected a tire on each front corner of the Jaguar")
+
+    angle = math.radians(20)
+    c, s = math.cos(angle), math.sin(angle)
+    for path, mat, points, normals, _, _ in parts:
+        if materials[mat]["name"] not in {"tyre", "disk", "caliper"} and not path.endswith("_rim_0"):
+            continue
+        for i, (x, y, z) in enumerate(points):
+            if z <= 0:
+                continue
+            hx, hz = hubs[x > 0]
+            dx, dz = x-hx, z-hz
+            points[i] = (hx + c*dx - s*dz, y, hz + s*dx + c*dz)
+            nx, ny, nz = normals[i]
+            normals[i] = (round(c*nx - s*nz), ny, round(s*nx + c*nz))
+
+
 def bake(source):
     slug, length, tires = CARS[source.name]
     target = ASSETS / slug
@@ -135,6 +161,8 @@ def bake(source):
         license_text = archive.read("license.txt")
 
     mats = scene["materials"]
+    if slug == "jaguar-xj220":
+        straighten_jaguar_front_wheels(parts, mats)
     full = bounds(p for _, _, points, *_ in parts for p in points)
     scale = length/(full[2][1]-full[2][0])
     # Fit a separate axle to each end. Use absolute X so a mirrored tire can also describe its partner.
@@ -181,6 +209,8 @@ def bake(source):
             if name in tires or (wheel and "caliper" not in name.lower()):
                 tag = WHEEL
                 wheel_counts[(box[0][0] > 0, z > 0)] += len(group)
+            elif slug == "jaguar-xj220" and name == "caliper":
+                tag = CALIPER
             elif "rev_glass" in path:
                 tag = REVERSE
             elif name in ("light", "tail_lights", "lights11") or ("light" in path and slug == "srt-viper"):

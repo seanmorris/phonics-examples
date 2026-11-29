@@ -608,7 +608,7 @@ namespace
 	foreach(['uLampGlow[LAMPS]', 'uPodHinge', 'uPodAngle'] as $name)
 		expect(preg_match('/^uniform \w+ ' . preg_quote($name, '/') . ';$/m', Program::$vertex) === 1,
 			"model.vert declares $name without a value, so it starts at zero");
-	expect(str_contains(Program::$vertex, 'if(tag == 1 || tag == 225)') && str_contains(Program::$fragment, 'flat in vec3 vGlow;'),
+	expect(str_contains(Program::$vertex, 'if(tag == 1 || tag == 225 || caliper)') && str_contains(Program::$fragment, 'flat in vec3 vGlow;'),
 		'The plain and textured wheel tags turn as wheels, and the fragment shader receives the glow');
 	$car = new VehicleModel($meshFile);
 	$pose = $session->car->state();
