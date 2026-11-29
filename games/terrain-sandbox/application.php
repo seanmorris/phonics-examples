@@ -57,6 +57,7 @@ $music->playlist(json_decode(file_get_contents(__DIR__.'/assets/soundtrack.json'
 	'terrain-sandbox.music.next.v1');
 $app->browser(__DIR__ . '/browser/screen-awake.mjs');
 $app->browser(__DIR__ . '/browser/control-hints.mjs');
+$app->browser(__DIR__ . '/browser/checkpoint-hud.mjs');
 $app->browser(__DIR__ . '/browser/road-editor.mjs');
 $app->browser(__DIR__ . '/browser/flight-map.mjs');
 $app->browser(__DIR__ . '/browser/speedometer.mjs');
@@ -615,6 +616,8 @@ $engine->start(
 			$waterRace = $craft && $raceGuidance && $session->usingFloodedCircuit();
 			$instrumentSize = $car || $craft ? (int)round(min(320, $width*.36, $height*.40)) : null;
 			$frame = $jet || $car || $craft ? ['width'=>$width,'height'=>$height,'vehicle'=>$session->mode,'traffic'=>$traffic] : null;
+			if($frame !== null && ($split = $session->checkpointReadout($sample === null ? null : $events)) !== null)
+				$frame['checkpoint'] = $split;
 			$wide = $jet ? $session->jetWideMap : $car && $session->carWideMap;
 			$showMap = $waterRace || $wide || ($jet ? $session->jetMap : $car && $session->carMap);
 			if($showMap)

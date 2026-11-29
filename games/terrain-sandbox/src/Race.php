@@ -219,6 +219,11 @@ final class Race
 		return $why;
 	}
 
+	public function lastCrossing(string $vehicle): ?array
+	{
+		return $vehicle === $this->vehicle && $this->splits ? $this->splits[array_key_last($this->splits)] : null;
+	}
+
 	/** The gate used for both crossings and navigation, including the return to the start. */
 	public function nextGate(Course $course): ?array
 	{

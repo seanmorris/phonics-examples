@@ -3681,6 +3681,35 @@ final class Session
 		$this->message = 'Demo ended. Resume to continue your session.';
 	}
 
+	/** Sample the four-second checkpoint readout on the live or replay simulation clock. */
+	public function checkpointReadout(?array $events = null): ?array
+	{
+		if($this->course->count()) {
+			if($events === null) {
+				$crossing = $this->race->lastCrossing($this->mode);
+				$finished = $this->race->state === 'finished';
+			} else {
+				$race = $events['race'] ?? [];
+				if(($race['vehicle'] ?? null) !== $this->mode || empty($race['splits'])) return null;
+				$crossing = $race['splits'][array_key_last($race['splits'])];
+				$finished = $race['state'] === 'finished';
+			}
+			if(!isset($crossing['at'], $crossing['role'])) return null;
+			$at = $crossing['at'];
+			$finish = $crossing['role'] !== 'checkpoint';
+			$seconds = $finished ? $crossing['time'] : ($crossing['lapTime'] ?? $crossing['time']);
+		} else {
+			if($this->mode !== 'car' || ($events === null ? $this->delivery : ($events['delivery'] ?? null))) return null;
+			$split = $events === null ? $this->journeyClock?->split : ($events['journeyClock']['split'] ?? null);
+			if(!$split) return null;
+			$at = $split['at'];
+			$finish = $split['label'] === 'Journey finish';
+			$seconds = $split['seconds'];
+		}
+		$age = $this->time - $at;
+		return $age >= 0. && $age < 4. ? ['finish'=>$finish, 'seconds'=>$seconds, 'age'=>$age] : null;
+	}
+
 	/**
 	 * Report UI state without serializing the terrain cache.
 	 * @return array Authoring, camera and simulation diagnostics.

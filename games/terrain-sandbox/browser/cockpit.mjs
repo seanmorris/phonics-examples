@@ -396,6 +396,7 @@ export function activate({module, canvas})
 		const frame = json ? JSON.parse(json) : null;
 		module.drawTerrainMap(frame);
 		module.drawTerrainSpeedometer(frame);
+		module.drawCheckpoint(frame?.checkpoint);
 		draw(frame?.jet ? frame : null);
 	};
 

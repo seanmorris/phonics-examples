@@ -1380,6 +1380,63 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 	expect(samples.spent).toEqual(samples.dark);
 });
 
+test('the checkpoint readout wipes in, flashes the time, and clears after the finish', async({page}) => {
+	await page.setViewportSize({width: 960, height: 600});
+	await boot(page);
+	const world = fixture();
+	world.settings.waterLevel = -5;
+	world.landscape.recipe.worldSize = 512;
+	world.camera = {position: [0,15,0], yaw: Math.PI, pitch: -.35};
+	world.course = {gates: [
+		{role: 'start', kind: 'road', x: 0, y: 0, z: 8, yaw: 0, width: 32, height: 4, laps: 1},
+		{role: 'checkpoint', kind: 'road', x: 0, y: 0, z: 27, yaw: 0, number: 1},
+		{role: 'finish', kind: 'road', x: 0, y: 0, z: 120, yaw: 0}
+	]};
+	await load(page, world);
+	await press(page, 'car');
+	await expect.poll(async() => (await status(page)).mode).toBe('car');
+	const view = canvas(page);
+	await view.evaluate(el => el.terrainSandboxDebug.action({type: 'race-reset'}));
+	// Start on the grid facing the gates, regardless of the free camera's boarding direction.
+	await expect.poll(async() => {
+		const {car} = await status(page);
+		return car.z < 0 && Math.cos(car.yaw) > .99 && Math.abs(car.x) < 1;
+	}).toBe(true);
+	const panel = page.locator('.terrain-panel[open] > summary');
+	if(await panel.count()) await panel.click();
+	const banner = page.locator('[data-split-time]');
+	await expect(banner).toBeHidden();
+	await banner.evaluate(panel => {
+		const [title, time] = panel.querySelectorAll('canvas');
+		window.splitPhases = {};
+		new MutationObserver(() => {
+			if(panel.hidden) return;
+			const label = panel.getAttribute('aria-label').split(' ')[0];
+			const phases = window.splitPhases[label] ??= {};
+			if(title.style.clipPath.startsWith('inset(')) phases.wipeTitle = true;
+			if(time.style.clipPath.startsWith('inset(')) phases.wipeTime = true;
+			if(time.style.opacity === '0.25') phases.flash = true;
+			if(phases.flash && time.style.opacity === '1' && time.style.clipPath === 'none') phases.hold = true;
+		}).observe(panel, {subtree: true, attributes: true});
+	});
+	await view.evaluate(el => el.terrainSandboxDebug.keys({KeyW: true}));
+	try
+	{
+		await expect(banner).toHaveAttribute('aria-label', /^CHECKPOINT \d+:\d{2}\.\d{2}$/);
+		await expect(banner).toHaveAttribute('aria-label', /^FINISH \d+:\d{2}\.\d{2}$/);
+		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
+		await expect(banner).toBeVisible();
+		await expect(banner).toBeHidden({timeout: slow(20_000)});
+	}
+	finally
+	{
+		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
+	}
+	const phases = await page.evaluate(() => window.splitPhases);
+	expect(phases.CHECKPOINT.wipeTitle && phases.CHECKPOINT.wipeTime).toBe(true);
+	expect(phases.FINISH).toEqual({wipeTitle: true, wipeTime: true, flash: true, hold: true});
+});
+
 test('the local racer records checkpoint and finish splits in the packaged sandbox', async({page}) => {
 	await page.setViewportSize({width: 480, height: 300});
 
@@ -4745,6 +4802,7 @@ test('a Journey layer plots its own square and jumps to its surveyed checkpoints
 	try
 	{
 		await expect.poll(async() => (await status(page)).journeySplit?.label).toBe('Journey split');
+		await expect(page.locator('[data-split-time]')).toHaveAttribute('aria-label', /^CHECKPOINT /);
 	}
 	finally
 	{
