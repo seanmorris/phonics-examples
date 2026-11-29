@@ -379,5 +379,32 @@ foreach([['B','journey-fork'],['G','journey-cpu'],['C','journey-drive']] as [$st
 foreach(['F','G'] as $branch=>$leaf) {
 	$s->load($mid); $s->input(['actions'=>['journey-fork']],0.,1.); onward($s,$branch,$leaf);
 }
+// The inspector lists the real gates in the selected stage, even before the player boards it.
+$stops=null;
+$readStops=static function($id,$json) use(&$stops) {
+	$packet=json_decode($json,true,flags:JSON_THROW_ON_ERROR);
+	if(isset($packet['error'])) throw new RuntimeException($packet['error']);
+	$stops=$packet['checkpoints'] ?? $stops;
+};
+$atlas->request(['id'=>7,'span'=>16384,'plan'=>$plan,'stage'=>'G','survey'=>true],$s,$readStops);
+for($i=0;$i<20000 && $stops===null;$i++) $atlas->step($s,$readStops,true);
+networkCheck(is_array($stops),'The inspector receives the stored checkpoint list.');
+$finish=current(array_filter($stops,static fn($item)=>$item[1]===0 && $item[2]===4));
+networkCheck((bool)$finish,'A terminal stage offers its finish to the inspector.');
+$s->input(['actions'=>[['type'=>'journey-checkpoint','stage'=>'G','generation'=>$s->generation,'checkpoint'=>$finish[0]]]],0.,1.);
+settleNetwork($s);
+iterator_count($s->journeySigns->prepare($s->landscape,$s->journeyEndpoints()));
+networkCheck($s->journeySquare()==='G' && $s->mode==='car' && $s->journeyClock===null,'A checkpoint jump boards the inspected stage without crossing its gate.');
+foreach($stops as [$key,$square,$order]) {
+	$pose=$s->journeySigns->approach($key);
+	networkCheck($pose!==null,'The remote list and boarded road use identical gate locations.');
+	$action=['type'=>'journey-checkpoint','stage'=>'G','generation'=>$s->generation,'revision'=>$s->landscape->revision(),'checkpoint'=>$key];
+	$s->input(['actions'=>[$action]],0.,1.);
+	$car=$s->car->state();
+	networkCheck(hypot($car['x']-$pose[0],$car['z']-$pose[1])<.01 && cos($car['yaw']-$pose[2])>.999
+		&& $s->landscape->material($car['x'],$car['z'])==='road','Every listed checkpoint boards the forward approach on the pavement.');
+}
+$s->input(['actions'=>[['checkpoint'=>$stops[0][0],'revision'=>-1]+$action]],0.,1.);
+networkCheck($s->car->state()===$car,'A stale inspector selection cannot move the car.');
 $s->close();
 echo "Shared F reached through B and C with continuous car motion and pavement.\n";

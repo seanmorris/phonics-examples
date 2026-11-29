@@ -17,7 +17,7 @@ final class JourneySigns
 	private int $revision = -1;
 	private ?array $endpoints = null;
 	private ?\Generator $build = null;
-	public array $sites = [], $timingGates = [];
+	public array $sites = [], $timingGates = [], $checkpoints = [];
 	public int $version = 0;
 
 	/** Share one incremental survey between timing, signs and the minimap. */
@@ -25,7 +25,7 @@ final class JourneySigns
 	{
 		if($this->land !== $land || $this->revision !== $land->revision() || $this->endpoints !== $endpoints) {
 			$this->land = $land; $this->revision = $land->revision(); $this->endpoints = $endpoints;
-			$this->sites = $this->timingGates = [];
+			$this->sites = $this->timingGates = $this->checkpoints = [];
 			$this->build = self::layout($land,$endpoints);
 			$this->version++;
 		}
@@ -38,6 +38,7 @@ final class JourneySigns
 		$this->sites = $this->build->getReturn(); $this->build = null;
 		foreach($this->sites as $site)
 			if(in_array($site['kind'],['start','mile','finish'],true)) $this->timingGates[] = $site;
+		$this->checkpoints=self::checkpointList($this->timingGates);
 		$this->version++;
 	}
 
@@ -57,7 +58,7 @@ final class JourneySigns
 	}
 
 	/** Signed panels are scenery. Yield during long road scans so rebuilding a window can share the frame budget. */
-	public static function layout(Landscape $land,?array $endpoints=null): \Generator
+	public static function layout(Landscape $land,?array $endpoints=null,bool $timingOnly=false): \Generator
 	{
 		$recipe=$land->recipe(); $join=$recipe['join'] ?? null;
 		if(!$join && $endpoints===null) return yield from RoadWarnings::wrongWaySigns($land);
@@ -103,13 +104,19 @@ final class JourneySigns
 					}
 				return self::pose($roads[array_key_first($run)],0.);
 			};
+			// Board on the actual incoming curve, far enough back to see and cross the gantry.
+			$checkpoint=static function(float $station,?array &$gantries=null) use($at): array {
+				$before=$at(max(0.,$station-40.));
+				[$x,,$z]=$before['position']; [$hx,$hz]=$before['heading'];
+				return $at($station,$gantries)+['approach'=>[$x,$z,atan2($hx,$hz)]];
+			};
 			// Only the actual outer road ends carry banners. A new run at a fork or a hidden
 			// road chunk may have no predecessor or successor in this view.
 			$inset=min(self::END_INSET,.5*$length);
 			[$startX,,$startZ]=$roads[$root]['points'][0];
 			if($endpoints['start'] && !isset($incoming[$a]) && abs($startX-($squares[0][0]-$half))<1.
 				&& abs($startZ-$squares[0][1])<=$half && $roads[$root]['material']==='road')
-				$sites['start:'.$a]=['kind'=>'start']+$at($inset,$gantries);
+				$sites['start:'.$a]=['kind'=>'start','square'=>0]+$checkpoint($inset,$gantries);
 			if(!$next && $roads[$id]['material']==='road' && !isset($sites['finish:'.$b])) {
 				[$endX,,$endZ]=$roads[$id]['points'][array_key_last($roads[$id]['points'])];
 				foreach($endpoints['finishes'] as $square) {
@@ -117,11 +124,11 @@ final class JourneySigns
 					$bulb=JourneyRoad::atTurnaround($endX,$cx+$half);
 					if((!$bulb && abs($endX-($cx+$half))>=1.) || abs($endZ-$cz)>$half) continue;
 					$offset=$bulb ? min(JourneyRoad::FINISH_GATE,$length*.5) : $inset;
-					$sites['finish:'.$b]=['kind'=>'finish','square'=>$square]+$at($length-$offset);
+					$sites['finish:'.$b]=['kind'=>'finish','square'=>$square]+$checkpoint($length-$offset);
 					break;
 				}
 			}
-			if(count($next)>1) {
+			if(!$timingOnly && count($next)>1) {
 				if(count($next)===2 && !isset($forks[$b])) {
 					$forks[$b]=true;
 					$post=yield from self::forkPost($land,$roads,$next,$ends,$outgoing,$at($length));
@@ -149,14 +156,45 @@ final class JourneySigns
 					foreach($junctions as $junction) if($junction>$station) {
 						$goal=$junction; $caption='junction'; break;
 					}
-					$pose=$at($station,$gantries);
+					$pose=$checkpoint($station,$gantries);
 					$sites['mile:'.self::node($pose['position'])]=['kind'=>'mile','square'=>$square,
 						'fraction'=>$fraction,'remaining'=>$goal-$station,'caption'=>$caption]+$pose;
 				}
 			}
 			yield;
 		}
+		if($timingOnly) return array_values($sites);
 		return [...array_values($sites),...(yield from RoadWarnings::wrongWaySigns($land,$gantries))];
+	}
+
+	private static function checkpointId(array $gate): string
+	{
+		return $gate['kind'].'/'.($gate['square'] ?? 0).'/'.self::node($gate['position']);
+	}
+
+	/** Distinguish both incoming arms even when their mileage signs describe the same fraction. */
+	public static function checkpointList(array $gates): array
+	{
+		$stops=[];
+		foreach($gates as $gate) {
+			$z=$gate['position'][2];
+			$square=$gate['square'] ?? 0;
+			$order=match($gate['kind']) {
+				'start'=>0, 'finish'=>4, 'mile'=>(int)round(4*$gate['fraction']), default=>null
+			};
+			if($order===null) continue;
+			$stops[]=['id'=>self::checkpointId($gate),'square'=>$square,'order'=>$order,'z'=>$z];
+		}
+		usort($stops,static fn($a,$b)=>[$a['square'],$a['order'],$a['z'],$a['id']] <=> [$b['square'],$b['order'],$b['z'],$b['id']]);
+		return array_map(static fn($s)=>[$s['id'],$s['square'],$s['order']],$stops);
+	}
+
+	public function approach(string $id): ?array
+	{
+		foreach($this->timingGates as $gate) {
+			if(self::checkpointId($gate)===$id) return $gate['approach'];
+		}
+		return null;
 	}
 
 	/** A single outgoing road continues the same arm, including across a join from an unrelated side road. */

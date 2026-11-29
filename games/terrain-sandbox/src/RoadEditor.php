@@ -511,7 +511,7 @@ final class RoadEditor
 	/** Send road records at revision boundaries and working geometry only when an editor input changes it. */
 	public function packet(Session $s, bool $includeRoads = true): ?array
 	{
-		if(!$this->open && !isset($s->landscape->recipe()['join'])) return null;
+		if(!$this->open && !$s->journeySquare() && !isset($s->landscape->recipe()['join'])) return null;
 		$this->sync($s);
 		$defaults = $this->defaults($s);
 		if(!$this->catalog && $this->sent === $this->sequence && $this->lastSketch === $s->road && $this->lastDefaults === $defaults) return null;

@@ -53,6 +53,8 @@ function markup(options)
 		background:#12271f;color:#e7f0df;font:13px/1.5 ui-monospace,monospace;border:1px solid #60796b;border-radius:4px;padding:8px}
 	.journey-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 	.journey-footer{position:sticky;bottom:-16px;z-index:1;margin:0 0 -10px;padding:9px 0;background:#19362b;border-top:1px solid #496352}.journey-footer p:not(:empty){margin-top:5px}.journey-planner details .journey-actions{margin:8px 10px 10px}
+	.journey-checkpoints{display:flex;gap:6px;align-items:end;flex-wrap:wrap;margin-top:6px}
+	.journey-checkpoints label{flex:1;min-width:9em}
 	.journey-actions [data-action=journey-build]{background:#e4bf7a;color:#16271d;border-color:#efd69f;font-weight:700}
 	.journey-planner [data-journey-error]{color:#ffd2a5}
 	.journey-footer progress{width:100%;height:10px;margin-top:7px;accent-color:#e4bf7a}
@@ -103,6 +105,8 @@ function markup(options)
 	<button type="button" data-action="journey-drive" hidden>Drive from west edge</button>
 	<button type="button" data-action="journey-fork" hidden>Drive from fork</button>
 	<button type="button" data-action="journey-cpu" hidden>Watch journey driver</button></div>
+	<div class="journey-checkpoints" data-checkpoint-controls hidden><label class="terrain-field">Checkpoint<select data-journey-checkpoint></select></label>
+	<button type="button" data-action="journey-checkpoint">Jump to checkpoint</button></div>
 	<progress data-journey-meter aria-label="Journey build progress" hidden></progress>
 	<p class="terrain-note" data-journey-progress role="status"></p></div></div>`;
 }
@@ -193,6 +197,8 @@ function mount(frame, canvas, signal, roadMap)
 
 	const map = el('[data-journey-map]'), pins = el('[data-pins]');
 	const info = el('[data-map-status]'), survey = el('[data-survey-road]');
+	const stopPicker = el('[data-journey-checkpoint]'), stopControls = el('[data-checkpoint-controls]');
+	let stopKey = '';
 
 	const outline = el('[data-outline]'), outlineBox = el('[data-journey-outline]');
 	const pages = frame.querySelector('.lab-pages');
@@ -564,7 +570,7 @@ function mount(frame, canvas, signal, roadMap)
 
 		const scope = network()
 			? JSON.stringify(
-				[planRevision,span,active ? (state.recipe.join?.version ?? (state.recipe.join ? 1 : 2)) : 2]
+				[planRevision,span,active ? (state.recipe.join?.version ?? (state.recipe.join ? 1 : 2)) : null]
 			)
 			: null;
 
@@ -630,18 +636,34 @@ function mount(frame, canvas, signal, roadMap)
 		return true;
 	}
 
-	function drawMap(target, entry, route, path)
+	function drawMap(target, entry, route, path, square = null)
 	{
 		const ctx = target.getContext('2d'), size = target.width;
 		ctx.clearRect(0, 0, size, size);
 
 		if(!entry) return;
 
-		ctx.drawImage(entry.image, 0, 0, size, size);
-		const scale = size/entry.extent, span = route.params.span;
+		const span = route.params.span, viewSpan = square ? span : entry.extent;
+		const x = square?.x ?? 0, z = square?.z ?? 0;
+		const pixels = entry.image.width / entry.extent, side = viewSpan * pixels;
+
+		ctx.drawImage(
+			entry.image
+			, (entry.extent/2 + x - viewSpan/2)*pixels
+			, (entry.extent/2 + z - viewSpan/2)*pixels
+			, side
+			, side
+			, 0
+			, 0
+			, size
+			, size
+		);
+
+		const scale = size/viewSpan;
 		ctx.save();
 		ctx.translate(size/2, size/2);
 		ctx.scale(scale, scale);
+		ctx.translate(-x, -z);
 		ctx.lineJoin = ctx.lineCap = 'round';
 
 		const stroke = road => {
@@ -712,6 +734,8 @@ function mount(frame, canvas, signal, roadMap)
 
 		if(data.roads) entry.path = roadPath(data.roads);
 
+		entry.checkpoints = data.checkpoints;
+
 		cache.set(signature, entry);
 
 		if(cache.size>18)cache.delete(cache.keys().next().value);
@@ -767,7 +791,7 @@ function mount(frame, canvas, signal, roadMap)
 
 			const thumbnail = document.createElement('canvas');
 			thumbnail.width = thumbnail.height = 72;
-			drawMap(thumbnail, entry, route, path);
+			drawMap(thumbnail, entry, route, path, squares(entry, route)[0]);
 			card.thumb.replaceChildren(thumbnail);
 			card.key = route.signature;
 			card.path = path;
@@ -869,6 +893,36 @@ function mount(frame, canvas, signal, roadMap)
 		return {generation: state.generation};
 	}
 
+	function checkpointOptions()
+	{
+		const selected = driveSelection(false);
+		const local = !network() || stage === state?.journeySquare;
+		const items = !selected ? [] : (local ? state.journeyCheckpoints : current?.checkpoints) ?? [];
+		const stops = network() ? items.filter(([,square]) => square === 0) : items;
+		const scope = [state?.generation, stage, layout.value].join('/');
+		const signature = JSON.stringify([scope, stops]);
+
+		if(signature === stopKey) return;
+
+		stopKey = signature;
+		stopControls.hidden = !stops.length;
+		const previous = stopPicker.value;
+		const labels = ['Start', '¼ checkpoint', '½ checkpoint', '¾ checkpoint', 'Finish'];
+
+		const options = stops.map(([id, square, order]) => {
+			const peers = stops.filter(([,s,o]) => s === square && o === order);
+			const branch = peers.length > 1 ? ' · approach ' + (peers.findIndex(([key]) => key === id) + 1) : '';
+			const branchNames = layout.value === 'divide' ? ['Departure','Left','Right'] : ['Departure','Destination'];
+			const area = !network() ? branchNames[square] + ' · ' : '';
+
+			return new Option(area + labels[order] + branch, id);
+		});
+
+		stopPicker.replaceChildren(...options);
+
+		if(options.some(o => o.value === previous)) stopPicker.value = previous;
+	}
+
 	function driveButtons()
 	{
 		for(const [key,fork] of [['journey-drive',false],['journey-fork',true]])
@@ -894,7 +948,12 @@ function mount(frame, canvas, signal, roadMap)
 		const enabled = panel.open && !tab.hidden && !document.hidden;
 		const next = enabled && !busy ? spec() : null;
 
-		if(enabled===visible && (next?.signature ?? '')===key)return;
+		if(enabled===visible && (next?.signature ?? '')===key)
+		{
+			if(enabled) checkpointOptions();
+
+			return;
+		}
 
 		visible = enabled;
 		key = next?.signature ?? '';
@@ -905,6 +964,9 @@ function mount(frame, canvas, signal, roadMap)
 		id = ++serial;
 		pending = {id};
 		current = cache.get(key);
+
+		if(enabled) checkpointOptions();
+
 		draw();
 		describe();
 		pins.replaceChildren();
@@ -919,11 +981,13 @@ function mount(frame, canvas, signal, roadMap)
 		);
 
 		if(!current)timer = setTimeout(() => {pending = {id,...next.params};}, 100);
+		else requestMissingCheckpoints();
 
 		queueThumbnails();
 	}
 
-	on(survey, 'click', () => {
+	function surveyRoads()
+	{
 		if(!request||!current)return;
 
 		thumbnailJob = null;
@@ -931,7 +995,14 @@ function mount(frame, canvas, signal, roadMap)
 		surveying = !surveying;
 		pending = surveying ? {id,...request.params,survey: true} : {id};
 		describe();
-	});
+	}
+	on(survey, 'click', surveyRoads);
+
+	function requestMissingCheckpoints()
+	{
+		// A loaded network can have an inspected stage's chart before its roads have been surveyed.
+		if(current && !current.checkpoints && !request.live && network() && driveSelection(false)) surveyRoads();
+	}
 
 	function receive(token, json)
 	{
@@ -979,12 +1050,18 @@ function mount(frame, canvas, signal, roadMap)
 		{
 			if(!data.size) current.path = roadPath(data.roads);
 
+			if(data.checkpoints) current.checkpoints = data.checkpoints;
+
 			surveying = false;
 		}
 
 		draw();
 		placePins(request);
 		describe();
+		checkpointOptions();
+
+		if(data.size) requestMissingCheckpoints();
+
 		queueThumbnails();
 	}
 
@@ -1053,6 +1130,9 @@ function mount(frame, canvas, signal, roadMap)
 		))) planRevision++;
 
 		const shared = shareBuiltRoads();
+
+		if(panel.open && !tab.hidden && previous?.journeySignVersion !== next.journeySignVersion) checkpointOptions();
+
 		const location = next.journeyArrival ?? next.journeySquare;
 
 		if(location && plan?.plan===source.value && (oldPlan?.plan!==plan.plan
@@ -1099,6 +1179,14 @@ function mount(frame, canvas, signal, roadMap)
 		, sync
 		, receive
 		, driveSelection
+
+		, checkpointSelection(){
+			const selection = driveSelection(false);
+
+			return selection && !stopControls.hidden && stopPicker.value
+				? {...selection, revision: state.revision, checkpoint: stopPicker.value}
+				: null;
+		}
 
 		, adopt(id, loaded){history.length = 0;stage = id;lastGraphicPlan = null;if(loaded)planRevision++;}
 

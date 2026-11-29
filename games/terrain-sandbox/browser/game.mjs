@@ -725,6 +725,12 @@ export function activate({module, canvas, session, services})
 				journeyProgress.textContent = 'Preparing the route before the drive…';
 				push({type, west: value('west'), destinations, span: Number(value('span')), ...network});
 			}
+			else if(type === 'journey-checkpoint')
+			{
+				const selection = planner.checkpointSelection();
+
+				if(selection) push({type, ...selection});
+			}
 			else if(type === 'journey-cpu' && latest?.journeyDriver) push('journey-take-wheel');
 			else if(type === 'journey-drive' || type === 'journey-fork' || type === 'journey-cpu')
 			{

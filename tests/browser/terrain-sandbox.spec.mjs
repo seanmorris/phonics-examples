@@ -4693,3 +4693,70 @@ test('a landscape journey boards the car on the western road and offers signed b
 	expect((await status(page)).journeyViews).toHaveLength(3);
 	expect(await view.evaluate(el => el.getContext('webgl2').getError())).toBe(0);
 });
+
+test('a Journey layer plots its own square and jumps to its surveyed checkpoints', async({page}) => {
+	test.setTimeout(slow(120_000));
+	await page.setViewportSize({width: 1100, height: 800});
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	const points = [[-18432,5,-2048],[-10240,5,4096],[-2048,5,4096],[8192,5,4096],[18432,5,4096]];
+
+	const roads = points.slice(1).map((p, i) => ({
+		type: 'road'
+		, points: [points[i], p]
+		, width: 28
+		, shoulder: 18
+		, stationSpacing: 8
+	}));
+
+	const doc = fixture({history: [roads], revision: 1});
+	const r = doc.landscape.recipe;
+	r.worldSize = 16384;
+	r.waterLevel = doc.settings.waterLevel = -24;
+	r.join = {version: 2, span: 16384, destinations: [{...r, preset: 'rolling-prairie'}]};
+	doc.journeyNetwork = {plan: 'A coast -> B\nB rolling-prairie', square: 'A'};
+	await load(page, doc);
+	const picker = await field(page, '[data-journey-checkpoint]');
+	await expect(picker.locator('option')).toHaveText(['Start','¼ checkpoint','½ checkpoint','¾ checkpoint']);
+	const thumb = page.locator('[data-square="A"] .journey-thumb canvas');
+	await thumb.scrollIntoViewIfNeeded();
+
+	// Halfway along the square's X axis the known bend is three quarters of the way down (+4096 m).
+	await expect.poll(() => thumb.evaluate(c => {
+		const {data} = c.getContext('2d').getImageData(c.width/2-2, .75*c.height-2, 5, 5);
+
+		for(let at = 0; at<data.length; at += 4)
+			if(data[at]>210 && data[at+1]>168 && data[at+1]<225 && data[at+2]<140) return true;
+
+		return false;
+	})).toBe(true);
+
+	await picker.selectOption({label: '¾ checkpoint'});
+	await control(page, 'journey-checkpoint').click();
+	await expect.poll(async() => (await status(page)).mode).toBe('car');
+	const boarded = await status(page);
+	expect(boarded.journeySquare).toBe('A');
+	expect(boarded.car.z).toBeCloseTo(4096, 1);
+	expect(boarded.car.yaw).toBeCloseTo(Math.PI/2, 2);
+	expect(boarded.journeySplit).toBeNull();
+	const view = canvas(page);
+	await view.evaluate(el => el.terrainSandboxDebug.keys({KeyW: true}));
+
+	try
+	{
+		await expect.poll(async() => (await status(page)).journeySplit?.label).toBe('Journey split');
+	}
+	finally
+	{
+		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
+	}
+	await page.locator('[data-stage-picker]').selectOption('B');
+	await expect(picker.locator('option')).toContainText(['¼ checkpoint','½ checkpoint','¾ checkpoint','Finish'],
+		{timeout: slow(60_000)});
+	await picker.selectOption({label: 'Finish'});
+	await control(page, 'journey-checkpoint').click();
+	await expect.poll(async() => (await status(page)).journeySquare, {timeout: slow(60_000)}).toBe('B');
+	const terminal = await status(page);
+	expect(terminal.car.x).toBeGreaterThan(7800);
+	expect(terminal.journeySplit).toBeNull();
+});

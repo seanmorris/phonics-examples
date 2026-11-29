@@ -538,6 +538,7 @@ final class Session
 	private ?JourneyHighways $highways = null, $driveHighways = null;
 	private ?array $journeyBuildProgress = null;
 	private ?string $boardingStage = null;
+	private ?array $boardingCheckpoint = null;
 	private bool $boardingFork = false, $boardingCPU = false;
 	private array $journeyEntrances = [], $journeyViews = [], $preparedViews = [];
 	private ?string $journeyBuildPhase = null;
@@ -570,9 +571,11 @@ final class Session
 	public function journeySquare(): ?string { return $this->square; }
 	public function journeyViewpoints(): array { return $this->journeyViews; }
 	public function journeyEndpoints(): ?array { return $this->network?->endpoints[$this->square] ?? null; }
-	public function preparedJourneyRoads(string $stage): ?array
+	public function preparedJourneyRoads(string $stage,?array &$checkpoints=null): ?array
 	{
-		return $this->nextSquare===$stage ? $this->onwardReady?->roadRecords() : null;
+		if($this->nextSquare!==$stage || !$this->onwardReady) return null;
+		$checkpoints=$this->onwardSigns?->checkpoints;
+		return $this->onwardReady->roadRecords();
 	}
 	public function journeyVersion(): int { return $this->driveHighways?->version ?? 2; }
 	public function journeyPlan(): ?string { return $this->network?->plan; }
@@ -726,7 +729,10 @@ final class Session
 				$this->surfaceLayers = $this->materialPreset = $this->paint = null;
 				$this->switchPresetLook($previous,$next->recipe()['preset']);
 				$this->preparing = false;
-				$this->driveJourney($this->boardingFork,$this->boardingCPU);
+				$pose=null;
+				if($this->boardingCheckpoint) [$this->journeySigns,$pose]=$this->boardingCheckpoint;
+				$this->driveJourney($this->boardingFork,$this->boardingCPU,$pose);
+				$this->boardingCheckpoint=null;
 				$this->boardingCPU=false;
 				$this->boardingStage=null; $this->boardingFork=false;
 			}
@@ -1807,7 +1813,7 @@ final class Session
 	private function action(mixed $action): void
 	{
 		if(!is_array($action)) $action = ['type' => $action];
-		if($this->preparing && in_array($action['type'] ?? '', ['undo','redo','generate','load','road-apply','journey-build','journey-drive','journey-fork','journey-cpu'], true))
+		if($this->preparing && in_array($action['type'] ?? '', ['undo','redo','generate','load','road-apply','journey-build','journey-drive','journey-fork','journey-cpu','journey-checkpoint'], true))
 		throw new \RuntimeException('Preparing the previous terrain edit. Please wait.');
 		if($this->picking && in_array($action['type'] ?? '', ['undo','redo','road-apply','save'], true))
 		{ $this->message = 'Finding the ground for the previous click. Please wait.'; return; }
@@ -2039,14 +2045,22 @@ final class Session
 					$this->message='You have the wheel.';
 				}
 				break;
-			case 'journey-drive': case 'journey-fork': case 'journey-cpu':
+			case 'journey-drive': case 'journey-fork': case 'journey-cpu': case 'journey-checkpoint':
 				if(isset($action['generation']) && $action['generation']!==$this->generation) break;
 				$fork=$type==='journey-fork'; $cpu=$type==='journey-cpu';
 				if($cpu && (!$this->canWatchJourney() || $this->journeyDriver || ($this->journeyClock?->brakingTime($this->time) ?? 0.)>0.)) break;
+				$checkpoint=$type==='journey-checkpoint' ? ($action['checkpoint'] ?? '') : null;
+				if($checkpoint!==null && (!is_string($checkpoint) || $checkpoint==='')) break;
 				$stage=$action['stage'] ?? $this->square;
 				if($stage!==null && (!isset($this->network->nodes[$stage]) || ($fork && count($this->network->nodes[$stage]['exits'])!==2))) break;
 				if($stage===$this->square) {
-					if($cpu && $this->mode==='car') $this->startJourneyDriver();
+					if($checkpoint!==null) {
+						if(($action['revision'] ?? null)!==$this->landscape->revision()) break;
+						$this->journeySigns->update($this->landscape,$this->journeyEndpoints());
+						$pose=$this->journeySigns->approach($checkpoint);
+						if($pose!==null) $this->driveJourney(false,false,$pose);
+						else $this->message='That checkpoint has changed.';
+					} elseif($cpu && $this->mode==='car') $this->startJourneyDriver();
 					elseif(isset($this->journeyEntrances[$fork?'fork':'west'])) $this->driveJourney($fork,$cpu);
 					break;
 				}
@@ -2057,9 +2071,18 @@ final class Session
 				$this->boardingStage=$stage; $this->boardingFork=$fork; $this->boardingCPU=$cpu;
 				$this->preparing=true;
 				$this->message="Opening stage {$stage}…";
-				$this->roadWork=(function() use($next,$highways,$stage) {
+				$this->roadWork=(function() use($next,$highways,$stage,$checkpoint) {
 					try {
 						$this->preparedViews=yield from $highways->build($next,$stage,from:$this->square,active:$this->landscape);
+						if($checkpoint!==null) {
+							$signs=new JourneySigns;
+							yield from $signs->prepare($next,$this->network->endpoints[$stage]);
+							$pose=$signs->approach($checkpoint);
+							$highWater=$next->recipe()['waterLevel']+$this->water->heightRange()[1]-$this->water->level();
+							if(!$pose || !$this->car->checkedSite($next,$highWater,$pose[0],$pose[1],$pose[2],[]))
+								throw new \RuntimeException('This checkpoint no longer has a dry approach.');
+							$this->boardingCheckpoint=[$signs,$pose];
+						}
 						yield from $this->prepareExits($highways, $stage);
 						$this->journeyReady=$next;
 					} finally { if($this->journeyReady!==$next) $next->close(); }
@@ -2755,9 +2778,9 @@ final class Session
 		$this->weather->startFinale($this->journeyClock->split['at'],...$site);
 	}
 
-	private function driveJourney(bool $fork,bool $cpu=false): void
+	private function driveJourney(bool $fork,bool $cpu=false,?array $checkpoint=null): void
 	{
-		$pose = $this->journeyEntrances[$fork ? 'fork' : 'west'] ?? null;
+		$pose = $checkpoint ?? $this->journeyEntrances[$fork ? 'fork' : 'west'] ?? null;
 		$site = $pose === null ? null : $this->car->checkedSite($this->landscape,$this->water->heightRange()[1],
 			$pose[0],$pose[1],$pose[2],$this->course->posts());
 		if($site === null) { $this->message = 'This highway entrance has no dry pavement.'; return; }
@@ -2773,8 +2796,8 @@ final class Session
 		$this->lamps->reset();
 		$this->mode = 'car'; $this->paused = false; $this->boarding++;
 		$this->chase->board($this->camera,$this->car->state(),$this->landscape);
-		$this->message = $fork ? 'Choose either branch at the fork.' : ($this->square===null
-			? 'Drive east to the landscape junction.' : "Driving from the west edge of {$this->square}.");
+		$this->message = $checkpoint ? 'Driving from the selected checkpoint.' : ($fork ? 'Choose either branch at the fork.' : ($this->square===null
+			? 'Drive east to the landscape junction.' : "Driving from the west edge of {$this->square}."));
 		if($cpu) $this->startJourneyDriver();
 		$this->dirty = true;
 	}
@@ -3148,7 +3171,7 @@ final class Session
 		} catch(\Throwable $error) {
 			$this->roadWork = null;
 			$this->journeyBuildPhase = null; $this->journeyBuildProgress=null;
-			$this->boardingStage=null; $this->boardingFork=$this->boardingCPU=false;
+			$this->boardingCheckpoint=null; $this->boardingStage=null; $this->boardingFork=$this->boardingCPU=false;
 			$this->buildingNetwork = null;
 			$this->preparing = false;
 			$this->roadEditor->applyResult($error->getMessage());
@@ -3622,6 +3645,7 @@ final class Session
 			}
 		}
 		return ['journeyBraking'=>$this->mode === 'car' && ($this->journeyClock?->brakingTime($this->time) ?? 0.) > 0.,
+			'journeySignVersion'=>$this->journeySigns->version,'journeyCheckpoints'=>$this->journeySigns->checkpoints,
 			'journeySplit'=>$this->mode === 'car' && !$this->delivery && !$this->course->count() ? $this->journeyClock?->split : null,
 			'journeyBuildProgress'=>$this->journeyBuildProgress,'journeyBuildPhase'=>$this->journeyBuildPhase,'journeySurveying'=>$this->onwardWork ? $this->nextSquare : null,
 			'journeyWaiting'=>$this->transfer && $this->onwardWork!==null,'journeyReady'=>$this->onwardReady ? $this->nextSquare : null,'journeyBranch'=>$branch,'journeyArrival'=>$arrival,'journeyViews'=>$this->journeyViews,'journeySquare'=>$this->square,'journeyExits'=>$this->network?->nodes[$this->square]['exits'] ?? [],'journeyHasFork'=>$junction!==null,'journeyForkAhead'=>$nearFork,'mode' => $this->mode,'paused' => $this->paused,'menu' => $this->menu,'menuRow' => $this->menuRow,

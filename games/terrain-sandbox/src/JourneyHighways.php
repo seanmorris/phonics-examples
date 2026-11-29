@@ -125,7 +125,9 @@ final class JourneyHighways
 						$roads[]=gzdeflate(json_encode($road,JSON_PRESERVE_ZERO_FRACTION|JSON_THROW_ON_ERROR),1);
 						yield;
 					}
-					$this->prepared[$id]=['roads'=>$roads,'views'=>$views];
+					$stops=$this->windows[$id]['checkpoints'] ?? JourneySigns::checkpointList(
+						yield from JourneySigns::layout($land,$this->network->endpoints[$id],true));
+					$this->prepared[$id]=['roads'=>$roads,'views'=>$views,'checkpoints'=>$stops];
 				}
 				if($first) { $departureViews=$views; $this->generated[$departure]=$departure->revision(); }
 			} finally { if(!$first) $land->close(); }
@@ -141,24 +143,29 @@ final class JourneyHighways
 	}
 
 	/** The map can draw a completed window directly from its control points, without grading it again. */
-	public function completedRoads(string $id,?string $from=null,?Landscape $active=null): ?array
+	public function completedRoads(string $id,?string $from=null,?Landscape $active=null,?array &$checkpoints=null): ?array
 	{
 		$window=$this->windows[$id] ?? null;
 		$custom=$this->customSource($id,$from,$active);
-		if($custom===null && isset($this->prepared[$id]) && ($window===null || $window['source']!==null))
+		if($custom===null && isset($this->prepared[$id]) && ($window===null || $window['source']!==null)) {
+			$checkpoints=$this->prepared[$id]['checkpoints'];
 			return array_map(self::unpackRoad(...),$this->prepared[$id]['roads']);
+		}
 		if($window===null) return null;
-		if($window['source']===null) return $custom===null ? $window['roads'] : null;
-		return $custom && $window['source']->get()===$custom && $window['revision']===$custom->revision() ? $window['roads'] : null;
+		if($window['source']===null ? $custom!==null
+			: (!$custom || $window['source']->get()!==$custom || $window['revision']!==$custom->revision())) return null;
+		$checkpoints=$window['checkpoints'];
+		return $window['roads'];
 	}
 
 	/** A live incoming window carries the player's actual pavement, including applied road edits. */
-	public function build(Landscape $land,string $id,?callable $report=null,?string $from=null,?Landscape $active=null): \Generator
+	public function build(Landscape $land,string $id,?callable $report=null,?string $from=null,?Landscape $active=null,?array &$checkpoints=null): \Generator
 	{
 		if(isset($this->prepared[$id]) && $this->customSource($id,$from,$active)===null) {
 			foreach($this->prepared[$id]['roads'] as $bytes) yield from $land->queueSteps(self::unpackRoad($bytes));
 			$land->commit();
 			$this->generated[$land]=$land->revision();
+			$checkpoints=$this->prepared[$id]['checkpoints'];
 			return $this->prepared[$id]['views'];
 		}
 		$r=$land->recipe();
@@ -217,7 +224,8 @@ final class JourneyHighways
 		unset($view);
 		if(!$custom) $this->generated[$land]=$land->revision();
 		unset($this->windows[$id]);
-		$this->windows[$id]=['roads'=>$land->roadRecords(),'source'=>$custom ? \WeakReference::create($custom) : null,'revision'=>$custom?->revision()];
+		$checkpoints=JourneySigns::checkpointList(yield from JourneySigns::layout($land,$this->network->endpoints[$id],true));
+		$this->windows[$id]=['roads'=>$land->roadRecords(),'checkpoints'=>$checkpoints,'source'=>$custom ? \WeakReference::create($custom) : null,'revision'=>$custom?->revision()];
 		if(count($this->windows)>6) unset($this->windows[array_key_first($this->windows)]);
 		return $base['views'];
 	}

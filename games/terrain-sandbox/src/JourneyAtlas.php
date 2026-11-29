@@ -13,7 +13,7 @@ final class JourneyAtlas
 	public bool $needsChart = false;
 	private int $id = 0;
 	private ?string $plan=null;
-	private ?array $completedRoads=null;
+	private ?array $completedRoads=null, $checkpoints=null;
 
 	public function cancel(): void
 	{
@@ -21,7 +21,7 @@ final class JourneyAtlas
 		$this->draft?->close();
 		$this->draft = null;
 		$this->plan=null;
-		$this->completedRoads=null;
+		$this->completedRoads=$this->checkpoints=null;
 		$this->needsChart = $this->live = $this->departure = false;
 	}
 
@@ -48,9 +48,9 @@ final class JourneyAtlas
 					$recipe=$highways->recipe($id);
 					$from=$active ? $session->journeySquare() : null;
 					$previous=$active ? $session->landscape : null;
-					$this->completedRoads=($active ? $session->preparedJourneyRoads($id) : null) ?? $highways->completedRoads($id,$from,$previous);
+					$this->completedRoads=($active ? $session->preparedJourneyRoads($id,$this->checkpoints) : null) ?? $highways->completedRoads($id,$from,$previous,$this->checkpoints);
 					if($this->completedRoads!==null && !empty($request['survey'])) {
-						$result($this->id,json_encode(['roads'=>self::roads($this->completedRoads)],JSON_THROW_ON_ERROR));
+						$result($this->id,json_encode(['roads'=>self::roads($this->completedRoads),'checkpoints'=>$this->checkpoints],JSON_THROW_ON_ERROR));
 						$this->cancel();
 						return;
 					}
@@ -66,7 +66,7 @@ final class JourneyAtlas
 					$report=function(string $phase) use ($result) {
 						$result($this->id,json_encode(['phase'=>$phase],JSON_THROW_ON_ERROR));
 					};
-					$this->work=$highways ? $highways->build($this->draft,$id,$report,$from,$previous)
+					$this->work=$highways ? $highways->build($this->draft,$id,$report,$from,$previous,$this->checkpoints)
 						: JourneyRoad::build($this->draft,report:$report);
 					return;
 				}
@@ -85,7 +85,7 @@ final class JourneyAtlas
 			$deadline = hrtime(true)+($stationary ? 4500000 : 1200000);
 			while($this->work->valid() && hrtime(true)<$deadline) $this->work->next();
 			if($this->work->valid()) return;
-			$result($this->id,json_encode(['roads'=>self::roads($this->draft->roadRecords())],JSON_THROW_ON_ERROR));
+			$result($this->id,json_encode(['roads'=>self::roads($this->draft->roadRecords()),'checkpoints'=>$this->checkpoints],JSON_THROW_ON_ERROR));
 			if($this->departure) {
 				$session->rememberJourneySurvey($this->draft,$this->work->getReturn(),$this->plan);
 				$this->draft = null;
@@ -120,6 +120,7 @@ final class JourneyAtlas
 		if($span === null) return;
 		$origins = isset($r['join']) ? JoinedTerrain::origins($r['join']['span'],count($r['join']['destinations'])) : [[0.,0.]];
 		$map = ['size'=>$size,'extent'=>$span,'pins'=>array_map(static fn($p)=>[.5+$p[0]/$span,.5+$p[1]/$span],$origins)];
+		if($this->checkpoints!==null) $map['checkpoints']=$this->checkpoints;
 		if($this->completedRoads!==null) $map['roads']=self::roads($this->completedRoads);
 		$result($this->id,json_encode($map,JSON_THROW_ON_ERROR));
 		$this->cancel();
