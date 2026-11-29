@@ -30,8 +30,10 @@ final class Car
 	private float $x = 0, $y = 0, $z = 0, $yaw = 0, $pitch = 0, $roll = 0;
 	private float $speed = 0, $steering = 0, $spin = 0, $rearSpin = 0;
 	private CarGearbox $gearbox;
-	// Contact effects ignore sub-scrub motion. Rubber density rises linearly with slip speed (m/s).
-	private const MIN_TIRE_SLIP = .16, FULL_MARK_SLIP = 18.;
+	// Skip contact effects below the dust emission threshold (m/s).
+	private const MIN_TIRE_SLIP = .16;
+	// Lateral scrub allowance as a fraction of ground speed, then sliding speeds (m/s) for visible rubber.
+	private const ROLLING_SCRUB = .15, MARK_ONSET = 2.25, FULL_MARK_SLIP = 18.;
 	private float $squeal = 0.;
 	/** Dry, loose tire contacts this step: world x/y/z, outward side, emission strength. */
 	public array $dustContacts = [], $skidContacts = [];
@@ -503,15 +505,27 @@ final class Car
 			$side = -$this->speed*sin($this->drift);
 			$frontSide = ($side + $rotation/$dt*self::WHEELBASE)*cos($this->steering) - $along*sin($this->steering);
 			$brakeSlip = $this->speed*$brakeRatio;
-			$this->tireEffects($land,$waterLevel,$support[4],hypot($frontSide,$brakeSlip),
-				hypot($side,$handbrake ? $along : $spinSlip-$brakeSlip),$boost);
+			$this->tireEffects($land,$waterLevel,$support[4],$frontSide,$brakeSlip,$side,$handbrake ? $along : $spinSlip-$brakeSlip,$boost);
 		}
 		return true;
 	}
 
-	private function tireEffects(Landscape $land, float $water, array $heights, float $front, float $rear, float $boost): void
+	private static function markStrength(float $side, float $longitudinal, float $scrub): float
 	{
+		$sliding = hypot(max(0.,abs($side)-$scrub),$longitudinal);
+		$t = max(0.,min(1.,($sliding-self::MARK_ONSET)/(self::FULL_MARK_SLIP-self::MARK_ONSET)));
+		return $t*$t;
+	}
+
+	private function tireEffects(Landscape $land, float $water, array $heights, float $frontSide, float $frontLong,
+		float $rearSide, float $rearLong, float $boost): void
+	{
+		$front = hypot($frontSide,$frontLong);
+		$rear = hypot($rearSide,$rearLong);
 		if(max($front,$rear) < self::MIN_TIRE_SLIP && $boost < .05) return;
+		$scrub = self::ROLLING_SCRUB*abs($this->speed);
+		$frontMark = self::markStrength($frontSide,$frontLong,$scrub);
+		$rearMark = self::markStrength($rearSide,$rearLong,$scrub);
 		$sin = sin($this->yaw); $cos = cos($this->yaw);
 		$power = 0.;
 		foreach($heights as $i => $height)
@@ -524,8 +538,8 @@ final class Car
 			[$x,$z]=self::wheelPoint($i,$this->x,$this->z,$sin,$cos);
 			if(self::onPavement($land,$x,$z))
 			{
-				if($slip >= self::MIN_TIRE_SLIP)
-					$this->skidContacts[] = [$i,$x,$height,$z,min(1.,$slip/self::FULL_MARK_SLIP)];
+				$mark = $i < 2 ? $frontMark : $rearMark;
+				if($mark >= .5/255.) $this->skidContacts[] = [$i,$x,$height,$z,$mark];
 				// Quiet tire scrub below 1 m/s; a fast locked wheel reaches full voice at 17 m/s.
 				$t = max(0.,min(1.,($slip-1.)/16.));
 				$level = $t*$t*(3.-2.*$t);

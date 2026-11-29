@@ -107,17 +107,46 @@ check($full->wheelSlip === 0.,'Steady reversing at the governor does not keep sp
 $land->queue(['type'=>'road','points'=>[[0,0,-100],[0,0,100]],'width'=>8,'shoulder'=>8,'crown'=>0]);
 $land->commit();
 // With the rear wheels locked on a straight, their slip speed equals the car's ground speed.
+$previousInk = 0.;
 foreach([1.,4.,8.,14.,24.] as $speed) {
 	$car = board($land);
 	$car->resume(array_replace($car->state(),['speed'=>$speed]),$car->motion(),$land,-5.);
 	$car->step($dt,0.,0.,$land,-5.);
 	check(!$car->skidContacts, 'Freely rolling tires leave the pavement clear at every test speed.');
 	$car->step($dt,0.,0.,$land,-5.,true);
-	$expectedInk = min(1.,abs($car->state()['speed'])/18.);
+	if($speed === 1.) {
+		check(!$car->skidContacts, 'A walking-speed handbrake stop leaves the road clear.');
+		continue;
+	}
 	check(array_column($car->skidContacts,0)===[2,3], 'A straight lockup marks only the two rear tire paths.');
-	foreach($car->skidContacts as $contact)
-		check(abs($contact[4]-$expectedInk)<1e-6,'Rubber follows slip proportionally from a light scrub through saturation.');
+	$ink = $car->skidContacts[0][4];
+	check($ink === $car->skidContacts[1][4] && $ink > $previousInk, 'Locked wheels lay darker rubber at higher sliding speeds.');
+	if($speed === 8.) check($ink < .2, 'A modest skid leaves a faint trace.');
+	if($speed === 24.) check($ink === 1., 'A fast lockup leaves full-strength rubber.');
+	$previousInk = $ink;
 }
+
+// Keep the entire turning circle on pavement while exercising both analog and full keyboard steering.
+$corner = new Landscape(['worldSize'=>16384,'heightScale'=>0,'detailAmplitude'=>0]);
+$corner->queue(['type'=>'road','points'=>[[0,0,-100],[0,0,100]],'width'=>64,'shoulder'=>2,'crown'=>0]);
+$corner->commit();
+foreach([.25,-.5,1.] as $steer) {
+	$car = board($corner);
+	$car->resume(array_replace($car->state(),['speed'=>100*Car::MPS_PER_MPH]),$car->motion(),$corner,-5.);
+	for($i=0;$i<60;$i++) {
+		$car->step($dt,0.,$steer,$corner,-5.);
+		check(!$car->skidContacts, 'Ordinary 100 mph steering leaves the pavement clear.');
+	}
+	check(abs($car->state()['yaw'])>.05, 'The car actually took the bend.');
+	$car->step($dt,0.,$steer,$corner,-5.,true);
+	$strength = array_column($car->skidContacts,4,0);
+	check(($strength[2] ?? 0.)===1. && ($strength[3] ?? 0.)===1.,
+		'Locking the rear wheels in the same bend immediately leaves two dark marks.');
+}
+for($i=0;$i<20;$i++) $car->step($dt,0.,1.,$corner,-5.,true);
+$car->step($dt,0.,0.,$corner,-5.);
+check(in_array(2,array_column($car->skidContacts,0),true),
+	'A sideways slide keeps marking the pavement after the driver releases the handbrake.');
 
 $edge = 4.; // Half the width of the paved strip. Its graded shoulder is unpaved.
 $patchLevels = [];
