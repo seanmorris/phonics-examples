@@ -322,6 +322,55 @@ input($grassy,['values'=>['grass'=>7]]);
 expect($grassy->status()['grass'] === 2, 'The grass level stays within its range.');
 input($grassy,['values'=>['grass'=>0]]);
 expect($grassy->status()['grass'] === 0, 'Grass can be turned off.');
+// Grass is a set of settings. The presets are particular settings, and the Lab can load one or change one setting.
+// A refused change leaves the grass as it was and says why in the status line.
+$refused = static function(Session $session, array $action): bool {
+	$before = $session->status()['grassSetting'];
+	input($session,['actions'=>[$action]]);
+	return $session->status()['grassSetting'] === $before && ($session->status()['message'] ?? '') !== '';
+};
+$setting = static fn(Session $session): array => $session->status()['grassSetting'];
+expect($setting($grassy)['origin'] === 'surface' && $setting($grassy)['preset'] === null
+	&& $setting($grassy)['style'] === $grown('coast') && in_array('rolling-prairie',$setting($grassy)['presets'],true),
+	'The Lab sees the surface\'s own grass settings and the presets it can load.');
+input($grassy,['actions'=>[['type'=>'grass','preset'=>'rolling-prairie']]]);
+expect($grassy->grassStyles() === [TerrainPhonics\GrassShells::clear($grown('rolling-prairie'),$grassy->displayedLayers())]
+	&& $setting($grassy)['origin'] === 'authored' && $setting($grassy)['preset'] === 'rolling-prairie' && $grassy->dirty,
+	'Loading a preset grows its grass on this landscape.');
+input($grassy,['actions'=>[['type'=>'grass','key'=>'height','value'=>.5]]]);
+expect($setting($grassy)['style'] === ['height'=>.5] + $grown('rolling-prairie') && $setting($grassy)['preset'] === null,
+	'Changing one setting keeps the others and leaves the preset behind.');
+expect($refused($grassy,['type'=>'grass','key'=>'height','value'=>9]) && $setting($grassy)['style']['height'] === .5,
+	'A setting out of range is refused and the grass stays as it was.');
+expect($refused($grassy,['type'=>'grass','key'=>'slope','value'=>[.3,.2]]), 'Grass must thin before it ends on a slope.');
+input($grassy,['actions'=>[['type'=>'grass','values'=>['density'=>24.,'width'=>.03]]]]);
+expect($setting($grassy)['style']['density'] === 24. && $setting($grassy)['style']['width'] === .03,
+	'Blade spacing and width change together, so the blades can grow denser and thinner in one step.');
+expect($refused($grassy,['type'=>'grass','values'=>['density'=>24.,'width'=>.05]]), 'Blades may not overlap their neighbors.');
+input($grassy,['actions'=>[['type'=>'grass','values'=>['density'=>13.,'width'=>.032]]]]);
+expect($refused($grassy,['type'=>'grass','preset'=>'canyon']), 'Only presets that grow grass can be loaded.');
+$saved = $grassy->save();
+$reopened = new Session;
+$reopened->load($saved);
+expect($setting($reopened)['style'] === ['height'=>.5] + $grown('rolling-prairie') && $setting($reopened)['origin'] === 'authored',
+	'Grass set in the Lab is saved with the landscape.');
+$plain = json_decode($saved,true);
+unset($plain['grass']);
+$reopened->load(json_encode($plain));
+expect($setting($reopened)['origin'] === 'surface', 'A file without grass settings grows its surface\'s grass.');
+$broken = json_decode($saved,true);
+$broken['grass']['style']['density'] = 99;
+$rejected = false;
+try { $reopened->load(json_encode($broken)); } catch(InvalidArgumentException) { $rejected = true; }
+expect($rejected && $setting($reopened)['origin'] === 'surface', 'A file with grass out of range is refused.');
+$reopened->close();
+input($grassy,['actions'=>[['type'=>'grass','preset'=>'none']]]);
+expect($grassy->grassStyles() === [null] && $setting($grassy)['preset'] === 'none' && $setting($grassy)['style'] === null,
+	'A landscape can grow no grass.');
+expect($refused($grassy,['type'=>'grass','key'=>'height','value'=>.5]), 'With no grass there is no setting to change.');
+input($grassy,['actions'=>[['type'=>'grass','follow'=>true]]]);
+expect($grassy->grassStyles() === [$shore] && $setting($grassy)['origin'] === 'surface',
+	'Following the surface again grows its own grass.');
 input($grassy,['actions'=>[['type'=>'generate','preset'=>'painted-badlands']]]);
 expect($grassy->grassStyles() === [TerrainPhonics\GrassShells::clear($grown('painted-badlands'), $grassy->displayedLayers())]
 	&& $grown('painted-badlands') !== null, 'A landscape that borrows another style grows its own grass.');

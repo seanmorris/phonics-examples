@@ -332,6 +332,11 @@ final class Session
 	private int $atmosphereReply = 0;
 	private string $atmosphereOrigin = 'preset';
 	private ?string $materialPreset = null;
+	/**
+	 * Grass set in the Lab for this landscape, or null to grow the grass of its surface preset. `style` holds the
+	 * settings, or null for no grass. `preset` names the preset they were loaded from, 'none', or null once edited.
+	 */
+	private ?array $grassSetting = null;
 	public const SURFACES = ['coast','mountain','limestone','canyon','canyon-v1','basalt-fjords','amber-dunes','arctic-meltwater','tidal-lagoon','red-mesas','heather-moor','salt-pans','cinder-highlands',
 		'rolling-prairie','river-valley','wooded-foothills','high-desert-steppe','alaska-range','chalk-headlands',
 		'karst-bay','tepui-highlands','painted-badlands','emerald-ridges',
@@ -348,15 +353,14 @@ final class Session
 		$recipe = $this->landscape->recipe();
 		$layers = $this->displayedLayers();
 		// The styles are asked for every frame and change only with the landscape or its surface layers.
-		$key = [$recipe,$this->materialPreset,$layers];
+		$key = [$recipe,$this->materialPreset,$layers,$this->grassSetting];
 
 		if($key === $this->grassKey) return $this->grassStyles;
 
 		$this->grassKey = $key;
 
 		// Grass keeps off the layers its style names as bare, such as a beach's sand, wherever the lab has put them.
-		if(!isset($recipe['join']))
-			return $this->grassStyles = [GrassShells::clear(GrassShells::style($this->materialPreset ?? self::materialStyle($recipe)),$layers)];
+		if(!isset($recipe['join'])) return $this->grassStyles = [GrassShells::clear($this->grassSource(),$layers)];
 
 		$styles = [GrassShells::clear(GrassShells::style(self::materialStyle($recipe)),$layers)];
 
@@ -380,6 +384,73 @@ final class Session
 	}
 
 	private array $grassKey = [], $grassStyles = [];
+
+	/**
+	 * The grass settings of a single map before its bare layers move them: those set in the Lab, or else the preset
+	 * of its surface.
+	 * @return ?array Settings for GrassShells, or null where no grass grows.
+	 */
+	private function grassSource(): ?array
+	{
+		if($this->grassSetting) return $this->grassSetting['style'];
+
+		return GrassShells::style($this->materialPreset ?? self::materialStyle($this->landscape->recipe()));
+	}
+
+	/**
+	 * Change the grass from the Lab: follow the surface again, load a preset or no grass, or change one setting of the
+	 * grass growing now. On a journey each landscape grows its own grass, so there is nothing to change.
+	 * @param array $action `follow`, `preset`, `key` and `value`, or `values` to change several settings at once.
+	 */
+	private function setGrass(array $action): void
+	{
+		if(isset($this->landscape->recipe()['join']))
+			throw new \RuntimeException('On a journey each landscape grows its own grass.');
+
+		if(($action['follow'] ?? null) === true) $this->grassSetting = null;
+		elseif(array_key_exists('preset',$action)) {
+			$preset = $action['preset'];
+			if($preset === 'none') $this->grassSetting = ['preset'=>'none','style'=>null];
+			elseif(is_string($preset) && isset(GrassShells::PRESETS[$preset]))
+				$this->grassSetting = ['preset'=>$preset,'style'=>GrassShells::style($preset)];
+			else throw new \InvalidArgumentException('Unknown grass preset.');
+		} elseif(is_string($action['key'] ?? null) || is_array($action['values'] ?? null)) {
+			$growing = $this->grassSource() ?? throw new \RuntimeException('Choose a grass preset to change it.');
+			$values = $action['values'] ?? [$action['key']=>$action['value'] ?? null];
+			// Replacing in place keeps the settings in their usual order in the saved file.
+			$style = GrassShells::check(array_replace($growing,$values));
+			$this->grassSetting = ['preset'=>null,'style'=>$style];
+		} else throw new \InvalidArgumentException('Choose a grass preset or a setting to change.');
+
+		$this->dirty = true;
+	}
+
+	/**
+	 * Read grass saved with a landscape.
+	 * @param mixed $grass The saved `grass` entry, or null when the file has none.
+	 * @return ?array The grass setting, or null to follow the surface.
+	 */
+	private static function savedGrass(mixed $grass): ?array
+	{
+		if($grass === null) return null;
+
+		if(!is_array($grass) || array_keys($grass) !== ['preset','style'])
+			throw new \InvalidArgumentException('Invalid saved grass.');
+
+		$preset = $grass['preset'];
+
+		if($preset === 'none')
+		{
+			if($grass['style'] !== null) throw new \InvalidArgumentException('Invalid saved grass.');
+
+			return $grass;
+		}
+
+		if($preset !== null && !isset(GrassShells::PRESETS[$preset]) || !is_array($grass['style']))
+			throw new \InvalidArgumentException('Invalid saved grass.');
+
+		return ['preset'=>$preset,'style'=>GrassShells::check($grass['style'])];
+	}
 
 	private static function materialStyle(array $recipe): string
 	{
@@ -727,7 +798,7 @@ final class Session
 				$this->network=$network; $this->square=$this->boardingStage ?? $network?->start;
 				$this->journeyViews=$this->preparedViews;
 				$this->course = new Course($this->gateShapes);
-				$this->surfaceLayers = $this->materialPreset = $this->paint = null;
+				$this->surfaceLayers = $this->materialPreset = $this->paint = $this->grassSetting = null;
 				$this->switchPresetLook($previous,$next->recipe()['preset']);
 				$this->preparing = false;
 				$pose=null;
@@ -1986,6 +2057,9 @@ final class Session
 			case 'surface-field':
 				$this->setMaterial(['fields'=>[$action['key']=>$action['value']] + $this->activeLayers()->fields]);
 				break;
+			case 'grass':
+				$this->setGrass($action);
+				break;
 			case 'surface-ink':
 				$key = $action['ink'] ?? '';
 				if(!in_array($key,SurfaceLayers::INKS,true)) throw new \InvalidArgumentException('Unknown paint ink.');
@@ -2730,7 +2804,7 @@ final class Session
 		$this->journeyViews=$views;
 		$this->network=$network; $this->square=$child; $this->mode='car';
 		$this->course=new Course($this->gateShapes);
-		$this->surfaceLayers=$this->materialPreset=$this->paint=null;
+		$this->surfaceLayers=$this->materialPreset=$this->paint=$this->grassSetting=null;
 		$this->switchPresetLook($before['preset'],$next->recipe()['preset']);
 		if($sky) $this->atmosphere->usePreparedOptics($sky);
 		$this->weather->translate($shift[0],$shift[2],$this->time);
@@ -3318,6 +3392,7 @@ final class Session
 				'yaw' => $this->camera->yaw,'pitch' => $this->camera->pitch],
 			'balloons' => $this->balloons->export(), 'course' => $this->course->export()];
 		if($demo) $document['demoPreview'] = ['roads'=>$this->roadEditor->hiddenRoads(),'layers'=>$this->hiddenLayerIds];
+		if($this->grassSetting) $document['grass']=$this->grassSetting;
 		if($this->journeyViews) $document['journeyViews']=$this->journeyViews;
 		if($balls=$this->balloons->beachBalls->states()) $document['beachBalls']=$balls;
 		if($this->network) {
@@ -3491,6 +3566,7 @@ final class Session
 			$balloons = BalloonPractice::load(array_key_exists('balloons',$data) ? $data['balloons'] : [],
 				$candidate,$candidate->recipe()['waterLevel']);
 			$balloons->beachBalls->restore($data['beachBalls'] ?? []);
+			$grass=self::savedGrass($data['grass'] ?? null);
 			$views=$data['journeyViews'] ?? [];
 			if(!is_array($views) || !array_is_list($views) || count($views)>3) throw new \InvalidArgumentException('Invalid saved overlooks.');
 			foreach($views as $view) {
@@ -3542,6 +3618,7 @@ final class Session
 		$this->setTerrainAppearance($terrain);
 		$this->surfaceLayers=$layers;
 		$this->materialPreset = $origin;
+		$this->grassSetting = $grass;
 		$this->paint = $paint;
 		$this->generatedLayers = $generated;
 		$this->layerAppearance = $this->terrainAppearance;
@@ -3774,6 +3851,10 @@ final class Session
 			'settings' => $this->settings,'hiddenSurfaceLayers'=>$this->hiddenLayerIds,'surfaceLayers'=>$this->activeLayers()->layers,'materialReply'=>$this->materialReply,'surfaceOrigin'=>$this->surfaceLayers ? 'authored' : 'preset',
 			'surfacePreset'=>$this->materialPreset ?? self::materialStyle($this->landscape->recipe()),
 			'grass'=>(int)round($this->settings['grass']),
+			'grassSetting'=>['origin'=>$this->grassSetting ? 'authored' : 'surface','preset'=>$this->grassSetting['preset'] ?? null,
+				'surface'=>$this->materialPreset ?? self::materialStyle($this->landscape->recipe()),'style'=>$this->grassSource(),
+				'journey'=>isset($this->landscape->recipe()['join']),'presets'=>array_keys(GrassShells::PRESETS),
+				'ranges'=>GrassShells::RANGES,'fill'=>GrassShells::FILL],
 			'surfaceFields'=>$this->activeLayers()->fields,'paintInks'=>$this->paintInks(),
 			'surfaceStyle' => TerrainAppearance::style($this->landscape->recipe()),
 			'selectionInterval' => $this->selectionInterval,

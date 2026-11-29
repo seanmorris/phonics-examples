@@ -43,6 +43,7 @@ use TerrainSandbox\SpeedSeeker;
 $app = new Context;
 $music = new BackgroundMusic($app);
 $app->browser(__DIR__ . '/browser/journey-editor.mjs');
+$app->browser(__DIR__ . '/browser/grass-editor.mjs');
 $app->browser(__DIR__ . '/browser/game.mjs');
 $app->lobby([
 	'provider'=>'@matrix/lobby','title'=>'Landscape Race Lobby',

@@ -44,7 +44,9 @@ final class GrassShells
 	/** Tallest the grass is drawn, as a share of the eye's height above the ground, so the eye stays above it. */
 	private const HEADROOM = .8;
 	/**
-	 * Where grass grows and what it looks like, by surface style.
+	 * Grass is described by a few settings, and these presets are particular choices of them, one for each surface
+	 * style that grows grass. A landscape grows the preset of its surface style unless it is given settings of its
+	 * own. RANGES gives each setting's limits.
 	 * - height: tallest blade in meters.
 	 * - density: blade cells per meter. Each cell holds one blade.
 	 * - width: blade width at its foot, in meters.
@@ -57,7 +59,7 @@ final class GrassShells
 	 * - top: absolute heights in meters at which it starts to thin and ends, or null.
 	 * - wind: sway of the tips in meters.
 	 */
-	public const STYLES = [
+	public const PRESETS = [
 		'coast' => [
 			'height' => .30
 			, 'density' => 19.
@@ -158,6 +160,26 @@ final class GrassShells
 
 		, 'boreal-lakes' => ['height' => .20, 'density' => 19., 'tip' => [1.25, 1.3, 1.05], 'slope' => [.08, .2]]
 	];
+	/**
+	 * The lowest and highest value of each setting. check() refuses a value outside its range rather than moving it
+	 * inside. Each end of a pair, such as slope, has the same range, and a pair's start is below its end.
+	 */
+	public const RANGES = [
+		'height' => [.02, 1.5]
+		, 'density' => [1., 24.]
+		, 'width' => [.005, .12]
+		, 'root' => [.3, 1.]
+		, 'tip' => [.8, 1.6]
+		, 'lean' => [0., 1.]
+		, 'slope' => [0., 1.]
+		, 'above' => [-50., 500.]
+		, 'top' => [-1000., 9000.]
+		, 'wind' => [0., .5]
+	];
+	/** Widest a blade may be as a share of its cell. A wider blade would be cut off at the cell's edge. */
+	public const FILL = .75;
+	/** Most surface layers one set of settings can keep its grass off. */
+	private const MOST_BARE = 32;
 	/** Values a style inherits when it leaves them out. */
 	private const DEFAULTS = [
 		'width' => .032
@@ -579,7 +601,90 @@ final class GrassShells
 	 */
 	public static function style(string $style): ?array
 	{
-		return isset(self::STYLES[$style]) ? self::STYLES[$style] + self::DEFAULTS : null;
+		return isset(self::PRESETS[$style]) ? self::PRESETS[$style] + self::DEFAULTS : null;
+	}
+
+	/**
+	 * Check a set of grass settings and fill in the ones it leaves out.
+	 *
+	 * Height, density and tip are required. The rest take the values a preset takes when it leaves them out. A value
+	 * outside its range in RANGES, a pair whose start is not below its end, or blades too wide for their cells are
+	 * refused, so a saved or edited set is drawn as it was described or not at all.
+	 *
+	 * @param array $style Settings by name, as in PRESETS.
+	 * @return array The same settings with the defaults filled in, numbers as floats.
+	 * @throws \InvalidArgumentException When a setting is unknown, missing or out of range.
+	 */
+	public static function check(array $style): array
+	{
+		$unknown = array_diff(array_keys($style), [...array_keys(self::RANGES), 'bare']);
+
+		if($unknown) throw new \InvalidArgumentException('Unknown grass setting: ' . implode(', ', $unknown) . '.');
+
+		foreach(['height', 'density', 'tip'] as $key)
+		if(!array_key_exists($key, $style)) throw new \InvalidArgumentException("The grass setting $key is missing.");
+
+		$style += self::DEFAULTS;
+
+		foreach(['height', 'density', 'width', 'root', 'lean', 'wind'] as $key)
+		$style[$key] = self::number($style[$key], $key);
+
+		if(!is_array($style['tip']) || !array_is_list($style['tip']) || count($style['tip']) !== 3)
+		throw new \InvalidArgumentException('The grass tip is a red, green and blue brightness.');
+
+		foreach($style['tip'] as $channel => $value)
+		$style['tip'][$channel] = self::number($value, 'tip');
+
+		$style['slope'] = self::band($style['slope'], 'slope');
+		$style['above'] = self::band($style['above'], 'above');
+		$style['top'] = $style['top'] === null ? null : self::band($style['top'], 'top');
+
+		$named = is_array($style['bare']) && array_is_list($style['bare']) && count($style['bare']) <= self::MOST_BARE;
+
+		foreach($named ? $style['bare'] : [] as $id)
+		$named = $named && is_string($id) && $id !== '' && strlen($id) <= 64;
+
+		if(!$named || count($style['bare']) !== count(array_unique($style['bare'])))
+		throw new \InvalidArgumentException('The grass keeps off a list of distinct surface layer ids.');
+
+		if($style['width'] * $style['density'] > self::FILL)
+		throw new \InvalidArgumentException('Blades this wide and this dense would overlap. Narrow or thin them.');
+
+		return $style;
+	}
+
+	/**
+	 * Read one number of a grass setting.
+	 * @param mixed $value The value given.
+	 * @param string $key The setting it belongs to, whose range it must fall in.
+	 * @return float The value.
+	 */
+	private static function number(mixed $value, string $key): float
+	{
+		[$low, $high] = self::RANGES[$key];
+
+		if(!is_int($value) && !is_float($value) || !is_finite((float)$value) || $value < $low || $value > $high)
+		throw new \InvalidArgumentException("The grass $key must be from $low to $high.");
+
+		return (float)$value;
+	}
+
+	/**
+	 * Read a start and an end, such as the slopes at which grass thins and ends.
+	 * @param mixed $value The pair given.
+	 * @param string $key The setting it belongs to.
+	 * @return array The start and the end.
+	 */
+	private static function band(mixed $value, string $key): array
+	{
+		if(!is_array($value) || !array_is_list($value) || count($value) !== 2)
+		throw new \InvalidArgumentException("The grass $key is a start and an end.");
+
+		[$start, $end] = [self::number($value[0], $key), self::number($value[1], $key)];
+
+		if($start >= $end) throw new \InvalidArgumentException("The grass $key must start below where it ends.");
+
+		return [$start, $end];
 	}
 
 	/**

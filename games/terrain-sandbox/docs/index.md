@@ -19,7 +19,7 @@ The Landscape Lab is the bar on the right edge. A strip down its inner edge list
 
 - **Terrain**: **Landscape** generates terrain. **Sculpt** holds the sculpting and painting tools and road placement.
 - **Roads**: **Roads** opens a zoomable terrain map for editing a route, its curves and its elevation profile. **Circuit** finds a loop of road around a hill or a lake. **Journey** plans a drive across several landscapes.
-- **Surface**: **Surface** sets terrain colors, relief and paint inks. **Water** sets the water.
+- **Surface**: **Surface** sets terrain colors, relief and paint inks. **Grass** sets the grass that stands up from the ground. **Water** sets the water.
 - **Sky**: **Sky** sets the sun, stars and atmosphere. **Weather** sets cloud, rain, snow, lightning and fireworks.
 - **Play**: **Drive** boards the vehicles and starts the activities. **Race** places gates and runs races. **Demos** records and replays a run.
 - **Settings**: your controls, the display and the music volume.
@@ -41,6 +41,8 @@ On the **Landscape** tab, expand **Landform parameters** to see what each settin
 ## Color the ground
 
 In **Surface**, open a named material layer to edit its color, coverage or relief. Choose **Load preset surface** to use another preset’s materials on this landform. **Follow landform preset** resumes automatic selection when generating terrain. Paint inks cover the completed stack, so a painted road stays visible when the surrounding ground changes. [Shape a landscape](authoring.md#author-a-surface) includes a sand-ripple example.
+
+In **Grass**, the grass is a set of settings: blade height, spacing, width, lean and sway; how much the tips brighten the ground's color in red, green and blue, and how much light is left at the roots; the slopes on which it thins and ends; how far above the water it starts and is full; an optional elevation above which it thins out; and the surface layers it keeps off, such as a beach's sand. Each landscape that grows grass has a preset of these settings, and a landscape grows its surface's preset until you choose another. Choose a preset from the list to load it, or **None** for no grass, then change any setting to make the grass this landscape's own. **Follows the surface** returns to the surface's grass. The grass is saved with the landscape. On a journey each landscape grows its own grass.
 
 **Basalt Fjords** pairs smoky olive heath with blue-black cliffs and dark tidal gravel. **Limestone Plain** has deep green valleys and silver-gray karst. **Mountain Ridges** grades from spruce forest through sage-green meadow to blue-gray granite and snow.
 
