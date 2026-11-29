@@ -145,9 +145,16 @@ void main()
 		float returned = retroreflection(vRelative+uEyeWorld,uEyeWorld,normal,uSunDirection,uDaylight);
 		light += 4.*returned*base;
 	}
+	float opacity = 1.0 - uGlassTransparency;
+	if(tag == 231)
+	{
+		// Tinted cabin glass transmits less of the interior at grazing angles and catches a faint sky reflection.
+		light *= mix(vec3(.07,.085,.10), vec3(.18,.22,.25), rim);
+		opacity = 1.0 - uGlassTransparency * (.60 - .24 * rim);
+	}
 	light = waterColumnLight(light, vRelative, uEyeAndWaterHeight.x, uEyeAndWaterHeight.y, vec3(uDaylight) + uNightAmbient);
 	vec3 exposed = 1.0 - exp(-light * uExposure);
 	vec3 displayColor = mix(12.92 * exposed, 1.055 * pow(exposed, vec3(1.0/2.4)) - .055,
 		step(vec3(.0031308), exposed));
-	color = vec4(displayColor, 1.0 - uGlassTransparency);
+	color = vec4(displayColor, opacity);
 }

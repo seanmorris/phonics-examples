@@ -20,7 +20,7 @@ CARS = {
     "ford_mustang_gt_2005.zip": ("mustang-gt", 4.77, {"Material.003", "Material.004", "Material.005"}),
     "toyota_supra_a80_1993.zip": ("supra-a80", 4.52, {"rubber.002"}),
 }
-BODY, WHEEL, TAIL, REVERSE, HEADLIGHT, PRINTED_LENSES, CALIPER = range(224, 231)
+BODY, WHEEL, TAIL, REVERSE, HEADLIGHT, PRINTED_LENSES, CALIPER, WINDOW = range(224, 232)
 
 # Some lamps are printed on the body atlas or share one lens with another signal. The apertures on each end are mirrored
 # across the centerline. Each tuple is (center X, center Y, half-width, half-height) in model meters.
@@ -226,7 +226,11 @@ def bake(source):
             wheel = all(abs(abs(points[i][0])-a[0]) <= a[3]+.035/scale and
                         math.hypot(points[i][1]-a[1], points[i][2]-a[2]) <= a[4]*1.10 for i in corners)
             tag = BODY
-            if name in tires or (wheel and "caliper" not in name.lower()):
+            # Cabin panes in the four glazed cars reach the roofline. Test the whole connected pane:
+            # several exports also put the headlamp covers and mirror glass in this material.
+            if transparent and (box[1][1]-ground)*scale > .95:
+                tag = WINDOW
+            elif name in tires or (wheel and "caliper" not in name.lower()):
                 tag = WHEEL
                 wheel_counts[(box[0][0] > 0, z > 0)] += len(group)
             elif slug == "jaguar-xj220" and name == "caliper":
