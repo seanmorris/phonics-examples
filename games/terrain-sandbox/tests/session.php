@@ -314,10 +314,11 @@ foreach(['arctic-meltwater'=>'glacier-ice','tidal-lagoon'=>'seagrass-beds'] as $
 // Standing grass is on at its low level by default, follows its setting and comes from the surface that grows it.
 $grassy = new Session;
 $grown = static fn(string $surface): ?array => TerrainPhonics\GrassShells::style($surface);
-// On the opening coast the grass stands clear of the beach: it starts where the sand has half faded.
+// On the opening coast the grass keeps off the beach by the sand's own limits.
 $shore = TerrainPhonics\GrassShells::clear($grown(TerrainPhonics\TerrainAppearance::style($grassy->landscape->recipe())), $grassy->displayedLayers());
-expect($grassy->status()['grass'] === 1 && $grassy->grassStyles() === [$shore] && $shore['above'][0] > 5.,
-	'Grass starts at its low level on the landscape\'s own surface, clear of its sand.');
+expect($grassy->status()['grass'] === 1 && $grassy->grassStyles() === [$shore] && $shore['layers'][0][0] === 0.
+	&& $shore['layers'][0][4] === 1.,
+	'Grass starts at its low level on the landscape\'s own surface, keeping off its sand by the sand\'s height above the water.');
 input($grassy,['values'=>['grass'=>2]]);
 expect($grassy->status()['grass'] === 2 && $grassy->dirty, 'Raising the grass level redraws the view.');
 input($grassy,['values'=>['grass'=>7]]);

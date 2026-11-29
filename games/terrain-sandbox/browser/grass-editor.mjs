@@ -108,8 +108,11 @@ function markup()
 	return `<style>
 	.grass-tips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}
 	.grass-tips>.terrain-control{margin-top:0}
+	.grass-layers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+	.grass-layers>.terrain-field{margin-top:0}
+	@container terrain-lab (max-width:399px){.grass-layers{grid-template-columns:minmax(0,1fr)}}
 	</style>
-	<label class="terrain-field terrain-wide">Grass<select data-grass-preset></select></label>
+	<label class="terrain-field terrain-wide">Grass preset<select data-grass-preset></select></label>
 	<p class="terrain-note" data-grass-note></p>
 	<h2>Blades</h2>
 	${control('height')}${control('density')}${control('width')}${control('lean')}
@@ -125,8 +128,9 @@ function markup()
 	${control('above')}
 	<label class="terrain-check terrain-wide"><input type="checkbox" data-grass-top>Thins out high up</label>
 	${control('top')}
-	<fieldset class="terrain-landform-group terrain-wide"><legend>Keeps off</legend>
-	<p class="terrain-note" data-grass-bare-note></p><div class="terrain-row" data-grass-bare></div></fieldset>`;
+	<h2>Surface layers</h2>
+	<p class="terrain-note" data-grass-layers-note></p>
+	<div class="grass-layers" data-grass-layers></div>`;
 }
 
 /**
@@ -142,8 +146,9 @@ function mount(page, push, labelOf)
 	const note = page.querySelector('[data-grass-note]');
 	const inputs = [...page.querySelectorAll('[data-grass-control]')];
 	const topCheck = page.querySelector('[data-grass-top]');
-	const bareBox = page.querySelector('[data-grass-bare]');
-	const bareNote = page.querySelector('[data-grass-bare-note]');
+	const layerBox = page.querySelector('[data-grass-layers]');
+	const layerNote = page.querySelector('[data-grass-layers-note]');
+	let most = 6;
 	let style = null, ranges = null, fill = .75, shown = '', presetsShown = '';
 
 	const send = values => push({type: 'grass', values});
@@ -210,15 +215,18 @@ function mount(page, push, labelOf)
 		send({top: topCheck.checked ? FIRST_TOP : null});
 	});
 
-	bareBox.addEventListener('change', event => {
-		const box = event.target.closest('[data-grass-bare-id]');
+	// Each layer's list says whether the grass grows only on it, keeps off it, or pays it no attention. Layers named
+	// by the settings but missing from this surface stay named, so loading another surface does not forget them.
+	layerBox.addEventListener('change', event => {
+		if(!event.target.matches('[data-grass-layer]') || !style) return;
 
-		if(!box || !style) return;
+		const listed = [...layerBox.querySelectorAll('[data-grass-layer]')];
 
-		const listed = [...bareBox.querySelectorAll('[data-grass-bare-id]')];
-		const others = style.bare.filter(id => !listed.some(item => item.dataset.grassBareId === id));
+		const kept = key => style[key].filter(id => !listed.some(item => item.dataset.grassLayer === id));
 
-		send({bare: [...others, ...listed.filter(item => item.checked).map(item => item.dataset.grassBareId)]});
+		const chosen = key => listed.filter(item => item.value === key).map(item => item.dataset.grassLayer);
+
+		send({bare: [...kept('bare'), ...chosen('bare')], grow: [...kept('grow'), ...chosen('grow')]});
 	});
 
 	picker.addEventListener('change', () => {
@@ -232,21 +240,21 @@ function mount(page, push, labelOf)
 
 		if(!setting) return;
 
-		// Layers that start at the water can keep the grass off, as a beach's sand does.
-		const layers = (state.surfaceLayers ?? []).filter(row => row.datum === 'water' && row.channel === 'color');
+		const layers = state.surfaceLayers ?? [];
 
 		const key = JSON.stringify([setting.origin
 			, setting.preset
 			, setting.surface
 			, setting.style
 			, setting.journey
-			, layers.map(row => [row.id, row.name])
+			, layers.map(row => [row.id, row.name, row.period > 0])
 		]);
 
 		if(key === shown) return;
 
 		shown = key;
 		({ranges, fill} = setting);
+		most = setting.mostLayers ?? most;
 		style = setting.journey ? null : setting.style;
 
 		const presetsKey = JSON.stringify([setting.presets, setting.surface]);
@@ -311,19 +319,36 @@ function mount(page, push, labelOf)
 
 		if(style) topCheck.checked = style.top !== null;
 
-		bareNote.textContent = layers.length
-			? 'Grass starts where these layers fade out above the water.'
-			: 'None of this surface\'s layers start at the water.';
+		layerNote.textContent
+			= `Grass can grow only on some layers or keep off others, up to ${most} in all. It follows`
+			+ ' each layer by the heights and slopes it covers, not by its patches, so a patchy layer such as scrub'
+			+ ' counts everywhere it is allowed to appear. A layer that repeats in bands is not followed.';
 
-		bareBox.replaceChildren(...layers.map(row => {
+		const followed = style ? style.bare.length + style.grow.length : 0;
+
+		layerBox.replaceChildren(...layers.map(row => {
 			const label = document.createElement('label');
-			const box = Object.assign(document.createElement('input'), {type: 'checkbox'});
+			const list = document.createElement('select');
+			const value = style?.grow.includes(row.id) ? 'grow' : style?.bare.includes(row.id) ? 'bare' : '';
 
-			label.className = 'terrain-check';
-			box.dataset.grassBareId = row.id;
-			box.checked = Boolean(style?.bare.includes(row.id));
-			box.disabled = !style;
-			label.append(box, row.name);
+			label.className = 'terrain-field';
+			list.dataset.grassLayer = row.id;
+
+			list.append(
+				new Option(row.period > 0 ? 'Not followed' : 'No effect', '')
+				, new Option('Grows only here', 'grow')
+				, new Option('Keeps off', 'bare')
+			);
+
+			list.value = value;
+			list.disabled = !style || row.period > 0;
+
+			// Once the most layers are followed, the others can only be left alone.
+			if(followed >= most && value === '')
+			for(const option of list.options)
+			option.disabled = option.value !== '';
+
+			label.append(row.name, list);
 
 			return label;
 		}));

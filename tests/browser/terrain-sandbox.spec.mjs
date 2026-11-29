@@ -3638,7 +3638,7 @@ test(
 		await load(page, fixture());
 		await labPage(page, 'Grass');
 		const grass = page.locator('.terrain-sandbox [data-tab-panel="grass"]');
-		const picker = grass.getByRole('combobox', {name: 'Grass', exact: true});
+		const picker = grass.getByRole('combobox', {name: 'Grass preset', exact: true});
 
 		const setting = async() => (await status(page)).grassSetting;
 
@@ -3648,8 +3648,10 @@ test(
 		expect((await setting()).origin).toBe('surface');
 		await expect(grass.getByLabel('Height · in')).toHaveValue(String(Number((.3/.0254).toFixed(1))));
 
-		// The coast's grass keeps off its sand.
-		await expect(grass.getByRole('checkbox', {name: 'Sand'})).toBeChecked();
+		// The coast's grass keeps off its sand. A layer that repeats in bands cannot be followed.
+		const sand = grass.getByRole('combobox', {name: 'Sand'});
+		await expect(sand).toHaveValue('bare');
+		await expect(grass.getByRole('combobox', {name: 'Coastal bands'})).toBeDisabled();
 
 		await picker.selectOption('rolling-prairie');
 		await expect.poll(async() => (await setting()).preset).toBe('rolling-prairie');
@@ -3674,11 +3676,14 @@ test(
 		await expect.poll(async() => (await setting()).style.top).toEqual([600, 700]);
 		await expect(top).toBeVisible();
 
-		// The prairie keeps off no layer. Ticking the sand keeps this grass off the beach.
-		const sand = grass.getByRole('checkbox', {name: 'Sand'});
-		await expect(sand).not.toBeChecked();
-		await sand.check();
+		// The prairie follows no layer. The sand can keep this grass off the beach, and the rock can be the only place
+		// it grows.
+		await expect(sand).toHaveValue('');
+		await sand.selectOption('bare');
 		await expect.poll(async() => (await setting()).style.bare).toEqual(['sand']);
+		await grass.getByRole('combobox', {name: 'Exposed rock'}).selectOption('grow');
+		await expect.poll(async() => (await setting()).style.grow).toEqual(['exposed-rock']);
+		expect((await setting()).style.bare).toEqual(['sand']);
 
 		await picker.selectOption('none');
 		await expect.poll(async() => (await setting()).style).toBeNull();

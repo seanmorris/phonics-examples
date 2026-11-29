@@ -376,16 +376,13 @@ final class Session
 
 		foreach($recipe['join']['destinations'] as $destination)
 		{
-			// A destination is drawn with its own preset's layers, as the scene draws it.
+			// A destination is drawn with its own preset's layers, as the scene draws it. It is raised or lowered until its
+			// water meets the departure's, and its height limit and its layers' heights above sea level move with it.
+			$lift = $recipe['waterLevel'] - $destination['waterLevel'];
 			$style = GrassShells::clear(GrassShells::style(self::materialStyle($destination)),SurfaceLayers::landscape($destination,
-				new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$destination['preset']] ?? [])));
+				new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$destination['preset']] ?? [])),$lift);
 
-			// A destination is raised or lowered until its water meets the departure's. Its height limit moves with it.
-			if(isset($style['top']))
-			{
-				$lift = $recipe['waterLevel'] - $destination['waterLevel'];
-				$style['top'] = [$style['top'][0] + $lift, $style['top'][1] + $lift];
-			}
+			if(isset($style['top'])) $style['top'] = [$style['top'][0] + $lift, $style['top'][1] + $lift];
 
 			$styles[] = $style;
 		}
@@ -3864,7 +3861,7 @@ final class Session
 			'grassSetting'=>['origin'=>$this->grassSetting ? 'authored' : 'surface','preset'=>$this->grassSetting['preset'] ?? null,
 				'surface'=>$this->materialPreset ?? self::materialStyle($this->landscape->recipe()),'style'=>$this->grassSource(),
 				'journey'=>isset($this->landscape->recipe()['join']),'presets'=>array_keys(GrassShells::PRESETS),
-				'ranges'=>GrassShells::RANGES,'fill'=>GrassShells::FILL],
+				'ranges'=>GrassShells::RANGES,'fill'=>GrassShells::FILL,'mostLayers'=>GrassShells::MOST_LAYERS],
 			'surfaceFields'=>$this->activeLayers()->fields,'paintInks'=>$this->paintInks(),
 			'surfaceStyle' => TerrainAppearance::style($this->landscape->recipe()),
 			'selectionInterval' => $this->selectionInterval,
