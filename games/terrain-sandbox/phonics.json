@@ -207,7 +207,7 @@
     "browser/cockpit.mjs": "sha256-l8GwcCFsZVebsFsZSTNNCuo3vq03oCtLmtS7yc+GBEs=",
     "browser/control-hints.mjs": "sha256-Cz5c3dvF1kVKlSFNc1LQAY1GA9Fvw3fPWCL9XoY//dE=",
     "browser/flight-map.mjs": "sha256-2Ug1fbTHwC1d4avDvyT73xKJAiBbrDEM7EhtcDDDEj8=",
-    "browser/game.mjs": "sha256-LSXizlUo/vYMo0dfcThoUiLO60flKBGU3HYwHehUTHY=",
+    "browser/game.mjs": "sha256-0PCo+/owtfcOpceJVunr2J5PcJxj/LNJlpxRU22lI1c=",
     "browser/journey-editor.mjs": "sha256-TFhNJwkWiEeHO1Szx0pa53dBM8aYud3IssrhOcuQCC0=",
     "browser/race-live.mjs": "sha256-3tgHCSCVp71DIeK+sa/9JvzCFBjYwT5vv5/dbYWzYTY=",
     "browser/race-lobby.mjs": "sha256-5DWiqvDhtCDtw0CQQDQgp9q5yPHcFCXvH1SVnfDdLPo=",
