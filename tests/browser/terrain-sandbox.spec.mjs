@@ -3204,6 +3204,65 @@ test('the Landscape Lab docks to the right edge at full height, slides away and 
 	expect(new Set(strip).size).toBe(1);
 });
 
+test('gates and balloons are placed from Play, and Settings holds the controls, display and sound', async({page}) => {
+	test.setTimeout(slow(120_000));
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	const tool = page.locator('.terrain-sandbox [data-value="tool"]');
+	const pick = name => page.locator(`.terrain-sandbox [data-tool-pick="${name}"]`);
+
+	// The Race page's button sets the click tool to gates and shows their fields. Pressing it again lets go.
+	await labPage(page, 'Race');
+	const gates = page.locator('[data-gate-tool]');
+	await expect(gates).toBeHidden();
+	await expect(page.locator('#terrain-section-race [data-gate-laps]')).toBeVisible();
+	await pick('gate').click();
+	await expect(pick('gate')).toHaveAttribute('aria-pressed', 'true');
+	await expect.poll(async() => (await status(page)).settings.tool).toBe('gate');
+	await expect(gates.locator('[data-value="gateRole"]')).toBeVisible();
+	await expect(gates.locator('[data-gate-sizes]')).toHaveText(/Road: .* ft wide/);
+	await pick('gate').click();
+	await expect(pick('gate')).toHaveAttribute('aria-pressed', 'false');
+	await expect.poll(async() => (await status(page)).settings.tool).toBe('navigate');
+	await expect(gates).toBeHidden();
+	await expect(page.locator('#terrain-section-race [data-online-race]')).toBeVisible();
+
+	// The Drive page does the same for balloons, and choosing one tool lets go of the other.
+	await pick('gate').click();
+	await labPage(page, 'Explore');
+	await expect(page.locator('[data-balloon-tool]')).toBeHidden();
+	await pick('balloon').click();
+	await expect.poll(async() => (await status(page)).settings.tool).toBe('balloon');
+	await expect(page.locator('[data-balloon-tool] [data-value="balloonTool"]')).toBeVisible();
+	await expect(pick('gate')).toHaveAttribute('aria-pressed', 'false');
+
+	// The Sculpt page's list offers the sculpting tools only, and still shows whichever tool is in hand.
+	await labPage(page, 'Shape');
+	await expect(tool).toHaveValue('balloon');
+	await expect(tool.locator('option:not([hidden])')).toHaveText(
+		['Navigate', 'Raise', 'Lower', 'Flatten', 'Smooth', 'Crater', 'Paint material', 'Road control points']
+	);
+	await tool.selectOption('raise');
+	await expect(pick('balloon')).toHaveAttribute('aria-pressed', 'false');
+	await tool.selectOption('navigate');
+
+	// Demos have a page of their own.
+	await labPage(page, 'Demos');
+	await expect(page.locator('#terrain-section-demos [data-action="demo-record"]')).toBeVisible();
+
+	// Settings holds what is about the player and the device, not the landscape.
+	await labPage(page, 'Settings');
+	const settings = page.locator('#terrain-section-settings');
+	await expect(settings.getByRole('heading', {level: 2})).toHaveText(['Controls', 'Display', 'Sound']);
+	await settings.locator('[data-value="quality"]').selectOption('0.5');
+	await expect.poll(async() => (await status(page)).settings.quality).toBe(.5);
+	await settings.locator('[data-value="quality"]').selectOption('1');
+	await expect(settings.getByRole('group', {name: 'Soundtrack controls'})).toBeVisible();
+	await expect(settings.locator('[data-music-level]')).toBeVisible();
+	await expect(settings.locator('[data-value="jetControls"]')).toBeVisible();
+	await expect(settings.getByRole('button', {name: 'Fullscreen', exact: true})).toBeVisible();
+});
+
 test('surface title-bar eyes toggle the rendered layer independently of its editor', async({page}) => {
 	test.setTimeout(slow(180_000));
 	await page.setViewportSize({width: 860, height: 600});
@@ -3353,7 +3412,7 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
 
 	const tab = name => page.locator(`.terrain-sandbox #terrain-tab-${name}`);
-	await expect(page.locator('.terrain-sandbox [role="tab"]')).toHaveCount(9);
+	await expect(page.locator('.terrain-sandbox [role="tab"]')).toHaveCount(12);
 	await expect(tab('landscape')).toHaveAttribute('aria-selected', 'true');
 
 	// The active landscape already has layers. Its unopened editor has no rows to reconcile.
@@ -3378,8 +3437,11 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 	await tab('weather').click();
 	await expect(page.locator('#terrain-section-weather')).toBeVisible();
 	await area('play').click();
-	await expect(page.locator('.terrain-sandbox [role="tablist"]')).toBeHidden();
+	await expect(page.locator('.terrain-tabs [role="tab"]:not([hidden])')).toHaveText(['Drive', 'Race', 'Demos']);
 	await expect(page.locator('#terrain-section-explore')).toBeVisible();
+	await area('settings').click();
+	await expect(page.locator('.terrain-sandbox [role="tablist"]')).toBeHidden();
+	await expect(page.locator('#terrain-section-settings')).toBeVisible();
 	await area('sky').click();
 	await expect(tab('weather')).toHaveAttribute('aria-selected', 'true');
 	await area('terrain').click();

@@ -57,7 +57,7 @@ Picking distant ground can take a moment. The exact intersection search runs in 
 
 ## Grade a road
 
-Under **Shape**, select **Road control points**, then click at least two points on the ground. Each point captures its ground elevation and the selected road offset. The points become the **New road** on the **Roads** tab; choose **Shape and apply in Roads** to set their heights, curves, banks and dimensions there.
+Under **Terrain → Shape**, select **Road control points**, then click at least two points on the ground. Each point captures its ground elevation and the selected road offset. The points become the **New road** on the **Roads** tab; choose **Shape and apply in Roads** to set their heights, curves, banks and dimensions there.
 
 Numbered points and a connecting line preview the route in the view. They move with the camera and disappear when behind it; the overlay does not intercept clicks.
 
@@ -81,9 +81,9 @@ Roads modify the heightfield. Bridges, tunnels, and overhangs require separate g
 
 ## Place practice balloons
 
-In **Shape**, choose **Balloon**, set the height, and click the ground or water under the desired position. The balloon stays that height above the higher surface when you edit the ground or change the water level. Choose **Remove** and click a balloon to delete its placement.
+Under **Play → Drive**, press **Place balloons**, set the height, and click the ground or water under the desired position. The balloon stays that height above the higher surface when you edit the ground or change the water level. Choose **Remove** and click a balloon to delete its placement.
 
-You can save up to 32 placements with a landscape. Popping a balloon during flight preserves its placement. **Reset balloons** in **Explore** restores the authored targets and ends quick practice.
+You can save up to 32 placements with a landscape. Popping a balloon during flight preserves its placement. **Reset balloons** under **Play → Drive** restores the authored targets and ends quick practice.
 
 ## Keep a reusable landscape
 

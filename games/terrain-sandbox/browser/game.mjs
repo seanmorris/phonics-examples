@@ -424,11 +424,32 @@ export function activate({module, canvas, session, services})
 	const circuitSummary = frame.querySelector('[data-circuit-summary]');
 	let lastCircuit = '';
 
+	const toolPicks = [...frame.querySelectorAll('[data-tool-pick]')];
+
 	const showToolControls = () => {
-		gateTool.hidden = controls.get('tool').value !== 'gate';
-		frame.querySelector('[data-balloon-tool]').hidden = controls.get('tool').value !== 'balloon';
-		frame.querySelector('[data-road-tool]').hidden = controls.get('tool').value !== 'road';
+		const tool = controls.get('tool').value;
+
+		gateTool.hidden = tool !== 'gate';
+		frame.querySelector('[data-balloon-tool]').hidden = tool !== 'balloon';
+		frame.querySelector('[data-road-tool]').hidden = tool !== 'road';
+
+		for(const pick of toolPicks) pick.setAttribute('aria-pressed', String(tool === pick.dataset.toolPick));
 	};
+
+	/**
+	 * Choose the click tool a page's own button stands for, or return the click to moving the view when that tool
+	 * is already chosen. Gates and balloons are placed from the pages that use them, and their buttons set the same
+	 * tool as the Sculpt page's list.
+	 * @param {HTMLButtonElement} pick The button, which names its tool in data-tool-pick.
+	 */
+	const pickTool = pick => {
+		const tool = controls.get('tool');
+
+		tool.value = tool.value === pick.dataset.toolPick ? 'navigate' : pick.dataset.toolPick;
+		tool.dispatchEvent(new Event('input', {bubbles: true}));
+	};
+
+	for(const pick of toolPicks) pick.addEventListener('click', () => pickTool(pick), {signal});
 
 	const updateCircuitFields = () => {
 		controls.get('circuitCausewayDepth').disabled = !controls.get('circuitCauseways').checked;
@@ -1564,7 +1585,7 @@ export function activate({module, canvas, session, services})
 				showFog(state.settings.waterFogDensity);
 			}
 
-			if(tab === 'shape') showToolControls();
+			if(['shape', 'race', 'explore'].includes(tab)) showToolControls();
 
 			if(tab === 'roads') updateCircuitFields();
 
@@ -1574,11 +1595,9 @@ export function activate({module, canvas, session, services})
 		const circuit = state.circuit;
 		const editable = state.mode === 'fly' && !state.preparing && !state.picking && !circuit.searching;
 
-		if(tab === 'explore')
+		if(tab === 'demos')
 		{
 			const demo = state.demo, playing = demo.playhead !== null;
-			button('beach-ball-spawn').disabled = playing;
-			controls.get('airPatrolEnabled').disabled = playing;
 			button('demo-record').hidden = playing || demo.recording;
 			button('demo-stop').hidden = !playing && !demo.recording;
 			button('demo-stop').textContent = playing ? 'Stop playback' : 'Stop recording';
@@ -1596,6 +1615,13 @@ export function activate({module, canvas, session, services})
 			button('demo-hold').hidden = button('demo-take-control').hidden = !playing;
 			button('demo-hold').textContent = demo.held ? 'Continue playback' : 'Hold frame';
 			button('demo-swap').hidden = !demo.alternate || playing || demo.recording;
+		}
+
+		if(tab === 'explore')
+		{
+			const playing = state.demo.playhead !== null;
+			button('beach-ball-spawn').disabled = playing;
+			controls.get('airPatrolEnabled').disabled = playing;
 			frame.querySelector('[data-jet-actions]').hidden = state.mode !== 'jet';
 			button('jet-view').textContent = jetView === 'chase' ? 'Cockpit · V' : 'Chase view · V';
 			button('pause').textContent = state.paused ? 'Resume · P' : 'Pause · P';
@@ -1653,8 +1679,6 @@ export function activate({module, canvas, session, services})
 
 		if(tab === 'roads')
 		{
-			button('cpu-demo').hidden = !state.canWatchDriver && !state.cpuDriver;
-			button('cpu-demo').textContent = state.cpuDriver ? 'Stop CPU demo' : 'Watch CPU racer';
 			button('circuit-cancel').hidden = !circuit.searching && !circuit.preview;
 			button('circuit-cancel').disabled = state.preparing;
 			button('circuit-dry').disabled = !editable || !circuit.points;
@@ -1720,7 +1744,13 @@ export function activate({module, canvas, session, services})
 			for(const name of ['undo', 'redo'])
 			button(name).disabled = state.preparing || state.picking && ['undo','redo','save'].includes(name);
 			frame.querySelector('[data-road-count]').textContent = `${state.roadPoints.length} control points`;
-			updateGateTool(gateTool, state);
+		}
+
+		if(tab === 'race')
+		{
+			button('cpu-demo').hidden = !state.canWatchDriver && !state.cpuDriver;
+			button('cpu-demo').textContent = state.cpuDriver ? 'Stop CPU demo' : 'Watch CPU racer';
+			updateGateTool(gateTool.closest('[role="tabpanel"]'), state);
 		}
 
 		if(tab === 'landscape')
@@ -2211,7 +2241,7 @@ function updateRace(line, state, showFinish = false)
 
 /**
  * Show the opening sizes each kind of gate takes, and whether the course runs laps.
- * @param {HTMLElement} tool The gate tool's controls.
+ * @param {HTMLElement} tool The page that holds the gate tool's controls and the note about laps.
  * @param {object} state Latest status from PHP.
  */
 function updateGateTool(tool, state)
@@ -2478,13 +2508,13 @@ const LAB_AREAS = [
 		'play', 'Play', 'Play'
 		, '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/>'
 			+ '<path d="M3.8 10.6h6.3M13.9 10.6h6.3M12 14v6.4"/>'
-		, ['explore']
+		, ['explore', 'race', 'demos']
 	]
 	, [
 		'settings', 'Settings', 'Settings'
 		, '<circle cx="12" cy="12" r="7" stroke-width="3.4" stroke-dasharray="3.1 2.4"/>'
 			+ '<circle cx="12" cy="12" r="2.6"/>'
-		, []
+		, ['settings']
 	]
 ];
 
@@ -3413,7 +3443,8 @@ function markup(journeyMarkup)
 	.terrain-menu-button i{width:4px;height:15px;border-radius:1px;background:#fff7de}
 	.terrain-menu-open .terrain-panel,
 	.terrain-menu-open:not(.terrain-screenshot-view) :is(.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-menu-button,.terrain-credit-space){visibility:hidden}
-	.lab-music{flex:none;display:flex;align-items:center;gap:3px}
+	.lab-music{display:flex;align-items:center;gap:3px}
+	.terrain-sandbox [data-tool-pick][aria-pressed=true]{background:#5a4a25;border-color:#e5bc75;color:#fff4d3;box-shadow:inset 0 0 0 1px #e5bc75}
 	.lab-music button{display:grid;place-items:center;width:32px;min-height:32px;padding:0;border-color:transparent;background:transparent;color:#e2ebe1}
 	.lab-music button:hover{background:#355747}
 	.lab-music button[aria-pressed=true]{color:#f2cc82;background:#304c3e}
@@ -3477,6 +3508,7 @@ function markup(journeyMarkup)
 	.terrain-section>.terrain-wide{grid-column:1/-1}
 	.terrain-panel .terrain-note{font-size:13px;line-height:1.5;margin:0}
 	.terrain-panel details>.terrain-note{margin:10px 12px}
+	.terrain-section[data-tab-panel=settings]{grid-template-columns:minmax(0,1fr)}
 	.terrain-panel button[data-action=generate]{background:#dfbd79;color:#18271e;border-color:#e9cd94;font-weight:700}
 	.terrain-panel button[data-action=generate]:hover{background:#edd095}
 	@container terrain-lab (min-width:350px){
@@ -3551,13 +3583,8 @@ function markup(journeyMarkup)
 	<div class="lab-areas" role="navigation" aria-label="Lab areas">${areaStrip}</div>
 	<div class="lab-workspace">
 	<div class="lab-head"><p><span class="lab-eyebrow">Landscape Lab</span><strong class="lab-area-title" data-lab-area-title>${LAB_AREAS[0][2]}</strong></p>
-	<div class="lab-music" role="group" aria-label="Soundtrack controls">
-	<button type="button" data-music-prev aria-label="Previous track" title="Previous track"><i aria-hidden="true"></i></button>
-	<button type="button" data-music-play aria-label="Play music" title="Play music"><i aria-hidden="true"></i></button>
-	<button type="button" data-music-pause aria-label="Pause music" title="Pause music"><i aria-hidden="true"></i></button>
-	<button type="button" data-music-next aria-label="Next track" title="Next track"><i aria-hidden="true"></i></button>
-	</div></div>
-	<div class="terrain-tabs" role="tablist" aria-label="Landscape Lab sections"><button type="button" role="tab" id="terrain-tab-landscape" aria-controls="terrain-section-landscape" data-tab="landscape" aria-selected="true" tabindex="0">Landscape</button><button type="button" role="tab" id="terrain-tab-shape" aria-controls="terrain-section-shape" data-tab="shape" aria-selected="false" tabindex="-1">Shape</button><button type="button" role="tab" id="terrain-tab-roads" aria-controls="terrain-section-roads" data-tab="roads" aria-selected="false" tabindex="-1">Roads</button><button type="button" role="tab" id="terrain-tab-journey" aria-controls="terrain-section-journey" data-tab="journey" aria-selected="false" tabindex="-1">Journey</button><button type="button" role="tab" id="terrain-tab-surface" aria-controls="terrain-section-surface" data-tab="surface" aria-selected="false" tabindex="-1">Surface</button><button type="button" role="tab" id="terrain-tab-water" aria-controls="terrain-section-water" data-tab="water" aria-selected="false" tabindex="-1">Water</button><button type="button" role="tab" id="terrain-tab-sky" aria-controls="terrain-section-sky" data-tab="sky" aria-selected="false" tabindex="-1">Sky</button><button type="button" role="tab" id="terrain-tab-weather" aria-controls="terrain-section-weather" data-tab="weather" aria-selected="false" tabindex="-1">Weather</button><button type="button" role="tab" id="terrain-tab-explore" aria-controls="terrain-section-explore" data-tab="explore" aria-selected="false" tabindex="-1">Explore</button></div>
+	</div>
+	<div class="terrain-tabs" role="tablist" aria-label="Landscape Lab sections"><button type="button" role="tab" id="terrain-tab-landscape" aria-controls="terrain-section-landscape" data-tab="landscape" aria-selected="true" tabindex="0">Landscape</button><button type="button" role="tab" id="terrain-tab-shape" aria-controls="terrain-section-shape" data-tab="shape" aria-selected="false" tabindex="-1">Shape</button><button type="button" role="tab" id="terrain-tab-roads" aria-controls="terrain-section-roads" data-tab="roads" aria-selected="false" tabindex="-1">Roads</button><button type="button" role="tab" id="terrain-tab-journey" aria-controls="terrain-section-journey" data-tab="journey" aria-selected="false" tabindex="-1">Journey</button><button type="button" role="tab" id="terrain-tab-surface" aria-controls="terrain-section-surface" data-tab="surface" aria-selected="false" tabindex="-1">Surface</button><button type="button" role="tab" id="terrain-tab-water" aria-controls="terrain-section-water" data-tab="water" aria-selected="false" tabindex="-1">Water</button><button type="button" role="tab" id="terrain-tab-sky" aria-controls="terrain-section-sky" data-tab="sky" aria-selected="false" tabindex="-1">Sky</button><button type="button" role="tab" id="terrain-tab-weather" aria-controls="terrain-section-weather" data-tab="weather" aria-selected="false" tabindex="-1">Weather</button><button type="button" role="tab" id="terrain-tab-explore" aria-controls="terrain-section-explore" data-tab="explore" aria-selected="false" tabindex="-1">Drive</button><button type="button" role="tab" id="terrain-tab-race" aria-controls="terrain-section-race" data-tab="race" aria-selected="false" tabindex="-1">Race</button><button type="button" role="tab" id="terrain-tab-demos" aria-controls="terrain-section-demos" data-tab="demos" aria-selected="false" tabindex="-1">Demos</button><button type="button" role="tab" id="terrain-tab-settings" aria-controls="terrain-section-settings" data-tab="settings" aria-selected="false" tabindex="-1">Settings</button></div>
 	<div class="lab-pages"><section class="terrain-section" role="tabpanel" id="terrain-section-landscape" aria-labelledby="terrain-tab-landscape" data-tab-panel="landscape">
 	<label class="terrain-field">Preset<select name="preset">${landscapeOptions.map(option).join('')}</select></label>
 	<label class="terrain-field">Seed<input name="seed" type="text" maxlength="256" value="first-light"></label>
@@ -3567,7 +3594,6 @@ function markup(journeyMarkup)
 		<option value="65536">40.7 mi per side</option>
 		<option data-loaded-size hidden></option>
 	</select></label>
-	<label class="terrain-field">Rendering detail<select data-value="quality"><option value="0.5">Economical</option><option value="1" selected>Balanced</option><option value="2">Detailed</option></select></label>
 	<details data-landform><summary>Landform parameters</summary>
 	<p class="terrain-note">Preset measurements are rounded for display. Generate keeps their original precision until you edit them.</p>
 	<fieldset class="terrain-landform-group"><legend>Elevation and hills</legend><div class="terrain-grid">
@@ -3666,18 +3692,7 @@ function markup(journeyMarkup)
 	<div class="terrain-row terrain-file-actions"><button data-action="generate">Generate</button><button data-action="reset-camera">Home view</button><button data-action="save">Save file</button><button data-action="load">Load file</button></div><input data-file type="file" accept=".json,application/json" hidden>
 	</section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-shape" aria-labelledby="terrain-tab-shape" data-tab-panel="shape" hidden>
-	<label class="terrain-field terrain-wide">Tool<select data-value="tool"><option value="navigate">Navigate</option><option value="raise">Raise</option><option value="lower">Lower</option><option value="flatten">Flatten</option><option value="smooth">Smooth</option><option value="crater">Crater</option><option value="material">Paint material</option><option value="road">Road control points</option><option value="gate">Race gate</option><option value="balloon">Balloon</option></select></label>
-	<div class="terrain-grid" data-balloon-tool hidden><label class="terrain-field">Balloon tool<select data-value="balloonTool"><option value="place">Place</option><option value="remove">Remove</option></select></label>
-	<label class="terrain-field">Height above surface · ft<input data-unit="ft" data-value="balloonAltitude" type="number" min="12" max="1200" value="${325 * FOOT}"></label></div>
-	<div class="terrain-grid" data-gate-tool hidden><label class="terrain-field">Gate role<select data-value="gateRole"><option value="start" selected>Start</option><option value="checkpoint">Checkpoint</option><option value="finish">Finish</option><option value="remove">Remove</option></select></label>
-	<label class="terrain-field">Laps · start / finish courses only${lapSelector}</label>
-	<p class="terrain-note" data-gate-laps>Laps count when the start gate is also the finish.</p>
-	<label class="terrain-field">Height above ground · ft<input data-unit="ft" data-value="gateAltitude" data-increment=".1" type="number" min="0" max="400" step="any" value="0"></label>
-	<label class="terrain-field">Opening width · ft<input data-unit="ft" data-value="gateWidth" data-increment=".1" type="number" min="0" max="300" step="any" value="0"></label>
-	<label class="terrain-field">Opening height · ft<input data-unit="ft" data-value="gateHeight" data-increment=".1" type="number" min="0" max="150" step="any" value="0"></label>
-	<p class="terrain-note terrain-sizes" data-gate-sizes></p>
-	<p class="terrain-note">Click the ground to place a gate facing the way you look. A gate on water floats. On land a gate stands on the ground at height 0, or hangs that high for the F5. An opening width or height of 0 takes the gate's own. Placing a second start or finish gate moves it, and a finish within one gate width of the start makes the start gate a start / finish gate. A gate that would overlap another is refused. Checkpoints count in the order you place them, and Remove takes away the gate you click.</p>
-	<div class="terrain-row"><button data-action="gates-clear">Clear gates</button><button data-action="race-reset">Restart race · R</button></div></div>
+	<label class="terrain-field terrain-wide">Tool<select data-value="tool"><option value="navigate">Navigate</option><option value="raise">Raise</option><option value="lower">Lower</option><option value="flatten">Flatten</option><option value="smooth">Smooth</option><option value="crater">Crater</option><option value="material">Paint material</option><option value="road">Road control points</option><option value="gate" hidden>Race gate</option><option value="balloon" hidden>Balloon</option></select></label>
 
 	${range(
 		'Radius · ft'
@@ -3736,7 +3751,7 @@ function markup(journeyMarkup)
 	<div class="terrain-row"><button data-action="circuit-find">Find circuit near camera</button><button data-action="circuit-cancel" hidden>Cancel</button></div>
 	<p class="terrain-note" data-circuit-summary aria-live="polite"></p>
 	<canvas data-circuit-map width="272" height="154" role="img" aria-label="Circuit route and gates" style="width:100%;height:auto;background:#0c221c;border-radius:5px" hidden></canvas>
-	<div class="terrain-row"><button data-action="circuit-dry" disabled>Apply dry course</button><button data-action="circuit-flooded" disabled>Apply flooded course</button><button data-action="cpu-demo" hidden>Watch CPU racer</button></div>
+	<div class="terrain-row"><button data-action="circuit-dry" disabled>Apply dry course</button><button data-action="circuit-flooded" disabled>Apply flooded course</button></div>
 	</div></details>
 	<button type="button" class="terrain-wide" data-open-journey>Open journey planner</button>
 	<div class="terrain-section" data-road-workspace></div></section>
@@ -3852,27 +3867,59 @@ function markup(journeyMarkup)
 	${roadSnowControl}
 	</fieldset></section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-explore" aria-labelledby="terrain-tab-explore" data-tab-panel="explore" hidden>
-	<button type="button" data-online-race>Online racing</button>
-	<fieldset><legend>Demos</legend><div class="terrain-row"><button data-action="demo-record">Record run</button><button data-action="demo-stop" hidden>Stop recording</button><button data-action="demo-play" disabled>Play last demo</button><button data-action="demo-save" disabled>Save demo</button><button data-action="demo-file">Open demo</button><button data-action="demo-swap" hidden>Switch takes</button><input type="file" data-demo-file accept=".json,application/json" hidden></div>
+	<h2>Vehicles</h2>
+	<div class="terrain-row"><button data-action="car">Drive car · C</button><button data-action="craft">Watercraft · B</button><button data-action="jet">Fly F5 · J</button><button data-action="fly" hidden>Return to flight · F</button></div>
+	<div data-jet-actions hidden><div class="terrain-row"><button data-action="jet-view">Cockpit · V</button><button data-action="balloon-practice">Balloon practice</button><button data-action="balloons-reset">Reset balloons</button></div>
+	<p class="terrain-note">The F5's launch, Vulcan, balloon and view buttons show at the top left of the view for the controller or keyboard you are using.</p></div>
+	<div class="terrain-row"><button data-action="pause">Pause · P</button></div>
+	<h2>Activities</h2>
+	<div class="terrain-row"><button data-action="delivery">Package run</button><button data-action="beach-ball-spawn">Spawn beach ball</button></div>
+	<label class="terrain-check"><input data-value="airPatrolEnabled" type="checkbox" aria-describedby="terrain-patrol-hint">F5 air patrol above 60 mph</label>
+	<p id="terrain-patrol-hint" class="terrain-note">Once the seeker is behind your rear bumper, drift to shake it. Time your drift as the F5 crosses back in front of you to turn the seeker on the plane. Stay below 55 mph for 45 seconds to lose the patrol.</p>
+	<h2>Balloons</h2>
+	<div class="terrain-row"><button type="button" data-tool-pick="balloon" aria-pressed="false">Place balloons</button></div>
+	<div class="terrain-grid" data-balloon-tool hidden><label class="terrain-field">Balloon tool<select data-value="balloonTool"><option value="place">Place</option><option value="remove">Remove</option></select></label>
+	<label class="terrain-field">Height above surface · ft<input data-unit="ft" data-value="balloonAltitude" type="number" min="12" max="1200" value="${325 * FOOT}"></label></div>
+	</section>
+	<section class="terrain-section" role="tabpanel" id="terrain-section-race" aria-labelledby="terrain-tab-race" data-tab-panel="race" hidden>
+	<h2>Race</h2>
+	<label class="terrain-field terrain-wide">Laps · start / finish courses only${lapSelector}</label>
+	<p class="terrain-note" data-gate-laps>Laps count when the start gate is also the finish.</p>
+	<div class="terrain-row"><button data-action="race-reset">Restart race · R</button><button data-action="cpu-demo" hidden>Watch CPU racer</button><button type="button" data-online-race>Online racing</button></div>
+	<h2>Gates</h2>
+	<div class="terrain-row"><button type="button" data-tool-pick="gate" aria-pressed="false">Place gates</button><button data-action="gates-clear">Clear gates</button></div>
+	<div class="terrain-grid" data-gate-tool hidden><label class="terrain-field">Gate role<select data-value="gateRole"><option value="start" selected>Start</option><option value="checkpoint">Checkpoint</option><option value="finish">Finish</option><option value="remove">Remove</option></select></label>
+	<label class="terrain-field">Height above ground · ft<input data-unit="ft" data-value="gateAltitude" data-increment=".1" type="number" min="0" max="400" step="any" value="0"></label>
+	<label class="terrain-field">Opening width · ft<input data-unit="ft" data-value="gateWidth" data-increment=".1" type="number" min="0" max="300" step="any" value="0"></label>
+	<label class="terrain-field">Opening height · ft<input data-unit="ft" data-value="gateHeight" data-increment=".1" type="number" min="0" max="150" step="any" value="0"></label>
+	<p class="terrain-note terrain-sizes" data-gate-sizes></p>
+	<p class="terrain-note">Click the ground to place a gate facing the way you look. A gate on water floats. On land a gate stands on the ground at height 0, or hangs that high for the F5. An opening width or height of 0 takes the gate's own. Placing a second start or finish gate moves it, and a finish within one gate width of the start makes the start gate a start / finish gate. A gate that would overlap another is refused. Checkpoints count in the order you place them, and Remove takes away the gate you click.</p></div>
+	</section>
+	<section class="terrain-section" role="tabpanel" id="terrain-section-demos" aria-labelledby="terrain-tab-demos" data-tab-panel="demos" hidden>
+	<div class="terrain-row"><button data-action="demo-record">Record run</button><button data-action="demo-stop" hidden>Stop recording</button><button data-action="demo-play" disabled>Play last demo</button><button data-action="demo-save" disabled>Save demo</button><button data-action="demo-file">Open demo</button><button data-action="demo-swap" hidden>Switch takes</button><input type="file" data-demo-file accept=".json,application/json" hidden></div>
 	<div data-demo-transport hidden><label class="terrain-field">Timeline<input data-demo-timeline type="range" min="0" max="0" step="any"></label>
 	<label class="terrain-field">Time in seconds<input data-demo-time type="number" min="0" max="0" step="0.01" value="0"></label>
 	<div class="terrain-row"><button data-action="demo-back">−5 seconds</button><button data-action="demo-step-back">Previous frame</button><button data-action="demo-step-forward">Next frame</button><button data-action="demo-forward">+5 seconds</button>
-	<button data-action="demo-hold" hidden>Hold frame</button><button data-action="demo-take-control" hidden>Take control &amp; record</button></div></div></fieldset>
-	<div class="terrain-row"><button data-action="car">Drive car · C</button><button data-action="craft">Watercraft · B</button><button data-action="jet">Fly F5 · J</button><button data-action="fly" hidden>Return to flight · F</button><button data-action="delivery">Package run</button></div>
-	<label class="terrain-check"><input data-value="airPatrolEnabled" type="checkbox" aria-describedby="terrain-patrol-hint">F5 air patrol above 60 mph</label>
-	<p id="terrain-patrol-hint" class="terrain-note">Once the seeker is behind your rear bumper, drift to shake it. Time your drift as the F5 crosses back in front of you to turn the seeker on the plane. Stay below 55 mph for 45 seconds to lose the patrol.</p>
-	<label class="terrain-check"><input type="checkbox" data-burst-delay>Delay direct burst sound by distance</label>
-	<div class="terrain-row"><button data-action="pause">Pause · P</button><button data-action="fullscreen">Fullscreen</button></div>
-	<div class="terrain-row"><button data-action="beach-ball-spawn">Spawn beach ball</button></div>
-	<div data-jet-actions hidden><div class="terrain-row"><button data-action="jet-view">Cockpit · V</button><button data-action="balloon-practice">Balloon practice</button></div>
-	<div class="terrain-row"><button data-action="balloons-reset">Reset balloons</button></div>
-	<p class="terrain-note">The F5's launch, Vulcan, balloon and view buttons show at the top left of the view for the controller or keyboard you are using.</p></div>
-	${range('Flight speed · kts', 'speed', 10, 300, 5, 200 * KNOT, 'kts')}
-	<label class="terrain-field">Car headlights · L<select data-value="headlights"><option value="auto" selected>Auto · on in low light</option><option value="on">On</option><option value="off">Off</option></select></label>
+	<button data-action="demo-hold" hidden>Hold frame</button><button data-action="demo-take-control" hidden>Take control &amp; record</button></div></div>
+	</section>
+	<section class="terrain-section" role="tabpanel" id="terrain-section-settings" aria-labelledby="terrain-tab-settings" data-tab-panel="settings" hidden>
+	<h2>Controls</h2>
 	<label class="terrain-field terrain-wide">Jet controls<select data-value="jetControls"><option value="novice" selected>Novice · bank to turn, levels itself</option><option value="expert">Expert · roll, pitch and rudder</option></select></label>
 	<label class="terrain-check"><input data-value="invertPitch" type="checkbox">Push the stick forward to climb</label>
+	<label class="terrain-field">Car headlights · L<select data-value="headlights"><option value="auto" selected>Auto · on in low light</option><option value="on">On</option><option value="off">Off</option></select></label>
+	${range('Flight speed · kts', 'speed', 10, 300, 5, 200 * KNOT, 'kts')}
+	<h2>Display</h2>
+	<label class="terrain-field">Rendering detail<select data-value="quality"><option value="0.5">Economical</option><option value="1" selected>Balanced</option><option value="2">Detailed</option></select></label>
 	<label class="terrain-check"><input data-show-diagnostics type="checkbox">Show diagnostics</label>
+	<div class="terrain-row"><button data-action="fullscreen">Fullscreen</button></div>
+	<h2>Sound</h2>
+	<div class="lab-music" role="group" aria-label="Soundtrack controls">
+	<button type="button" data-music-prev aria-label="Previous track" title="Previous track"><i aria-hidden="true"></i></button>
+	<button type="button" data-music-play aria-label="Play music" title="Play music"><i aria-hidden="true"></i></button>
+	<button type="button" data-music-pause aria-label="Pause music" title="Pause music"><i aria-hidden="true"></i></button>
+	<button type="button" data-music-next aria-label="Next track" title="Next track"><i aria-hidden="true"></i></button></div>
 	<label class="terrain-field terrain-wide">Music volume<input type="range" min="0" max="100" step="1" data-music-level></label>
+	<label class="terrain-check"><input type="checkbox" data-burst-delay>Delay direct burst sound by distance</label>
 	<details><summary>Driving and flight controls</summary><p class="terrain-note">Press M or click the left stick to show or hide the car or F5 minimap. Press N or tap D-pad ↓ to change its zoom.</p>
 	<p class="terrain-note">Right-drag: look · WASD: fly or drive · Q/E: down/up · Shift: fast flight · Shift / LB: car nitrous · Space: handbrake · L: headlights · R: reset the race · H: hide controls · Esc: pause menu. P freezes waves and physics and leaves editing available.</p>
 	<p class="terrain-note">D-pad ↑ boards the F5, ← boards the car and → boards the watercraft. In the F5, ↑ cycles targets. On the watercraft, ↓ returns to free flight. Novice uses RT/LT for speed. Expert uses LT/RT for rudder and Y/B for speed. Tap Back for handling, Back + ↓ for free flight, or Back + Y to reset the race. Hold Back and tap L1/LB for the previous track or R1/RB for the next. Click the right stick to return to the road during a race or landscape journey. Start opens the pause menu.</p>
