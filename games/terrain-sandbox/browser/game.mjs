@@ -1439,13 +1439,40 @@ export function activate({module, canvas, session, services})
 		}
 	};
 
-	// The headlight switch is also the player's, remembered here and left out of landscape files.
+	// Car appearance and headlights are local preferences.
 	const headlights = controls.get('headlights');
+	const carModel = frame.querySelector('[data-car-model]');
+	let savedModel = 'testarossa';
 
-	const rememberHeadlights = () => {
+	shell.bridge('terrainCarCatalog', json => {
+		const cars = JSON.parse(json);
+		const credits = frame.querySelector('[data-car-credits]');
+		credits.replaceChildren();
+		carModel.replaceChildren();
+
+		for(const [id, car] of Object.entries(cars))
+		{
+			carModel.add(new Option(car.name, id));
+
+			if(!car.source) continue;
+
+			const source = document.createElement('a');
+			source.href = car.source;
+			source.textContent = car.name + ' by ' + car.author;
+			const license = document.createElement('a');
+			license.href = car.licenseUrl;
+			license.textContent = car.license;
+			credits.append(source, ' (', license, '). ');
+		}
+
+		carModel.value = Object.hasOwn(cars, savedModel) ? savedModel : 'testarossa';
+		values.carModel = carModel.value;
+	});
+
+	const rememberCar = () => {
 		try
 		{
-			localStorage.setItem(CAR_PREFERENCE, JSON.stringify({headlights: headlights.value}));
+			localStorage.setItem(CAR_PREFERENCE, JSON.stringify({headlights: headlights.value, model: carModel.value}));
 		}
 		catch
 		{
@@ -1458,13 +1485,20 @@ export function activate({module, canvas, session, services})
 		const saved = JSON.parse(localStorage.getItem(CAR_PREFERENCE) ?? 'null');
 
 		if(HEADLIGHTS.includes(saved?.headlights)) values.headlights = headlights.value = saved.headlights;
+
+		if(typeof saved?.model === 'string') savedModel = saved.model;
 	}
 	catch
 	{
-		/* A missing or unreadable preference leaves the headlights on Auto. */
+		/* Keep the default car and headlight setting if storage is unavailable. */
 	}
 
-	headlights.addEventListener('change', rememberHeadlights, {signal});
+	headlights.addEventListener('change', rememberCar, {signal});
+
+	carModel.addEventListener('change', () => {
+		values.carModel = carModel.value;
+		rememberCar();
+	}, {signal});
 
 	// The dial and the native race timer share the moving right edge of this box.
 	const instruments = frame.querySelector('.terrain-instrument-space');
@@ -2051,7 +2085,7 @@ export function activate({module, canvas, session, services})
 			{
 				headlights.value = state.headlights;
 
-				if(!playing) rememberHeadlights();
+				if(!playing) rememberCar();
 			}
 
 			status.textContent = drivingStatus(state);
@@ -4099,6 +4133,7 @@ function markup(journeyMarkup)
 	</section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-explore" aria-labelledby="terrain-tab-explore" data-tab-panel="explore" hidden>
 	<h2>Vehicles</h2>
+	<label class="terrain-field">Car model<select data-car-model></select></label>
 	<div class="terrain-row"><button data-action="car">Drive car · C</button><button data-action="craft">Watercraft · B</button><button data-action="jet">Fly F5 · J</button><button data-action="fly" hidden>Return to flight · F</button></div>
 	<div data-jet-actions hidden><div class="terrain-row"><button data-action="jet-view">Cockpit · V</button><button data-action="balloon-practice">Balloon practice</button><button data-action="balloons-reset">Reset balloons</button></div>
 	<p class="terrain-note">The F5's launch, Vulcan, balloon and view buttons show at the top left of the view for the controller or keyboard you are using.</p></div>
@@ -4149,7 +4184,7 @@ function markup(journeyMarkup)
 	<details><summary>Driving and flight controls</summary><p class="terrain-note">Press M or click the left stick to show or hide the car or F5 minimap. Press N or tap D-pad ↓ to change its zoom.</p>
 	<p class="terrain-note">Right-drag: look · WASD: fly or drive · Q/E: down/up · Shift: fast flight · Shift / LB: car nitrous · Space: handbrake · L: headlights · R: reset the race · H: hide controls · Esc: pause menu. P freezes waves and physics and leaves editing available.</p>
 	<p class="terrain-note">D-pad ↑ boards the F5, ← boards the car and → boards the watercraft. In the F5, ↑ cycles targets. On the watercraft, ↓ returns to free flight. Novice uses RT/LT for speed. Expert uses LT/RT for rudder and Y/B for speed. Tap Back for handling, Back + ↓ for free flight, or Back + Y to reset the race. Hold Back and tap L1/LB for the previous track or R1/RB for the next. Click the right stick to return to the road during a race or landscape journey. Start opens the pause menu.</p>
-	</details><details><summary>Credits</summary><p class="terrain-note">Watercraft adapted from <a href="https://sketchfab.com/3d-models/jetski-15e79c65f67a468592cdc2ac1f5b389b" target="_blank" rel="noopener">Jetski by Futurealiti</a>  · Car adapted from <a href="https://sketchfab.com/3d-models/ferrari-testarossa-84-low-poly-2eb128eab34a4c25bfcdb2d75152d31a" target="_blank" rel="noopener">Ferrari-Testarossa-84-low-poly by XGLOL235</a> · Aircraft adapted from <a href="https://sketchfab.com/3d-models/f5-8089d66a8a8748b2a4b049b3c06f6a02" target="_blank" rel="noopener">F5 by manilov.ap</a> · <a href="https://sketchfab.com/3d-models/cc0-balloon-6068c15b20bc4d9689c72b9e15a78891" target="_blank" rel="noopener">Balloon by plaggy</a> · Adapted from <a href="https://sketchfab.com/3d-models/beach-ball-low-poly-609035202d29492bba35e1103ba27580" target="_blank" rel="noopener">Beach Ball Low-poly by MaX3Dd</a> · Race gates adapted from <a href="https://sketchfab.com/3d-models/finish-line-70aecb6bac234266bdebd22322396caa" target="_blank" rel="noopener">Finish Line by Kemal Çolak</a> and <a href="https://sketchfab.com/3d-models/davita-finish-line-2020-003d816301084f719897503bdb4ffbc3" target="_blank" rel="noopener">Davita Finish-Line 2020 by BrandXR</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. <a href="https://sketchfab.com/3d-models/heatseeker-air-air-missile-e9c5bba6f3b34f73b22961a726667856" target="_blank" rel="noopener">Projectile by Martini-SF</a> · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>. HUD reference: Airforce Delta, Konami.</p></details>
+	</details><details><summary>Credits</summary><p class="terrain-note">Watercraft adapted from <a href="https://sketchfab.com/3d-models/jetski-15e79c65f67a468592cdc2ac1f5b389b" target="_blank" rel="noopener">Jetski by Futurealiti</a>  · Car adapted from <a href="https://sketchfab.com/3d-models/ferrari-testarossa-84-low-poly-2eb128eab34a4c25bfcdb2d75152d31a" target="_blank" rel="noopener">Ferrari-Testarossa-84-low-poly by XGLOL235</a> · Aircraft adapted from <a href="https://sketchfab.com/3d-models/f5-8089d66a8a8748b2a4b049b3c06f6a02" target="_blank" rel="noopener">F5 by manilov.ap</a> · <a href="https://sketchfab.com/3d-models/cc0-balloon-6068c15b20bc4d9689c72b9e15a78891" target="_blank" rel="noopener">Balloon by plaggy</a> · Adapted from <a href="https://sketchfab.com/3d-models/beach-ball-low-poly-609035202d29492bba35e1103ba27580" target="_blank" rel="noopener">Beach Ball Low-poly by MaX3Dd</a> · Race gates adapted from <a href="https://sketchfab.com/3d-models/finish-line-70aecb6bac234266bdebd22322396caa" target="_blank" rel="noopener">Finish Line by Kemal Çolak</a> and <a href="https://sketchfab.com/3d-models/davita-finish-line-2020-003d816301084f719897503bdb4ffbc3" target="_blank" rel="noopener">Davita Finish-Line 2020 by BrandXR</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. <a href="https://sketchfab.com/3d-models/heatseeker-air-air-missile-e9c5bba6f3b34f73b22961a726667856" target="_blank" rel="noopener">Projectile by Martini-SF</a> · <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>. HUD reference: Airforce Delta, Konami.</p><p class="terrain-note">Additional car models adapted for the sandbox. <span data-car-credits></span></p></details>
 	</section>
 	</div>
 	<div class="lab-foot"><div class="lab-pending" data-lab-waiting role="status" hidden>

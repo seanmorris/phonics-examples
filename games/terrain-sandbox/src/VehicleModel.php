@@ -64,10 +64,19 @@ final class VehicleModel
 		}
 		$this->lamps = self::lamps($meshFile);
 		$this->mesh = new BakedMesh($meshFile);
-		try { $this->program = self::program(); }
+		try
+		{
+			$this->program = self::program();
+			if(isset($this->lamps['lensApertures']))
+			{
+				$this->program->use();
+				glUniform4fv($this->program->location('uLensApertures[0]'), 4, array_merge(...$this->lamps['lensApertures']));
+			}
+		}
 		catch(\Throwable $error)
 		{
 			$this->mesh->close();
+			if(isset($this->program)) $this->program->close();
 			throw $error;
 		}
 	}
@@ -199,7 +208,8 @@ final class VehicleModel
 
 		// The nose hides the headlamps until the pods lift them clear, so no light reaches the ground through the body.
 		[$hidden, $clear] = self::BEAM_CLEAR;
-		$rise = max(0.0, min(1.0, ($pose['lamps']['pods'] - $hidden) / ($clear - $hidden)));
+		$rise = $lamps['pods']['angle'] === 0.0 ? 1.0
+			: max(0.0, min(1.0, ($pose['lamps']['pods'] - $hidden) / ($clear - $hidden)));
 		$level = $pose['lamps']['headlamps'] * $rise * $rise * (3 - 2 * $rise);
 
 		$world = static fn(array $v): array => [$basis[0]*$v[0] + $basis[3]*$v[1] + $basis[6]*$v[2],
@@ -274,7 +284,9 @@ final class VehicleModel
 			glUniform4f($p->location('uWheelTravel'), ...$pose['wheelTravel']);
 			[$left,$right] = Car::frontWheelAngles($pose['steering']);
 			glUniform4f($p->location('uWheelAngles'), $pose['wheelSpin'], $left, $right, $pose['rearWheelSpin']);
-			glUniform4f($p->location('uWheelLayout'), Car::FRONT_TRACK / 2, Car::REAR_TRACK / 2, Car::WHEELBASE / 2, Car::TIRE_RADIUS);
+			$layout = $this->lamps['wheelLayout'] ?? [Car::FRONT_TRACK / 2, Car::REAR_TRACK / 2, Car::WHEELBASE / 2, Car::TIRE_RADIUS];
+			glUniform4f($p->location('uWheelLayout'), ...$layout);
+			glUniform1f($p->location('uRearHubHeight'), $this->lamps['rearHubHeight'] ?? $layout[3]);
 		}
 		if($this->controls)
 		{
@@ -294,7 +306,21 @@ final class VehicleModel
 		glUniform3f($p->location('uOrigin'), $pose['x'] - $camera->position[0], $pose['y'] - $camera->position[1],
 			$pose['z'] - $camera->position[2]);
 		$this->mesh->bind();
-		$this->mesh->draw();
+		$glass = $this->lamps['glassIndices'] ?? 0;
+		if($glass)
+		{
+			$opaque = $this->mesh->indexCount - $glass;
+			$this->mesh->drawRange(0, $opaque);
+			glDepthMask(false);
+			glEnable(GL_BLEND);
+			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+			glUniform1f($p->location('uGlassTransparency'), 1 - $this->lamps['glassOpacity']);
+			$this->mesh->drawRange($opaque, $glass);
+			glUniform1f($p->location('uGlassTransparency'), 0.);
+			glDisable(GL_BLEND);
+			glDepthMask(true);
+		}
+		else $this->mesh->draw();
 		glBindVertexArray(0);
 	}
 

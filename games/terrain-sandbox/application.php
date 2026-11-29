@@ -91,6 +91,10 @@ $course = null;
 $viewCamera = $session->camera;
 $vehiclePose = null;
 $carLamps = null;
+$carModel = 'testarossa';
+$carCatalog = file_get_contents(__DIR__ . '/assets/vehicles/cars.json');
+$carModels = json_decode($carCatalog, true, flags: JSON_THROW_ON_ERROR);
+(vrzno_env('terrainCarCatalog'))($carCatalog);
 $spotLights = [[], 1.0]; // The lights given to the scene and their adaptation gain.
 $width = 1280; $height = 720; $hudInset = 0.; $dirty = true;
 $generation = $session->generation;
@@ -190,7 +194,7 @@ $advanceVerification = static function() use ($online,$window,&$verificationTime
 	}
 };
 $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
-	$session, $scene, &$width, &$height, &$dirty, &$generation, &$frameSeconds, &$displayTerrain, &$pendingEdit, &$hiddenGates,
+	$session, $scene, $carModels, &$carModel, &$carLamps, &$models, &$width, &$height, &$dirty, &$generation, &$frameSeconds, &$displayTerrain, &$pendingEdit, &$hiddenGates,
 	&$heldKeys, &$heldPad, &$menuPad, &$hudInset, &$reducedMotion, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, $readInput, $startSearchTimer, &$lastAuthoringFrame,
 	$pauseMenu, &$survey, &$surveyId, $journeyAtlas, $atlasResult, $online, $window, $advanceVerification, &$verificationTimer
 ): bool {
@@ -198,6 +202,19 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	$started = hrtime(true);
 	$packet = (string)$readInput();
 	$input = $packet === '' ? [] : json_decode($packet, true, flags: JSON_THROW_ON_ERROR);
+	$selection = $input['values']['carModel'] ?? null;
+	if(is_string($selection) && isset($carModels[$selection]) && $selection !== $carModel)
+	{
+		if(isset($models[$carModel]))
+		{
+			$models[$carModel]->close();
+			unset($models[$carModel]);
+		}
+		$carModel = $selection;
+		$carLamps = null;
+		$dirty = $urgentStatus = true;
+	}
+	unset($input['values']['carModel']);
 	$online->update($input['onlineCommand'] ?? null);
 	if($online->verifying() && $verificationTimer === null) $verificationTimer = $window->setInterval($advanceVerification,10);
 	if($session->trial !== null && isset($input['onlineFollow']) && count($input['onlineFollow']) === 6) {
@@ -354,7 +371,7 @@ $shadow = null;
 $skidRenderer = null;
 $grass = null;
 $traffic=[];
-$drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates, array $events) use (&$traffic, &$lightSources, $gates, $curveSigns, $journeySigns, &$spotLights, &$models, &$tracers, &$shotAlpha, &$shadow, &$skidRenderer, &$width, &$height, &$viewCamera, &$vehiclePose, &$beacon, &$visibleSites, &$grass): void {
+$drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates, array $events) use (&$carModel, &$traffic, &$lightSources, $gates, $curveSigns, $journeySigns, &$spotLights, &$models, &$tracers, &$shotAlpha, &$shadow, &$skidRenderer, &$width, &$height, &$viewCamera, &$vehiclePose, &$beacon, &$visibleSites, &$grass): void {
 	// Grass multiplies the ground the terrain pass drew, so it comes first: signs, shadows and vehicles then cover it.
 	$grassQuality = (int)round($session->settings['grass']);
 	if($grassQuality > 0 && array_filter($styles = $session->grassStyles()))
@@ -380,7 +397,7 @@ $drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates
 	if($session->mode !== 'fly' && !($session->mode === 'jet' && $session->jetView === 'cockpit'))
 	{
 		if($session->mode==='jet') $lightSources[]=[$vehiclePose,true];
-		$name = match($session->mode) { 'car' => 'testarossa', 'jet' => 'f5', 'craft' => 'jetski' };
+		$name = match($session->mode) { 'car' => $carModel, 'jet' => 'f5', 'craft' => 'jetski' };
 		$model = $models[$name] ??= new VehicleModel(__DIR__ . '/assets/' . $name . '/mesh.bin.gz');
 		$model->draw($vehiclePose,
 			$viewCamera, $session->atmosphere, $session->water, $width, $height);
@@ -458,7 +475,7 @@ $engine->start(
 	static function(Engine $engine, float $alpha) use (
 		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
-		&$carLamps, &$spotLights, &$shotAlpha, &$trailRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
+		&$carLamps, &$carModel, &$spotLights, &$shotAlpha, &$trailRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
 		$pauseMenu, &$displayTerrain, $journeyAtlas, $atlasResult
 	): void {
 		$tape = $liveSession->demo;
@@ -522,7 +539,7 @@ $engine->start(
 		// clear the lights.
 		// In a shadow by day, eyes adapted to it see the beams brighter, as they do at night.
 		$lights = $session->mode === 'car' ? [VehicleModel::spotLights(
-			$carLamps ??= VehicleModel::lamps(__DIR__ . '/assets/testarossa/mesh.bin.gz'), $vehiclePose),
+			$carLamps ??= VehicleModel::lamps(__DIR__ . '/assets/' . $carModel . '/mesh.bin.gz'), $vehiclePose),
 			$session->lampAdaptation()] : [[], 1.0];
 		if($lights !== $spotLights)
 		{
@@ -680,7 +697,7 @@ $engine->start(
 		}
 		if($urgentStatus || $statusPending && $now - $lastStatus >= .2)
 		{
-			$status = $session->status() + ['showRaceClock'=>$clock !== null, 'screenshotView' => $pauseMenu->screenshotView(), 'renderer' => $scene->stats() + ($session->course->count() > 0
+			$status = $session->status() + ['carModel' => $carModel, 'showRaceClock'=>$clock !== null, 'screenshotView' => $pauseMenu->screenshotView(), 'renderer' => $scene->stats() + ($session->course->count() > 0
 					? ['gateDraws' => $gates->drawn, 'gateMs' => $gates->ms] : ['gateDraws' => 0, 'gateMs' => 0.0])
 					+ ['spotLights' => count($spotLights[0]),'curveSigns'=>$curveSigns->count,'curveSignsDrawn'=>$curveSigns->drawn,
 						'journeySigns'=>$journeySigns->count,'journeySignsDrawn'=>$journeySigns->drawn],

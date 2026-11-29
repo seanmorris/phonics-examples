@@ -7,7 +7,7 @@ declare(strict_types=1);
 
 namespace Phonics\Render
 {
-	if(!class_exists(Program::class))
+	if(!class_exists(Program::class, false))
 	{
 		/** Records the uniform names a VehicleModel asks for, in place of the engine's shader program. */
 		final class Program
@@ -541,7 +541,7 @@ namespace
 	expect(!$lamps->step(1 / 60, false, false, false) && $lamps->view(.5) === ['brake' => 0.0, 'reverse' => 0.0,
 		'headlamps' => 0.0, 'pods' => 0.0], 'Lamps left dark report no change');
 
-	// The baked meshes: only the Testarossa has lamp tags, and its lamps sit where their roles say.
+	// The original car has pop-up lamps. Its other vehicles and gates do not share those tags.
 	$assets = dirname(__DIR__) . '/assets/';
 	/** Triangle count by surface tag. */
 	$tags = static function(string $file): array {
@@ -608,8 +608,8 @@ namespace
 	foreach(['uLampGlow[LAMPS]', 'uPodHinge', 'uPodAngle'] as $name)
 		expect(preg_match('/^uniform \w+ ' . preg_quote($name, '/') . ';$/m', Program::$vertex) === 1,
 			"model.vert declares $name without a value, so it starts at zero");
-	expect(str_contains(Program::$vertex, 'if(tag == 1)') && str_contains(Program::$fragment, 'flat in vec3 vGlow;'),
-		'Only tag 1 turns as a wheel, and the fragment shader receives the glow');
+	expect(str_contains(Program::$vertex, 'if(tag == 1 || tag == 225)') && str_contains(Program::$fragment, 'flat in vec3 vGlow;'),
+		'The plain and textured wheel tags turn as wheels, and the fragment shader receives the glow');
 	$car = new VehicleModel($meshFile);
 	$pose = $session->car->state();
 	$since = count($gl);
@@ -626,6 +626,17 @@ namespace
 	// The beams turn with the car and swing with the pods.
 	$level = ['x' => 10.0, 'y' => 2.0, 'z' => -4.0, 'yaw' => 0.0, 'pitch' => 0.0, 'roll' => 0.0,
 		'lamps' => ['brake' => 0.0, 'reverse' => 0.0, 'headlamps' => 1.0, 'pods' => 1.0]];
+	$catalog = json_decode(file_get_contents($assets . 'vehicles/cars.json'), true, flags: JSON_THROW_ON_ERROR);
+	foreach(array_diff(array_keys($catalog), ['testarossa']) as $id)
+	{
+		$mesh = $assets . "$id/mesh.bin.gz";
+		$profile = VehicleModel::lamps($mesh);
+		$count = $tags($mesh);
+		expect(isset($count[224], $count[225]) && (isset($count[226], $count[228]) || isset($count[229])),
+			"$id has painted bodywork, animated wheels and lamp lenses");
+		$fixed = VehicleModel::beams($profile, ['lamps' => ['pods' => 0., 'headlamps' => 1.]] + $level);
+		expect(count($fixed) === 2 && $fixed[0]['level'] === 1., "$id fixed beams clear the nose immediately");
+	}
 	$beams = VehicleModel::beams($data, $level);
 	$near = static fn(array $a, array $b): bool => max(array_map(static fn($p, $q) => abs($p - $q), $a, $b)) < 1e-9;
 	expect($near($beams[0]['position'], [10 + $left['position'][0], 2 + $left['position'][1], -4 + $left['position'][2]])

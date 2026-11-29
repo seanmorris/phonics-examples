@@ -12,6 +12,7 @@ uniform mat3 uRotation;
 uniform vec3 uOrigin;
 uniform vec4 uWheelAngles; // front spin, front -X steer, front +X steer, rear spin in radians
 uniform vec4 uWheelLayout; // front/rear half track, half wheelbase, tire radius
+uniform float uRearHubHeight;
 uniform vec4 uWheelTravel; // spring displacement at front -X/+X, then rear -X/+X
 // Tags 250 to 254 turn about these hinges by the right-hand rule. Other vehicles leave them unset.
 const int SURFACES = 5;
@@ -109,11 +110,11 @@ void main()
 			position.y += uGateSize.y;
 		}
 	}
-	if(tag == 1)
+	if(tag == 1 || tag == 225)
 	{
 		bool front = position.z > 0.0;
 		vec3 hub = vec3(sign(position.x) * (front ? uWheelLayout.x : uWheelLayout.y),
-			uWheelLayout.w, sign(position.z) * uWheelLayout.z);
+			front ? uWheelLayout.w : uRearHubHeight, sign(position.z) * uWheelLayout.z);
 		float spin = front ? uWheelAngles.x : uWheelAngles.w;
 		float steer = front ? (hub.x < 0.0 ? uWheelAngles.y : uWheelAngles.z) : 0.0;
 		mat2 rolling = mat2(cos(spin),sin(spin),-sin(spin),cos(spin));
@@ -137,6 +138,10 @@ void main()
 		normal = normal * c + cross(axis, normal) * s + axis * dot(axis, normal) * (1.0 - c);
 	}
 	vGlow = tag >= FIRST_LAMP && tag < FIRST_LAMP + LAMPS ? uLampGlow[tag - FIRST_LAMP] : vec3(0.0);
+	// Textured car lenses use the same running, reversing and headlamp levels as the original car.
+	if(tag == 226) vGlow = uLampGlow[0];
+	if(tag == 227) vGlow = uLampGlow[2];
+	if(tag == 228) vGlow = uLampGlow[4];
 	if(tag >= FIRST_POD && tag <= FIRST_POD + 1 && uPodAngle != 0.0)
 	{
 		mat2 turn = mat2(cos(uPodAngle), sin(uPodAngle), -sin(uPodAngle), cos(uPodAngle));

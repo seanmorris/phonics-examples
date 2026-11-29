@@ -1,0 +1,11 @@
+Model Information:
+* title:	Ford Mustang GT 2005
+* source:	https://sketchfab.com/3d-models/ford-mustang-gt-2005-244222815f1441389a26c475668d64d6
+* author:	Aeroux (https://sketchfab.com/aeroux)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Ford Mustang GT 2005" (https://sketchfab.com/3d-models/ford-mustang-gt-2005-244222815f1441389a26c475668d64d6) by Aeroux (https://sketchfab.com/aeroux) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

@@ -13,6 +13,7 @@ flat in vec2 vSurface;
 // Light a lamp gives off, zero on every other surface.
 flat in vec3 vGlow;
 uniform vec3 uLampGlow[5];
+uniform vec4 uLensApertures[4];
 flat in float vLabelFit;
 in float vBanner;
 uniform vec2 uUvOffset;
@@ -21,6 +22,7 @@ uniform vec3 uSunDirection, uSunlight, uNightAmbient;
 uniform float uDaylight, uExposure, uEngineThrust;
 uniform mat3 uRotation;
 uniform vec3 uOrigin;
+uniform float uGlassTransparency;
 out vec4 color;
 
 vec3 linearColor(vec3 rgb)
@@ -34,6 +36,15 @@ float stripHalo(vec3 offset, float halfLength, vec3 spread)
 	offset.x = max(abs(offset.x)-halfLength,0.0);
 	vec3 d = offset / spread;
 	return exp2(-dot(d,d));
+}
+
+// An aperture in a printed body texture, specified in meters from the axle midpoint.
+float lensMask(vec2 pos, vec4 aperture)
+{
+	if(aperture.z <= 0.) return 0.;
+	vec2 d = abs((pos - aperture.xy) / aperture.zw);
+	vec2 squared = d*d;
+	return 1. - smoothstep(.75, 1., dot(squared, squared));
 }
 
 void main()
@@ -70,7 +81,18 @@ void main()
 	light += terrainNightMaterial(diffuse + metallic * reflectance, normal, uNightAmbient) + 0.10 * rim * uNightAmbient;
 	// The lens is brightest when viewed along its axis.
 	light += vGlow * (.6 + .4 * max(0.0, dot(normal, view)));
-	if(uLampGlow[0].r > 0.0)
+	if(int(vSurface.y * 255.0 + .5) == 229)
+	{
+		vec3 local = (vRelative-uOrigin)*uRotation;
+		vec2 pos = vec2(abs(local.x),local.y);
+		if(local.z < 0.)
+		{
+			float reverse = lensMask(pos,uLensApertures[1]);
+			light += uLampGlow[0]*lensMask(pos,uLensApertures[0])*(1.-reverse) + uLampGlow[2]*reverse;
+		}
+		else light += uLampGlow[4]*max(lensMask(pos,uLensApertures[2]),lensMask(pos,uLensApertures[3]));
+	}
+	if(uLampGlow[0].r > 0.0 && vSurface.y < .5)
 	{
 		vec3 local = (vRelative-uOrigin)*uRotation;
 		float rearView = smoothstep(.05,.65,-dot(view,uRotation[2]));
@@ -107,5 +129,5 @@ void main()
 	vec3 exposed = 1.0 - exp(-light * uExposure);
 	vec3 displayColor = mix(12.92 * exposed, 1.055 * pow(exposed, vec3(1.0/2.4)) - .055,
 		step(vec3(.0031308), exposed));
-	color = vec4(displayColor, 1.0);
+	color = vec4(displayColor, 1.0 - uGlassTransparency);
 }

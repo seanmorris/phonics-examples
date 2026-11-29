@@ -183,6 +183,56 @@ test.beforeEach(async({page}) => {
 	});
 });
 
+test('all six car models swap on the same parked car and the selection survives reload', async({page}) => {
+	await page.setViewportSize({width: 960, height: 540});
+	await boot(page);
+	const doc = fixture();
+	doc.settings.waterLevel = -5;
+	await load(page, doc);
+	await press(page, 'car');
+	await expect.poll(async() => (await status(page)).mode).toBe('car');
+
+	if(!(await status(page)).paused) await press(page, 'pause');
+
+	await expect.poll(async() => (await status(page)).paused).toBe(true);
+	const parked = (await status(page)).car;
+	const selector = await field(page, '[data-car-model]');
+	const choices = await selector.locator('option').evaluateAll(options => options.map(option => option.value));
+	expect(choices).toEqual(['testarossa','jaguar-xj220','mclaren-f1','srt-viper','mustang-gt','supra-a80']);
+
+	await canvas(page).evaluate(element => {
+		const gl = element.getContext('webgl2');
+		const draw = gl.drawElements.bind(gl);
+		element.carDrawCounts = new Set();
+
+		gl.drawElements = (...args) => {
+			element.carDrawCounts.add(args[1]);
+
+			return draw(...args);
+		};
+	});
+
+	for(const model of [...choices.slice(1), choices[0], choices[1]])
+	{
+		const base = 'games/terrain-sandbox/assets/' + model + '/';
+		const mesh = gunzipSync(await fs.readFile(base + 'mesh.bin.gz'));
+		const lamps = JSON.parse(await fs.readFile(base + 'lamps.json', 'utf8'));
+		const opaqueIndices = mesh.readUInt32LE(4) - (lamps.glassIndices ?? 0);
+		await canvas(page).evaluate(element => element.carDrawCounts.clear());
+		await selector.selectOption(model);
+		await expect.poll(async() => (await status(page)).carModel).toBe(model);
+
+		const drewBody = (el, count) => el.carDrawCounts.has(count);
+		await expect.poll(() => canvas(page).evaluate(drewBody, opaqueIndices)).toBe(true);
+
+		expect((await status(page)).car).toEqual(parked);
+	}
+
+	await page.reload();
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"carModel":"jaguar-xj220"/);
+	expect(await (await field(page, '[data-car-model]')).inputValue()).toBe('jaguar-xj220');
+});
+
 test('standing grass textures the ground near the car, follows its setting and is remembered', async({page}) => {
 	test.setTimeout(slow(360_000));
 	// Wide enough that the HUD leaves open ground beside the car.

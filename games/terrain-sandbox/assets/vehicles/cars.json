@@ -1,0 +1,40 @@
+{
+  "testarossa": {
+    "name": "Ferrari Testarossa"
+  },
+  "jaguar-xj220": {
+    "name": "Jaguar XJ220",
+    "author": "WolfGames36",
+    "source": "https://sketchfab.com/3d-models/jaguar-xj220-improved-6f93201f59734f25b82af95a2fd1f17c",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+  },
+  "mclaren-f1": {
+    "name": "McLaren F1",
+    "author": "Antzahal",
+    "source": "https://sketchfab.com/3d-models/the-mclaren-f1-sports-goat-eb8cf77ac07a4569888333798ae1cebf",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+  },
+  "srt-viper": {
+    "name": "SRT Viper GTS",
+    "author": "JUST GAME",
+    "source": "https://sketchfab.com/3d-models/srt-viper-gts-with-interior-c4d4875b001b4f6eb3d572f71818c1a3",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+  },
+  "mustang-gt": {
+    "name": "Ford Mustang GT (2005)",
+    "author": "Aeroux",
+    "source": "https://sketchfab.com/3d-models/ford-mustang-gt-2005-244222815f1441389a26c475668d64d6",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+  },
+  "supra-a80": {
+    "name": "Toyota Supra A80 (1993)",
+    "author": "Lexyc16",
+    "source": "https://sketchfab.com/3d-models/toyota-supra-a80-1993-dd897d7823784bc5893c183c1328e8cb",
+    "license": "CC BY-NC 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-nc/4.0/"
+  }
+}

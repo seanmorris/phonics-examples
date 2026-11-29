@@ -146,7 +146,7 @@ Use **Water color** to tint the surface and underwater haze. Raise **Transparenc
 
 ## Drive on land
 
-Select **Drive car**, press **C**, or press left on a gamepad's D-pad to take the Testarossa. The sandbox checks the ground below you first, then searches nearby for a dry, gently sloping patch with room to pull away. Graded roads use the same ground surface. If you start over water or a cliff and the search finds nothing, fly closer to land and try again.
+Select **Drive car**, press **C**, or press left on a gamepad's D-pad to start driving. **Play → Drive → Car model** switches between the Ferrari Testarossa, Jaguar XJ220, McLaren F1, SRT Viper GTS, Ford Mustang GT and Toyota Supra A80. You can change cars mid-race and your browser remembers the selection. The sandbox checks the ground below you first, then searches nearby for a dry, gently sloping patch with room to pull away. Graded roads use the same ground surface. If you start over water or a cliff and the search finds nothing, fly closer to land and try again.
 
 The round minimap in the lower left keeps the car's heading at the top. Press **M** or click the left stick to show or hide it. Press **N** or tap **D-pad down** to change the zoom. The speedometer in the lower right reads in mph.
 

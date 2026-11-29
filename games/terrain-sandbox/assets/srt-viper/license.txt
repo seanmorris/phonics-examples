@@ -1,0 +1,11 @@
+Model Information:
+* title:	SRT Viper GTS with interior
+* source:	https://sketchfab.com/3d-models/srt-viper-gts-with-interior-c4d4875b001b4f6eb3d572f71818c1a3
+* author:	JUST GAME (https://sketchfab.com/JUSTGAME)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "SRT Viper GTS with interior" (https://sketchfab.com/3d-models/srt-viper-gts-with-interior-c4d4875b001b4f6eb3d572f71818c1a3) by JUST GAME (https://sketchfab.com/JUSTGAME) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

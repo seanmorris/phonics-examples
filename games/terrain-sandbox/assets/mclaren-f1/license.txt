@@ -1,0 +1,11 @@
+Model Information:
+* title:	The McLaren F1 : Sports G.O.A.T.
+* source:	https://sketchfab.com/3d-models/the-mclaren-f1-sports-goat-eb8cf77ac07a4569888333798ae1cebf
+* author:	Antzahal (https://sketchfab.com/thekenzal)
+
+Model License:
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "The McLaren F1 : Sports G.O.A.T." (https://sketchfab.com/3d-models/the-mclaren-f1-sports-goat-eb8cf77ac07a4569888333798ae1cebf) by Antzahal (https://sketchfab.com/thekenzal) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
