@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {gunzipSync} from 'node:zlib';
 import {slow} from './slow.mjs';
+import {labPage, labTab} from './lab.mjs';
 
 const canvas = page => page.locator('canvas[data-terrain-sandbox]');
 
@@ -20,16 +21,20 @@ const control = (page, action) => page.locator(`.terrain-sandbox [data-action="$
  */
 const field = async (page, selector) => {
 	const control = page.locator(selector).first();
-	const section = await control.evaluate(element => element.closest('[role="tabpanel"]')?.id ?? '');
 
-	if(section)
+	const [section, inLab] = await control.evaluate(
+		element => [element.closest('[role="tabpanel"]')?.id ?? '', Boolean(element.closest('.terrain-panel'))]
+	);
+
+	// The foot of the bar holds controls that belong to no page. They only need the bar open.
+	if(inLab)
 	{
 		const collapsed = page.locator('.terrain-panel:not([open]) > summary');
 
 		if(await collapsed.count()) await collapsed.click();
-
-		await page.locator(`.terrain-sandbox [aria-controls="${section}"]`).click();
 	}
+
+	if(section) await labTab(page, page.locator(`.terrain-sandbox [aria-controls="${section}"]`));
 
 	return page.locator(selector);
 };
@@ -159,7 +164,7 @@ async function save(page)
 
 async function stroke(page, tool, x = .5, y = .5)
 {
-	await (await field(page, '[data-value="tool"]')).selectOption(tool);
+	await (await field(page, `[data-tool-pick="${tool}"]`)).click();
 	await expect.poll(async() => (await status(page)).settings.tool).toBe(tool);
 
 	const before = (await status(page)).revision;
@@ -1424,10 +1429,10 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 	expect(samples.spent).toEqual(samples.dark);
 });
 
-async function observeCheckpointDraws(page)
+async function observeCheckpointDraws(page, watchClock = false)
 {
 	// Observe the actual uniform and instanced draw issued to the terrain canvas.
-	await page.addInitScript(() => {
+	await page.addInitScript(watchClock => {
 		const gl = WebGL2RenderingContext.prototype;
 		const location = gl.getUniformLocation, uniform = gl.uniform4f, draw = gl.drawArraysInstanced;
 		const phases = new WeakSet();
@@ -1451,11 +1456,27 @@ async function observeCheckpointDraws(page)
 		gl.drawArraysInstanced = function(mode, first, count, instances) {
 			if(frame) window.checkpointDraws.push([...frame, instances]);
 
+			// In the three-lap fixture the fourteenth instance is the final lap-caption glyph.
+			if(watchClock && frame && instances === 14 && performance.now() > (window.clockSampleAt ?? 0))
+			{
+				window.clockSampleAt = performance.now() + 100;
+				const previous = this.getParameter(this.COPY_READ_BUFFER_BINDING);
+				const buffer = this.getVertexAttrib(0, this.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING);
+				const glyph = new Float32Array(4);
+
+				this.bindBuffer(this.COPY_READ_BUFFER, buffer);
+				this.getBufferSubData(this.COPY_READ_BUFFER, 13 * 44, glyph);
+				this.bindBuffer(this.COPY_READ_BUFFER, previous);
+				const box = this.canvas.getBoundingClientRect();
+				window.clockRight = box.left + (1 + glyph[0] + glyph[2]) * box.width / 2;
+			}
+
 			frame = null;
 
 			return draw.call(this, mode, first, count, instances);
 		};
-	});
+	}, watchClock
+	);
 }
 
 test('the checkpoint readout wipes in, flashes the time, and clears after the finish', async({page}) => {
@@ -1538,7 +1559,7 @@ test('the checkpoint readout wipes in, flashes the time, and clears after the fi
 test('the final lap wipes in beneath the completed lap time and flashes with it', async({page}) => {
 	await page.emulateMedia({reducedMotion: 'no-preference'});
 	await page.setViewportSize({width: 960, height: 600});
-	await observeCheckpointDraws(page);
+	await observeCheckpointDraws(page, true);
 	await boot(page);
 
 	const fixture = fileURLToPath(new URL('./fixtures/lap-readout.php', import.meta.url));
@@ -1547,10 +1568,15 @@ test('the final lap wipes in beneath the completed lap time and flashes with it'
 	await page.locator('[data-demo-file]').setInputFiles({name: 'laps.json', mimeType: 'application/json', buffer});
 	await expect(page.locator('.terrain-sandbox')).toHaveClass(/has-race-clock/);
 
-	const labTop = await page.locator('.terrain-panel').evaluate(el => el.offsetTop);
-	expect(labTop).toBeGreaterThan(48);
+	const dialRight = () => page.locator('.terrain-speedometer').evaluate(el => el.getBoundingClientRect().right);
+	const openRight = await dialRight();
+	expect(openRight).toBeLessThan(600);
+	await expect.poll(() => page.evaluate(() => window.clockRight)).toBeCloseTo(openRight, 0);
 
 	await expect(banner).toHaveText('LAP #2 0:04.00 FINAL LAP', {timeout: slow(20_000)});
+	await page.locator('.terrain-panel > summary').click();
+	await expect.poll(dialRight).toBeCloseTo(950, 0);
+	await expect.poll(() => page.evaluate(() => window.clockRight)).toBeCloseTo(950, 0);
 	await expect(banner).toHaveText('', {timeout: slow(20_000)});
 
 	// Seven clock digits/punctuation and the seven inked letters/digits of LAP 3 OF 3.
@@ -2404,7 +2430,7 @@ test.describe('on a touchscreen', () => {
 	test('a finger drags to look, taps to use the tool, and reads a touch hint', async({page}) => {
 		await page.goto('/games/terrain-sandbox/');
 		await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
-		await (await field(page, '[data-value="tool"]')).selectOption('raise');
+		await (await field(page, '[data-tool-pick="raise"]')).click();
 		await page.locator('.terrain-panel > summary').click();
 		const box = await canvas(page).boundingBox();
 		const x = box.x + box.width / 2, y = box.y + box.height * .6;
@@ -2618,7 +2644,7 @@ test('Arctic Meltwater can place an editable causeway circuit at its original wa
 	await press(page, 'pause');
 	const water = (await status(page)).settings.waterLevel;
 
-	await page.getByRole('tab', {name: 'Roads', exact: true}).click();
+	await labPage(page, 'Roads');
 	await page.getByText('Circuit generator', {exact: true}).click();
 	const causeways = page.getByRole('checkbox', {name: 'Allow causeways'});
 
@@ -2660,7 +2686,7 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	await expect.poll(async() => (await status(page)).recipe.preset).toBe('canyon');
 
 	await press(page, 'pause');
-	await page.getByRole('tab', {name: 'Roads', exact: true}).click();
+	await labPage(page, 'Roads');
 	await page.getByText('Circuit generator', {exact: true}).click();
 	await page.getByLabel('Minimum feature height difference').fill(String(200/.3048));
 	await page.getByLabel('Start elevation').fill(String(-360/.3048));
@@ -2860,7 +2886,7 @@ test('atmospheric layers tint the scene, retain edits and settle while paused', 
 	await boot(page);
 	await settled(page);
 
-	await page.getByRole('tab', {name: 'Sky',exact: true}).click();
+	await labPage(page, 'Sky');
 	const add = page.getByRole('button', {name: 'Add atmosphere layer',exact: true});
 	const preset = page.getByRole('button', {name: 'Use preset layers',exact: true});
 	const groups = page.locator('[data-air-list] fieldset');
@@ -2908,7 +2934,7 @@ test('atmospheric layers tint the scene, retain edits and settle while paused', 
 	await expect(groups).toHaveCount(0);
 	await load(page, saved);
 
-	await page.getByRole('tab', {name: 'Sky',exact: true}).click();
+	await labPage(page, 'Sky');
 	await expect(first.getByLabel('Layer name')).toHaveValue('Sea mist');
 	await expect(groups.nth(1).getByLabel('Visible')).not.toBeChecked();
 	await first.getByRole('button', {name: 'Remove atmosphere layer'}).click();
@@ -2919,7 +2945,7 @@ test('atmospheric layers tint the scene, retain edits and settle while paused', 
 
 	await (await field(page, '[name="preset"]')).selectOption('arctic-meltwater');
 	await press(page, 'generate');
-	await page.getByRole('tab', {name: 'Sky',exact: true}).click();
+	await labPage(page, 'Sky');
 	await expect(first.getByLabel('Layer name')).toHaveValue('Ice haze');
 	await first.getByLabel('Visible').uncheck();
 	await expect(preset).toBeEnabled();
@@ -3016,18 +3042,22 @@ test('terrain controls preserve input focus and return paused rendering to idle'
 	expect(sea.settings.waterLevel).toBeCloseTo(6.5*.3048, 10);
 	expect(sea.settings.waterFogDensity).toBe(0.966);
 
-	// The file buttons open the Landscape tab. The Water and Sky fields still hold the loaded values while hidden.
+	// The footer loads the file from any page. Opening Water and Sky refreshes their fields from its settings.
 	const chopField = page.locator('[data-value="waterChoppiness"]');
 	const glowField = page.locator('[data-value="nightGlow"]');
 
 	const levelField = page.locator('[data-value="waterLevel"]'), fogField = page.locator('[data-fog]');
 	await load(page, fixture());
+	await labPage(page, 'Water');
 	await expect(chopField).toHaveValue('100');
+	await labPage(page, 'Sky');
 	await expect(glowField).toHaveValue('0.5');
 	await load(page, sea);
+	await expect(glowField).toHaveValue('1');
+
+	await labPage(page, 'Water');
 	await expect(levelField).toHaveValue('6.5');
 	await expect(chopField).toHaveValue('300');
-	await expect(glowField).toHaveValue('1');
 	await expect(fogField).toHaveValue('0.995');
 	await expect(page.locator('[data-fog-output]')).toHaveText('0.294');
 
@@ -3109,7 +3139,7 @@ test('terrain brushes, undo, roads, files, and craft share complete terrain revi
 	await stroke(page, 'smooth', .55, .4);
 	await stroke(page, 'flatten', .45, .6);
 	await stroke(page, 'lower', .5, .5);
-	await (await field(page, '[data-value="tool"]')).selectOption('road');
+	await (await field(page, '[data-tool-pick="road"]')).click();
 	await expect.poll(async() => (await status(page)).settings.tool).toBe('road');
 	await page.locator('.terrain-panel > summary').click();
 	const box = await canvas(page).boundingBox();
@@ -3274,9 +3304,244 @@ test('the Landscape Lab explains each parameter, reflows, and folds to one round
 	expect(narrowBias.x).toBe(narrowHeight.x);
 	expect(narrowBias.y).toBeGreaterThan(narrowHeight.y + narrowHeight.height);
 	expect(await pages.evaluate(el => el.scrollWidth)).toBe(await pages.evaluate(el => el.clientWidth));
-	await panel.getByRole('tab', {name: 'Water', exact: true}).click();
+	await labPage(page, 'Water');
 	await expect(panel.getByLabel('Water level · ft', {exact: true})).toBeInViewport();
 	expect(await pages.evaluate(el => el.scrollTop)).toBe(0);
+});
+
+test('the terrain canvas follows the frame when the viewport height changes', async({page}) => {
+	await boot(page);
+
+	for(const height of [900, 600, 800])
+	{
+		await page.setViewportSize({width: 1280, height});
+
+		await expect.poll(() => canvas(page).evaluate(el => {
+			const frame = el.closest('.terrain-sandbox').getBoundingClientRect();
+			const stage = el.parentElement.getBoundingClientRect();
+
+			return Math.max(
+				Math.abs(frame.height - el.height)
+				, Math.abs(frame.width - el.width)
+				, Math.abs(frame.bottom - stage.bottom)
+				, Math.abs(frame.top - stage.top)
+			);
+		})).toBeLessThanOrEqual(1);
+	}
+});
+
+test('the Landscape Lab docks to the right edge at full height, slides away and resizes', async({page}) => {
+	test.setTimeout(slow(120_000));
+	await page.setViewportSize({width: 1280, height: 720});
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	const frame = page.locator('.terrain-sandbox'), panel = page.locator('.terrain-panel');
+	const handle = panel.locator(':scope > summary');
+	const view = await frame.boundingBox(), bar = await panel.boundingBox();
+
+	const fromRight = async locator => {
+		const box = await locator.boundingBox();
+
+		return Math.round(view.x + view.width - box.x - box.width);
+	};
+
+	// The bar runs the height of the view against its right edge.
+	expect(bar.width).toBe(456);
+	expect(Math.round(bar.x + bar.width)).toBe(Math.round(view.x + view.width));
+	expect(Math.round(bar.y)).toBe(Math.round(view.y));
+	expect(Math.round(bar.height)).toBe(Math.round(view.height));
+
+	// Its handle rides just outside the inner edge.
+	expect(await fromRight(handle)).toBe(456 + 12);
+
+	// Sliding away leaves the round handle in the corner.
+	await handle.click();
+	await expect(panel).not.toHaveAttribute('open', '');
+	expect((await panel.boundingBox()).width).toBe(44);
+	expect(await fromRight(panel)).toBe(12);
+	expect(await page.evaluate(() => localStorage.getItem('terrain-sandbox.lab-open'))).toBe('0');
+
+	// The page remembers that it was closed, and H brings it back.
+	await page.reload();
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	await expect(panel).not.toHaveAttribute('open', '');
+	await canvas(page).focus();
+	await page.keyboard.press('h');
+	await expect(panel).toHaveAttribute('open', '');
+	// The slide takes a fifth of a second of drawn frames, which a slow renderer spreads over several seconds.
+	await expect.poll(() => fromRight(panel), {timeout: slow(15_000)}).toBe(0);
+	await expect.poll(() => fromRight(handle), {timeout: slow(15_000)}).toBe(456 + 12);
+	expect(await page.evaluate(() => localStorage.getItem('terrain-sandbox.lab-open'))).toBe('1');
+
+	// Dragging the inner edge widens the bar, the arrow keys nudge it, and a double click returns its own width.
+	const edge = page.locator('[data-lab-resize]');
+	const grip = await edge.boundingBox();
+	await page.mouse.move(grip.x + 4, view.y + 300);
+	await page.mouse.down();
+	await page.mouse.move(grip.x + 4 - 100, view.y + 300, {steps: 4});
+	await page.mouse.up();
+	await expect.poll(async() => (await panel.boundingBox()).width).toBe(556);
+	expect(await page.evaluate(() => localStorage.getItem('terrain-sandbox.lab-width'))).toBe('556');
+
+	await edge.focus();
+	await page.keyboard.press('ArrowRight');
+	await expect.poll(async() => (await panel.boundingBox()).width).toBe(532);
+	await edge.dblclick();
+	await expect.poll(async() => (await panel.boundingBox()).width).toBe(456);
+	expect(await page.evaluate(() => localStorage.getItem('terrain-sandbox.lab-width'))).toBeNull();
+
+	// On a narrow view the bar is a sheet across the top with the areas in a row, and its handle hangs below it.
+	await page.setViewportSize({width: 390, height: 780});
+	const narrow = await frame.boundingBox(), sheet = await panel.boundingBox(), knob = await handle.boundingBox();
+	expect(Math.round(sheet.width)).toBe(Math.round(narrow.width));
+	expect(Math.round(sheet.y)).toBe(Math.round(narrow.y));
+	expect(sheet.height).toBeLessThan(narrow.height);
+	expect(knob.y).toBeGreaterThanOrEqual(sheet.y + sheet.height);
+
+	const strip = await page.locator('.lab-areas [data-lab-area]').evaluateAll(
+		buttons => buttons.map(button => Math.round(button.getBoundingClientRect().y))
+	);
+
+	expect(new Set(strip).size).toBe(1);
+});
+
+test('gates and balloons are placed from Play, and Settings holds the controls, display and sound', async({page}) => {
+	test.setTimeout(slow(120_000));
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	const tool = page.locator('.terrain-sandbox [data-value="tool"]');
+
+	const pick = name => page.locator(`.terrain-sandbox [data-tool-pick="${name}"]`);
+
+	// The Race page's button sets the click tool to gates and shows their fields. Pressing it again lets go.
+	await labPage(page, 'Race');
+	const gates = page.locator('[data-gate-tool]');
+	await expect(gates).toBeHidden();
+	await expect(page.locator('#terrain-section-race [data-gate-laps]')).toBeVisible();
+
+	await pick('gate').click();
+	await expect(pick('gate')).toHaveAttribute('aria-pressed', 'true');
+	await expect.poll(async() => (await status(page)).settings.tool).toBe('gate');
+	await expect(gates.locator('[data-value="gateRole"]')).toBeVisible();
+	await expect(gates.locator('[data-gate-sizes]')).toHaveText(/Road: .* ft wide/);
+
+	await pick('gate').click();
+	await expect(pick('gate')).toHaveAttribute('aria-pressed', 'false');
+	await expect.poll(async() => (await status(page)).settings.tool).toBe('navigate');
+	await expect(gates).toBeHidden();
+	await expect(page.locator('#terrain-section-race [data-online-race]')).toBeVisible();
+
+	// The Drive page does the same for balloons, and choosing one tool lets go of the other.
+
+	await pick('gate').click();
+	await labPage(page, 'Drive');
+	await expect(page.locator('[data-balloon-tool]')).toBeHidden();
+	await pick('balloon').click();
+	await expect.poll(async() => (await status(page)).settings.tool).toBe('balloon');
+	await expect(page.locator('[data-balloon-tool] [data-value="balloonTool"]')).toBeVisible();
+	await expect(pick('gate')).toHaveAttribute('aria-pressed', 'false');
+
+	// The Sculpt page shows its tools as a row of buttons, of which one at most is pressed. They hold their tool when
+	// pressed again, and Move view lets go of any tool.
+	await labPage(page, 'Sculpt');
+	const tools = page.locator('#terrain-section-shape .lab-tools [data-tool-pick]');
+
+	const toolNames = ['Move view', 'Raise', 'Lower', 'Flatten', 'Smooth', 'Crater', 'Paint', 'Road points'];
+	await expect(tools).toHaveText(toolNames);
+
+	await expect(tool).toBeHidden();
+	await expect(tool).toHaveValue('balloon');
+	await expect(page.locator('#terrain-section-shape [data-tool-pick][aria-pressed="true"]')).toHaveCount(0);
+
+	await pick('raise').click();
+	await expect.poll(async() => (await status(page)).settings.tool).toBe('raise');
+	await expect(pick('raise')).toHaveAttribute('aria-pressed', 'true');
+	await expect(pick('balloon')).toHaveAttribute('aria-pressed', 'false');
+
+	await pick('raise').click();
+	await expect(pick('raise')).toHaveAttribute('aria-pressed', 'true');
+	await pick('navigate').click();
+	await expect.poll(async() => (await status(page)).settings.tool).toBe('navigate');
+	await expect(pick('navigate')).toHaveAttribute('aria-pressed', 'true');
+	await expect(pick('raise')).toHaveAttribute('aria-pressed', 'false');
+
+	// Demos have a page of their own.
+	await labPage(page, 'Demos');
+	await expect(page.locator('#terrain-section-demos [data-action="demo-record"]')).toBeVisible();
+
+	// Settings holds what is about the player and the device, not the landscape.
+	await labPage(page, 'Settings');
+	const settings = page.locator('#terrain-section-settings');
+	await expect(settings.getByRole('heading', {level: 2})).toHaveText(['Controls', 'Display', 'Sound']);
+	await settings.locator('[data-value="quality"]').selectOption('0.5');
+	await expect.poll(async() => (await status(page)).settings.quality).toBe(.5);
+	await settings.locator('[data-value="quality"]').selectOption('1');
+	await expect(settings.locator('[data-music-level]')).toBeVisible();
+	await expect(settings.locator('[data-value="jetControls"]')).toBeVisible();
+	await expect(settings.getByRole('button', {name: 'Fullscreen', exact: true})).toBeVisible();
+
+	// The soundtrack's transport stays in the title bar, in reach from every page.
+	const transport = page.locator('.lab-head').getByRole('group', {name: 'Soundtrack controls'});
+	await expect(transport).toBeVisible();
+	await labPage(page, 'Weather');
+	await expect(transport).toBeVisible();
+});
+
+test('the foot of the Lab keeps the file and the view in reach and lists what waits to be applied', async({page}) => {
+	test.setTimeout(slow(180_000));
+	await boot(page);
+	await load(page, fixture());
+	const foot = page.locator('.terrain-sandbox .lab-foot');
+	const waiting = foot.locator('[data-lab-waiting]');
+
+	// Save, Load and Home view are on every page, and nothing waits at first.
+	for(const name of ['Weather', 'Race', 'Settings', 'Landscape'])
+	{
+		await labPage(page, name);
+		await expect(foot.getByRole('button')).toHaveText(['Save file', 'Load file', 'Home view']);
+	}
+
+	await expect(waiting).toBeHidden();
+	await expect(page.locator('#terrain-section-landscape [data-action="generate"]')).toBeVisible();
+	await expect(page.locator('#terrain-section-landscape [data-action="save"]')).toHaveCount(0);
+
+	// A changed landform setting waits for Generate, and says so on every page. Putting it back stops the wait.
+	const seed = page.locator('[name="seed"]');
+	const first = await seed.inputValue();
+	await seed.fill('another-shore');
+	const landform = waiting.locator('[data-waiting="landform"]');
+	await expect(landform).toBeVisible();
+	await expect(landform).toContainText('Landform settings changed');
+
+	await seed.fill(first);
+	await expect(waiting).toBeHidden();
+	await seed.fill('another-shore');
+	await labPage(page, 'Sky');
+	await expect(landform).toBeVisible();
+
+	// Its button generates from where you are, and the new land has nothing waiting.
+	const generation = (await status(page)).generation;
+	await landform.getByRole('button', {name: 'Generate now', exact: true}).click();
+	await expect.poll(async() => (await status(page)).generation, {timeout: slow(90_000)}).toBe(generation + 1);
+	expect((await status(page)).recipe.seed).toBe('another-shore');
+	await expect(waiting).toBeHidden();
+
+	// Material layers that were edited wait for Apply layers, and the foot applies them too.
+	await labPage(page, 'Surface');
+	await page.locator('[data-layer-add]').click();
+	const layers = waiting.locator('[data-waiting="layers"]');
+	await expect(layers).toBeVisible();
+	const count = (await status(page)).surfaceLayers.length;
+	await labPage(page, 'Weather');
+	await layers.getByRole('button', {name: 'Apply', exact: true}).click();
+	await expect.poll(async() => (await status(page)).surfaceLayers.length).toBe(count + 1);
+	await expect(waiting).toBeHidden();
+
+	// Save works from any page, with the bar open or sent away.
+	await page.locator('.terrain-panel > summary').click();
+	await expect(page.locator('.terrain-panel')).not.toHaveAttribute('open', '');
+	const file = await save(page);
+	expect(file.landscape.recipe.seed).toBe('another-shore');
 });
 
 test('surface title-bar eyes toggle the rendered layer independently of its editor', async({page}) => {
@@ -3286,7 +3551,7 @@ test('surface title-bar eyes toggle the rendered layer independently of its edit
 	const doc = fixture();
 	doc.settings.waterLevel = -30;
 	await load(page, doc);
-	await page.getByRole('tab', {name: 'Surface', exact: true}).click();
+	await labPage(page, 'Surface');
 	const view = canvas(page);
 
 	const pixel = async() => {
@@ -3360,7 +3625,7 @@ test('Surface keeps field help with its control and column widths steady when sc
 	await page.setViewportSize({width: 1180, height: 1280});
 	await boot(page);
 	const panel = page.locator('.terrain-panel');
-	await panel.getByRole('tab', {name: 'Surface', exact: true}).click();
+	await labPage(page, 'Surface');
 	const layers = [{id: 'base'}, {id: 'ribs', channel: 'relief', relief: 'ribs'}, {id: 'top'}];
 
 	await canvas(page).evaluate(
@@ -3428,31 +3693,63 @@ test('Surface keeps field help with its control and column widths steady when sc
 });
 
 test('the panel tabs work from the keyboard and the Surface tab changes the ground', async({page}) => {
+	test.setTimeout(slow(120_000));
 	await page.goto('/games/terrain-sandbox/');
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
 
 	const tab = name => page.locator(`.terrain-sandbox #terrain-tab-${name}`);
-	await expect(page.locator('.terrain-sandbox [role="tab"]')).toHaveCount(9);
+	await expect(page.locator('.terrain-sandbox [role="tab"]')).toHaveCount(12);
 	await expect(tab('landscape')).toHaveAttribute('aria-selected', 'true');
 
 	// The active landscape already has layers. Its unopened editor has no rows to reconcile.
 	expect((await status(page)).surfaceLayers.length).toBeGreaterThan(0);
 	await expect(page.locator('[data-layer-fields] [data-layer]')).toHaveCount(0);
 
-	// Arrow keys, Home and End move between tabs and wrap round; Home on a tab does not reset the camera.
+	// The strip lists six areas. Each shows its own pages in the row of tabs, and returns to the page it last showed.
+
+	const area = name => page.locator(`.terrain-sandbox [data-lab-area="${name}"]`);
+	const title = page.locator('.terrain-sandbox [data-lab-area-title]');
+	await expect(page.locator('.terrain-sandbox [data-lab-area]')).toHaveCount(6);
+	await expect(area('terrain')).toHaveAttribute('aria-pressed', 'true');
+	await expect(title).toHaveText('Terrain');
+	await expect(tab('shape')).toBeVisible();
+	await expect(tab('sky')).toBeHidden();
+
+	await area('sky').click();
+	await expect(title).toHaveText('Sky and weather');
+	await expect(area('sky')).toHaveAttribute('aria-pressed', 'true');
+	await expect(area('terrain')).toHaveAttribute('aria-pressed', 'false');
+	await expect(tab('sky')).toHaveAttribute('aria-selected', 'true');
+	await expect(tab('weather')).toBeVisible();
+	await expect(tab('landscape')).toBeHidden();
+	await tab('weather').click();
+	await expect(page.locator('#terrain-section-weather')).toBeVisible();
+
+	await area('play').click();
+	await expect(page.locator('.terrain-tabs [role="tab"]:not([hidden])')).toHaveText(['Drive', 'Race', 'Demos']);
+	await expect(page.locator('#terrain-section-explore')).toBeVisible();
+	await area('settings').click();
+	await expect(page.locator('.terrain-sandbox [role="tablist"]')).toBeHidden();
+	await expect(page.locator('#terrain-section-settings')).toBeVisible();
+
+	await area('sky').click();
+	await expect(tab('weather')).toHaveAttribute('aria-selected', 'true');
+	await area('terrain').click();
+	await expect(tab('landscape')).toHaveAttribute('aria-selected', 'true');
+
+	// Arrow keys, Home and End move between the pages of the area on show and wrap round. Home on a tab does not
+	// reset the camera.
 	await tab('landscape').focus();
 	await page.keyboard.press('ArrowRight');
 	await expect(tab('shape')).toBeFocused();
 	await expect(tab('shape')).toHaveAttribute('aria-selected', 'true');
 	await expect(page.locator('#terrain-section-landscape')).toBeHidden();
 
-	await page.keyboard.press('End');
-	await expect(tab('explore')).toHaveAttribute('aria-selected', 'true');
 	await page.keyboard.press('ArrowRight');
 	await expect(tab('landscape')).toHaveAttribute('aria-selected', 'true');
-
-	const position = (await status(page)).camera.position;
 	await page.keyboard.press('End');
+	await expect(tab('shape')).toHaveAttribute('aria-selected', 'true');
+	const position = (await status(page)).camera.position;
 	await page.keyboard.press('Home');
 	await expect(tab('landscape')).toBeFocused();
 	expect((await status(page)).camera.position).toEqual(position);
@@ -3462,7 +3759,7 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 	await press(page, 'pause');
 	await expect.poll(async() => (await status(page)).paused).toBe(true);
 
-	await tab('surface').click();
+	await labPage(page, 'Surface');
 	const grass = page.locator('[data-layer="grass"]');
 	await expect(grass.locator('[data-layer-key]')).toHaveCount(0);
 	await grass.locator('summary').click();
@@ -3490,7 +3787,7 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 	expect(file.surface.layers[0].color).toBe('#ff0000');
 	expect(file.surface.paint.grassColor).toBe('#112211');
 
-	await tab('surface').click();
+	await labPage(page, 'Surface');
 	await page.locator('[data-layer-reset]').click();
 	await expect.poll(async() => (await status(page)).surfaceLayers[0].color).toBe('#55693a');
 	await expect.poll(async() => (await status(page)).paintInks.grassColor).toBe('#112211');
@@ -3680,7 +3977,7 @@ for(const [first, second] of surfacePresetPairs)
 				expect(doc.surface.layers.map(row => row.id)).toContain(layer);
 			}
 
-			await page.getByRole('tab', {name: 'Surface', exact: true}).click();
+			await labPage(page, 'Surface');
 			await page.getByLabel('Material preset', {exact: true}).selectOption({label: first.label});
 			await page.getByRole('button', {name: 'Load preset surface', exact: true}).click();
 			await expect.poll(async() => (await status(page)).surfacePreset).toBe(first.name);
@@ -3692,7 +3989,7 @@ for(const [first, second] of surfacePresetPairs)
 test('landform parameters and nested colors survive a save and reload', async({page}) => {
 	await page.setViewportSize({width: 720, height: 460});
 	await boot(page);
-	await page.getByRole('tab', {name: 'Landscape', exact: true}).click();
+	await labPage(page, 'Landscape');
 	await page.locator('[name="preset"]').selectOption('canyon');
 	await page.getByText('Landform parameters', {exact: true}).click();
 	const frequency = page.getByLabel('Base frequency · cycles/mi');
@@ -3784,9 +4081,9 @@ test('the signed clipmap grid covers the ground after relocation', async({page})
 	doc.version = 4;
 	doc.layers = [{color: '#da492b'}];
 
-	// The control hints, the pause button and the panel are bluish and would count as sky in the crop below.
+	// The control hints, the Lab panel are bluish and would count as sky in the crop below.
 	await page.addStyleTag({
-		content: '.terrain-panel, .terrain-hud, .terrain-control-hints, .terrain-menu-button'
+		content: '.terrain-panel, .terrain-hud, .terrain-control-hints'
 			+ ' { visibility: hidden !important; }'
 	});
 
@@ -4022,7 +4319,7 @@ test('the wider landscape can be generated, saved, and flown beyond the original
 	page.on('pageerror', error => errors.push(error.message));
 	await boot(page);
 
-	await page.getByRole('tab', {name: 'Landscape', exact: true}).click();
+	await labPage(page, 'Landscape');
 	const worldSize = page.getByRole('combobox', {name: 'World size', exact: true});
 	await expect(worldSize).toHaveValue('128');
 	await worldSize.selectOption('65536');
@@ -4577,9 +4874,8 @@ test('a mid-drive demo can be scrubbed and forked into an independently playable
 	await press(page, 'demo-step-back');
 	await expect.poll(async() => (await status(page)).demo.playhead).toBeLessThan(.1);
 	const selected = await status(page);
-	// The narrow layout puts the menu button behind the open Lab panel.
-	await page.locator('.terrain-panel > summary').click();
-	await control(page, 'menu').click();
+
+	await press(page, 'menu');
 	await expect.poll(async() => (await status(page)).menu).toBe(true);
 	await view.focus();
 	await page.keyboard.down('Escape');
@@ -4601,7 +4897,7 @@ test('a mid-drive demo can be scrubbed and forked into an independently playable
 	expect(errors).toEqual([]);
 });
 
-test('the pause menu opens from Escape, Start and its button and acts through the session', async({page}) => {
+test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts through the session', async({page}) => {
 	test.setTimeout(slow(360_000));
 	const errors = [];
 	page.on('pageerror', error => errors.push(error.message));
@@ -4661,7 +4957,8 @@ test('the pause menu opens from Escape, Start and its button and acts through th
 		await page.keyboard.down(name);
 		await until('state.menu === arg', open);
 		await page.keyboard.up(name);
-		await idle();
+
+		if(open) await idle();
 	};
 
 	await view.focus();
@@ -4733,10 +5030,6 @@ test('the pause menu opens from Escape, Start and its button and acts through th
 	expect((await status(page)).paused).toBe(true);
 	await expect(dial).toBeHidden();
 	await key('Enter', '@back');
-	await control(page, 'menu').click();
-	await until('state.menuRow?.id === arg', 'screenshot');
-
-	await key('Enter', '@back');
 	await view.click({position: {x: 20, y: 20}});
 	await until('state.menuRow?.id === arg', 'screenshot');
 	expect((await status(page)).paused).toBe(true);
@@ -4744,8 +5037,10 @@ test('the pause menu opens from Escape, Start and its button and acts through th
 	await press(page, 'fly');
 	await until('state.mode === arg', 'fly');
 
-	// The pause button opens it too. Settings sets the flight speed in knots, and the Explore slider follows.
-	await control(page, 'menu').click();
+	// The Lab has the only pause-menu button. The driving view has none to cover its instruments.
+	await expect(control(page, 'menu')).toHaveCount(1);
+	await expect(page.locator('#terrain-section-settings [data-action="menu"]')).toHaveCount(1);
+	await press(page, 'menu');
 	await until('state.menu === arg', true);
 	await view.focus();
 

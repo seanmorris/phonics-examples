@@ -1,6 +1,7 @@
 import {expect, test} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {slow, slowdown} from './slow.mjs';
+import {labPage} from './lab.mjs';
 
 const catalog = JSON.parse(readFileSync(new URL('../../games/terrain-sandbox/assets/soundtrack.json', import.meta.url)));
 
@@ -219,7 +220,9 @@ test('the Lab title bar plays, pauses and steps through the soundtrack independe
 	await expect.poll(gamePaused).toBe(false);
 	expect(await page.evaluate(() => window.transportMedia[0].currentTime)).toBe(parkedAt);
 
-	await panel.getByRole('tab', {name: 'Sky'}).click();
+	// The transport sits in the Lab's title bar, so it works from every area and page.
+	await labPage(page, 'Sky');
+	await expect(pause).toHaveAttribute('aria-pressed', 'true');
 	await play.click();
 	await expect(play).toHaveAttribute('aria-pressed', 'true');
 	await expect.poll(() => page.evaluate(() => window.transportMedia[0].currentTime)).toBeGreaterThan(parkedAt);
@@ -238,11 +241,14 @@ test('the Lab title bar plays, pauses and steps through the soundtrack independe
 	await expect(title).toHaveText(catalog[0].title);
 
 	await page.setViewportSize({width: 320, height: 500});
-	const heading = panel.locator(':scope > summary');
-	const headerBox = await heading.boundingBox(), buttons = await group.boundingBox();
-	expect(headerBox.x+headerBox.width).toBeLessThanOrEqual(buttons.x+1);
-	expect(buttons.y).toBeCloseTo(headerBox.y);
-	expect(await heading.locator('.lab-title').evaluate(el => el.scrollWidth <= el.clientWidth+1)).toBe(true);
+	// The transport shares the title bar with the area's title. Neither covers nor clips the other.
+	const heading = panel.locator(':scope > summary'), area = panel.locator('.lab-area-title');
+	const titleBox = await area.boundingBox(), buttons = await group.boundingBox(), sheet = await panel.boundingBox();
+	expect(titleBox.x+titleBox.width).toBeLessThanOrEqual(buttons.x+1);
+	expect(buttons.y).toBeLessThanOrEqual(titleBox.y+titleBox.height);
+	expect(buttons.y+buttons.height).toBeGreaterThanOrEqual(titleBox.y);
+	expect(buttons.x+buttons.width).toBeLessThanOrEqual(sheet.x+sheet.width+1);
+	expect(await area.evaluate(el => el.scrollWidth <= el.clientWidth+1)).toBe(true);
 	await heading.click();
 	await expect(group).toBeHidden();
 	await heading.click();

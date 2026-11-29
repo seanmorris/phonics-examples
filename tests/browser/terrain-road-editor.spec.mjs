@@ -3,6 +3,7 @@ import {PNG} from 'pngjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {slow} from './slow.mjs';
+import {labPage, labTab} from './lab.mjs';
 
 const road = {type: 'road', points: [[-46,1,-32],[-8,3,-12],[0,1,35]], width: 12, shoulder: 3};
 const recipe = {preset: 'coast', seed: 'road-lab', worldSize: 256, spacing: 1, heightScale: 0, detailAmplitude: 0};
@@ -40,7 +41,7 @@ test('road eyes, disclosure, deletion and undo are independent', async({page}) =
 	await expect.poll(async()=>(await status()).recipe.seed).toBe('road-lab');
 	await expect.poll(async()=>(await status()).renderer.gateDraws).toBe(2);
 	await expect.poll(async()=>(await status()).renderer.curveSignsDrawn).toBeGreaterThan(0);
-	await page.getByRole('tab',{name:'Roads',exact:true}).click();
+	await labPage(page, 'Roads');
 	const first = page.locator('[data-road-layer="0"]'), second = page.locator('[data-road-layer="1"]');
 	const eye = page.getByRole('button',{name:'Road 1 visibility',exact:true});
 	await second.locator('summary').click();
@@ -72,10 +73,10 @@ test('road eyes, disclosure, deletion and undo are independent', async({page}) =
 	await expect(first).toHaveCount(0);
 	await expect(second).toBeVisible();
 	await expect.poll(async()=>(await status()).revision).toBe(2);
-	await page.getByRole('tab',{name:'Shape',exact:true}).click();
+	await labPage(page, 'Sculpt');
 	await page.locator('[data-action=undo]').click();
 	await expect.poll(async()=>(await status()).revision).toBe(3);
-	await page.getByRole('tab',{name:'Roads',exact:true}).click();
+	await labPage(page, 'Roads');
 	await expect(eye).toHaveAttribute('aria-pressed','true');
 	await expect(second).toBeVisible();
 });
@@ -116,7 +117,7 @@ test('a saved road can be inspected, reshaped and reopened on the terrain map', 
 	{
 		if(!await tabs.evaluate(el => el.open)) await tabs.locator('summary').first().click();
 
-		await tabs.locator('[data-tab="' + name + '"]').click();
+		await labTab(page, page.locator(`.terrain-sandbox [role="tab"][data-tab="${name}"]`));
 	}
 
 	await canvas.focus();
@@ -269,7 +270,7 @@ test('the canyon remains legible at full extent in the Roads editor', async({pag
 		const {recipe, renderer} = JSON.parse(el.dataset.terrainSandbox);
 		return recipe.preset === 'canyon' && !renderer.pending;
 	}), {timeout: slow(90_000)}).toBe(true);
-	await page.getByRole('tab', {name: 'Roads',exact: true}).click();
+	await labPage(page, 'Roads');
 	const map = page.locator('[data-road-map]');
 	await expect(map).toHaveAttribute('data-chart', 'ready', {timeout: slow(90_000)});
 	await page.locator('[data-map=world]').click();
@@ -316,7 +317,7 @@ test('draw a manual lap circuit with the editor controls', async({page}) => {
 	const status = () => canvas.evaluate(el => JSON.parse(el.dataset.terrainSandbox));
 	await expect.poll(async() => (await status()).recipe.worldSize).toBe(2048);
 	await canvas.focus(); await page.keyboard.press('p');
-	await page.getByRole('tab', {name: 'Roads',exact: true}).click();
+	await labPage(page, 'Roads');
 	const map = page.locator('[data-road-map]');
 	await expect(map).toHaveAttribute('data-chart', 'ready');
 	await page.locator('[data-map=world]').click();
@@ -351,7 +352,7 @@ test('draw a manual lap circuit with the editor controls', async({page}) => {
 		expect((await status()).circuit.active).toBe('dry');
 	}
 
-	await page.getByRole('tab', {name: 'Landscape', exact:true}).click();
+	await labPage(page, 'Landscape');
 	const download = page.waitForEvent('download');
 	await page.locator('[data-action=save]').click();
 	const saved = JSON.parse(await fs.readFile(await (await download).path(), 'utf8'));
@@ -386,7 +387,7 @@ test('a 24 km spline applies and saves as one road through the editor', async({p
 	await expect.poll(async() => (await status()).generation).toBe(generation+1);
 	const closed = page.locator('.terrain-panel:not([open]) > summary');
 	if(await closed.count()) await closed.click();
-	await page.getByRole('tab', {name: 'Roads', exact: true}).click();
+	await labPage(page, 'Roads');
 	const layers = page.locator('[data-road-layers]');
 	await layers.locator('[data-road-layer="0"] > summary').click();
 	const x = page.locator('[data-road-field=x]'), point = page.locator('[data-road-point]');
@@ -400,7 +401,7 @@ test('a 24 km spline applies and saves as one road through the editor', async({p
 	await expect.poll(async() => (await status()).revision, {timeout: slow(90_000)}).toBe(2);
 	await expect(layers.locator('[data-road-layer]')).toHaveCount(2); // New road and the single 24 km highway.
 	await expect(layers.locator('[data-road-layer="0"]')).toHaveAttribute('open','');
-	await page.getByRole('tab', {name: 'Landscape', exact: true}).click();
+	await labPage(page, 'Landscape');
 	const download = page.waitForEvent('download');
 	await page.locator('[data-action=save]').click();
 	const saved = JSON.parse(await fs.readFile(await (await download).path(), 'utf8'));

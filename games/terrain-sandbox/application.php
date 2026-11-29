@@ -92,7 +92,7 @@ $viewCamera = $session->camera;
 $vehiclePose = null;
 $carLamps = null;
 $spotLights = [[], 1.0]; // The lights given to the scene and their adaptation gain.
-$width = 1280; $height = 720; $dirty = true;
+$width = 1280; $height = 720; $hudInset = 0.; $dirty = true;
 $generation = $session->generation;
 $displayTerrain = $session->landscape;
 $hiddenGates = [];
@@ -191,7 +191,7 @@ $advanceVerification = static function() use ($online,$window,&$verificationTime
 };
 $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	$session, $scene, &$width, &$height, &$dirty, &$generation, &$frameSeconds, &$displayTerrain, &$pendingEdit, &$hiddenGates,
-	&$heldKeys, &$heldPad, &$menuPad, &$reducedMotion, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, $readInput, $startSearchTimer, &$lastAuthoringFrame,
+	&$heldKeys, &$heldPad, &$menuPad, &$hudInset, &$reducedMotion, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, $readInput, $startSearchTimer, &$lastAuthoringFrame,
 	$pauseMenu, &$survey, &$surveyId, $journeyAtlas, $atlasResult, $online, $window, $advanceVerification, &$verificationTimer
 ): bool {
 	$frameSeconds = max(0.0, $elapsed);
@@ -243,6 +243,10 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 		try { $preview = ['nodes' => (new TerrainSandbox\JourneyNetwork($plan))->nodes]; }
 		catch(InvalidArgumentException $error) { $preview = ['error' => $error->getMessage()]; }
 		(vrzno_env('terrainJourneyPreview'))(json_encode(['plan'=>$plan] + $preview, JSON_THROW_ON_ERROR));
+	}
+	if(isset($input['hudInset'])) {
+		$hudInset = max(0.,min(1.,(float)$input['hudInset']));
+		$dirty = true;
 	}
 	if(isset($input['viewport']))
 	{
@@ -446,7 +450,7 @@ $engine->start(
 	static function(Engine $engine, float $alpha) use (
 		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
-		&$carLamps, &$spotLights, &$shotAlpha, &$trailRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
+		&$carLamps, &$spotLights, &$shotAlpha, &$trailRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
 		$pauseMenu, &$displayTerrain, $journeyAtlas, $atlasResult
 	): void {
 		$tape = $liveSession->demo;
@@ -638,7 +642,7 @@ $engine->start(
 			}
 			if($frame !== null && (!$liveSession->menu || $pauseMenu->screenshotView())) {
 				$split = $session->checkpointReadout($sample === null ? null : $events);
-				if($clock !== null || $split !== null) $checkpointHud->draw($split,$clock,$width,$height,$reducedMotion);
+				if($clock !== null || $split !== null) $checkpointHud->draw($split,$clock,$width,$height,$reducedMotion,(int)round($width*$hudInset));
 			}
 			// The pause menu draws last, over the frozen frame and its charts.
 			$pauseMenu->render($width, $height, $session->inputTheme);

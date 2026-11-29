@@ -87,8 +87,8 @@ export function activate({module, canvas})
 	dial.className = 'terrain-speedometer';
 	dial.setAttribute('role', 'img');
 	dial.hidden = true;
-	canvas.parentElement.append(dial);
-	const sandbox = dial.closest('.terrain-sandbox');
+	const sandbox = canvas.closest('.terrain-sandbox');
+	sandbox.querySelector('.terrain-instrument-space').append(dial);
 	let lastAngle, lastValue, lastMaximum, lastCharge, lastPercent;
 
 	module.drawTerrainSpeedometer = frame => {

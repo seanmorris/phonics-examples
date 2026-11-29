@@ -1,6 +1,6 @@
 # Race another driver
 
-Place road gates or generate a dry circuit, then choose **Online racing** in Explore or the pause menu. **Preview current circuit** shows the start, route, lighting, weather and lap count. A challenge can have 1 to 20 laps. To race an endless local circuit, check **Set laps for a challenge copy** and enter a lap count.
+Place road gates or generate a dry circuit, then choose **Online racing** under **Play → Race** or in the pause menu. **Preview current circuit** shows the start, route, lighting, weather and lap count. A challenge can have 1 to 20 laps. To race an endless local circuit, check **Set laps for a challenge copy** and enter a lap count.
 
 ## Race live
 

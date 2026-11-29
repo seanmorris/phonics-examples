@@ -9,7 +9,7 @@ final class CheckpointHud
 {
 	private Program $program;
 	private array $font, $texture = [], $vao = [], $buffer = [];
-	private int $instances = 0, $timerInstances = 0, $width = 0, $height = 0;
+	private int $instances = 0, $timerInstances = 0, $rightInset = 0, $width = 0, $height = 0;
 	private float $seconds = -1.;
 	private string $title = '';
 	private bool $finalLap = false;
@@ -105,8 +105,9 @@ GLSL);
 		// to the same right edge so changes in the hundredths never shift the earlier digits.
 		if($rightAligned && $row === 1) $right = $pen + $glyphs['0'][4] + $glyphs['0'][2] - $glyphs['0'][6];
 		$span = $right-$left;
-		$scale = min($lineHeight/($bottom-$top),($rightAligned ? .33 : .9)*$this->width/$span);
-		$inset = min(18.,max(8.,.016*$this->width));
+		$maxWidth = $rightAligned ? min(.33*$this->width,max(1.,$this->width-$this->rightInset-20.)) : .9*$this->width;
+		$scale = min($lineHeight/($bottom-$top),$maxWidth/$span);
+		$inset = $this->rightInset + 10.;
 		$origin = $rightAligned ? 1.-2.*$inset/$this->width : 0.;
 		$pen = -$left;
 		$anchor = $rightAligned ? $span : .5*$span;
@@ -124,11 +125,15 @@ GLSL);
 		return $bytes;
 	}
 
-	public function draw(?array $split,?array $timer,int $width,int $height,bool $reducedMotion): void
+	public function draw(?array $split,?array $timer,int $width,int $height,bool $reducedMotion,int $rightInset): void
 	{
 		if($this->width !== $width || $this->height !== $height) {
 			$this->width = $width; $this->height = $height;
 			$this->seconds = -1.;
+			$this->rightInset = -1;
+		}
+		if($rightInset !== $this->rightInset) {
+			$this->rightInset = $rightInset;
 			$this->timerText = $this->lapText = $this->lapBytes = '';
 		}
 		$this->program->use();
