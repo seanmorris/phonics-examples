@@ -506,16 +506,13 @@ check($duel->cpuRace()['countdown']===3 && count($registry->query(Car::class))==
 $duel->input(['keys'=>[]],1/60,1.);
 $humanControls = new CircuitDriver($circuit,$duel->course,$duel->landscape);
 $humanControls->restart($a['x'],$a['z']);
-$sawPlace = false;
+$timingTitles = [];
 for($i=0;$i<8000;$i++) {
 	$s = $duel->cpuRace();
 	if($s['cpuTime']!==null && $s['playerTime']!==null) break;
-	if(!$sawPlace && $s['crossingPlace'] !== null && $s['playerTime'] === null) {
-		$readout = $duel->checkpointReadout();
-		if($readout) {
-			check($readout['place']===$s['crossingPlace'] && !$readout['won'],'Only the placing appears during a lap.');
-			$sawPlace = true;
-		}
+	if($s['playerTime'] === null && ($readout = $duel->checkpointReadout())) {
+		check(!isset($readout['place']) && empty($readout['won']),'Intermediate timing gates show no ordinal.');
+		$timingTitles[$readout['title']] = true;
 	}
 	// Let the CPU leave first. Both finish times must include the same countdown release.
 	if($i>360) {
@@ -525,7 +522,8 @@ for($i=0;$i<8000;$i++) {
 	$duel->step(1/60);
 }
 check($s['winner']==='cpu' && $s['cpuTime']!==null && $s['playerTime']>$s['cpuTime'],'Both racers finish the configured laps and a late launch counts against the player.');
-check($sawPlace && $duel->checkpointReadout()['place']===2 && !$duel->checkpointReadout()['won'],'Second place finishes without a win message.');
+check(isset($timingTitles['CHECKPOINT'],$timingTitles['LAP #1']),'The player crossed checkpoints and began the last lap.');
+check($duel->checkpointReadout()['place']===2 && !$duel->checkpointReadout()['won'],'Second place finishes without a win message.');
 check(abs($duel->checkpointReadout()['seconds']-$s['playerTime'])<1e-6,'The finish readout and standings use the same green flag.');
 $tape = new TerrainSandbox\DemoTape;
 $tape->start($duel);
@@ -534,7 +532,7 @@ $tape->capture($duel,true);
 $tape->finish();
 $recorded = TerrainSandbox\DemoTape::import($tape->export())->frame(0.)['events'];
 check(abs($recorded['opponent']['x']-$duel->opponentPose(0.)['x'])<.01 && $recorded['duelClock']['standing']==='CPU WINS','An exported demo shows the opponent and the result when reopened.');
-check($recorded['duelPlace']===2 && $duel->checkpointReadout($recorded)['place']===2 && !$duel->checkpointReadout($recorded)['won'],'Replay keeps the position on the timing line.');
+check($duel->checkpointReadout($recorded)['place']===2 && !$duel->checkpointReadout($recorded)['won'],'Replay keeps the position on the timing line.');
 check(count($duel->race->status($duel->course,$duel->time)['lapTimes'])===2 && $duel->runningClock()['standing']==='CPU WINS','The final time and winner stay visible after the last lap.');
 // Score a photo finish at the same line. Each segment straddles the gate, with its crossing half a step in.
 $cpuEntity = array_values($registry->query(CircuitDriver::class))[0];

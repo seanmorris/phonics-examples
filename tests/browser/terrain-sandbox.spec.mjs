@@ -5595,6 +5595,8 @@ test('a landscape journey boards the car on the western road and offers signed b
 test('a Journey layer plots its own square and jumps to its surveyed checkpoints', async({page}) => {
 	test.setTimeout(slow(120_000));
 	await page.setViewportSize({width: 1100, height: 800});
+	await page.emulateMedia({reducedMotion: 'no-preference'});
+	await observeCheckpointDraws(page);
 	await page.goto('/games/terrain-sandbox/');
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
 	const points = [[-18432,5,-2048],[-10240,5,4096],[-2048,5,4096],[8192,5,4096],[18432,5,4096]];
@@ -5644,7 +5646,7 @@ test('a Journey layer plots its own square and jumps to its surveyed checkpoints
 	try
 	{
 		await expect.poll(async() => (await status(page)).journeySplit?.label).toBe('Journey split');
-		await expect(page.locator('[data-split-time]')).toHaveText(/^CHECKPOINT /);
+		await expect(page.locator('[data-split-time]')).toHaveText(/^CHECKPOINT \d+:\d{2}\.\d{2}$/);
 	}
 	finally
 	{
@@ -5664,4 +5666,28 @@ test('a Journey layer plots its own square and jumps to its surveyed checkpoints
 	const terminal = await status(page);
 	expect(terminal.car.x).toBeGreaterThan(7800);
 	expect(terminal.journeySplit).toBeNull();
+	await page.locator('.terrain-panel[open] > summary').click();
+	await view.evaluate(el => el.terrainSandboxDebug.keys({KeyW: true}));
+
+	try
+	{
+		await expect(page.locator('[data-split-time]')).toHaveText(/^FINISH \d+:\d{2}\.\d{2} CONGRATULATIONS$/);
+	}
+	finally
+	{
+		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
+	}
+
+	// The full clock is visible as the third line wipes across the framebuffer.
+
+	const wiped = () => {
+		const glyphCount = 'FINISH0:00.00CONGRATULATIONS'.length;
+
+		const partial = ([, time, , caption, count]) => count === glyphCount && time === 1 && caption > 0
+			&& caption < 1;
+
+		return window.checkpointDraws.some(partial);
+	};
+
+	await expect.poll(() => page.evaluate(wiped)).toBe(true);
 });

@@ -19,7 +19,6 @@ final class CircuitDuel
 	private CarContact $contact;
 	private float $nextComparison = 0.;
 	private int $place = 1;
-	public ?int $crossingPlace = null;
 
 	public function __construct(Circuit $circuit, Course $course, Landscape $land, string $difficulty)
 	{
@@ -63,7 +62,6 @@ final class CircuitDuel
 		$this->now = $this->before = $this->car->state();
 		$this->retired = $this->parked = false;
 		$this->contact = new CarContact;
-		$this->crossingPlace = null;
 		$this->nextComparison = $this->green = $now + 3.;
 		$this->place = 1;
 	}
@@ -127,17 +125,6 @@ final class CircuitDuel
 		return $split['role'] === 'start' ? [$split['lap']+1,0] : [$split['lap'],$split['number']];
 	}
 
-	/** Record the order at the line after both cars have been scored, including crossings in the same tick. */
-	public function recordPlace(Race $player): void
-	{
-		$split = $player->lastCrossing('car');
-		if(!$split) return;
-		$order = self::passed($player) <=> self::passed($this->race);
-		$rival = $this->race->lastCrossing('car');
-		$behind = $order < 0 || ($order === 0 && $rival && $rival['at'] < $split['at']-1e-8);
-		$this->crossingPlace = !$this->retired && $behind ? 2 : 1;
-	}
-
 	/** On a directed polyline, segment index plus fraction orders positions without computing arc lengths. */
 	private function station(array $pose): float
 	{
@@ -176,6 +163,6 @@ final class CircuitDuel
 			$this->place = $ahead < -1e-6 ? 2 : 1;
 			$this->nextComparison = $now + .20;
 		}
-		return ['difficulty'=>$this->driver->difficulty,'countdown'=>$countdown,'place'=>$this->place,'winner'=>$winner,'playerTime'=>$player,'cpuTime'=>$cpu,'cpuDnf'=>$this->retired,'crossingPlace'=>$this->crossingPlace];
+		return ['difficulty'=>$this->driver->difficulty,'countdown'=>$countdown,'place'=>$this->place,'winner'=>$winner,'playerTime'=>$player,'cpuTime'=>$cpu,'cpuDnf'=>$this->retired];
 	}
 }

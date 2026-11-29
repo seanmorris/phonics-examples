@@ -359,8 +359,8 @@ $lapHud->mode = 'car';
 $lapHud->course->place('start','road',0.,0.,0.,0.,3);
 $lapHud->course->place('checkpoint','road',0.,0.,80.,0.);
 $lapHud->time = 203.;
-$display = $lapHud->checkpointReadout(['race'=>$status]);
-expect($display['title'] === 'LAP #101' && !$display['finalLap'], 'An endless replay numbers its laps without announcing a final lap');
+$display = $lapHud->checkpointReadout(['race'=>$status,'duelPlace'=>2]);
+expect($display['title'] === 'LAP #101' && !$display['finalLap'] && !isset($display['place']), 'An endless replay numbers its laps without announcing a final lap');
 
 expect($lapHud->runningClock() === null, 'The corner clock is hidden on the grid');
 expect($lapHud->runningClock(['race'=>$status]) === ['time'=>202.5,'lap'=>102,'laps'=>0],
@@ -382,8 +382,14 @@ foreach([
 	expect($clock === ($title === 'FINISH' ? null : ['time'=>$at-1., 'lap'=>$currentLap, 'laps'=>3]),
 		'The corner clock advances across lap lines and clears when the race ends');
 	expect($live === $lapHud->checkpointReadout($recorded), 'Playback and live timing agree at every crossing');
-	expect($live === ($title === null ? null : ['title'=>$title, 'seconds'=>$seconds, 'age'=>0., 'finalLap'=>$finalLap]),
+	$expected = $title === null ? null : ['title'=>$title, 'seconds'=>$seconds, 'age'=>0., 'finalLap'=>$finalLap];
+	if($finalLap) $expected['caption'] = 'FINAL LAP';
+	expect($live === $expected,
 		'The three-lap HUD pairs the completed lap with its own time, and the finish with total race time');
+	if($title !== 'FINISH') {
+		$oldDuel = $recorded + ['duelPlace'=>2,'duelClock'=>['time'=>$at,'lap'=>$currentLap,'laps'=>3,'standing'=>'POS 2 OF 2']];
+		expect($lapHud->checkpointReadout($oldDuel) === $live,'Legacy duel recordings show only timing information before finishing.');
+	}
 	if($finalLap) {
 		$lapHud->time += 4.1;
 		expect($lapHud->checkpointReadout() !== null, 'The final lap notice gets its full hold after its wipe');
@@ -398,7 +404,18 @@ $journeyHud->time = 85.5;
 expect($journeyHud->runningClock() === ['time'=>75.5,'lap'=>null,'laps'=>null]
 	&& $journeyHud->runningClock(['journeyClock'=>['start'=>10.]]) === $journeyHud->runningClock(),
 	'A point-to-point journey shows elapsed time without lap lettering, live and in replay');
-$journeyHud->journeyClock->split = ['label'=>'Journey finish','seconds'=>75.5,'at'=>85.5];
+foreach(['Journey split','Journey finish'] as $label) {
+	$journeyHud->journeyClock->split = ['label'=>$label,'seconds'=>75.5,'at'=>85.5];
+	$live = $journeyHud->checkpointReadout();
+	$events = ['journeyClock'=>get_object_vars($journeyHud->journeyClock)];
+	expect($journeyHud->checkpointReadout($events) === $live, 'Journey finish and milestone readouts agree in replay');
+	expect(!isset($live['place']) && $live['seconds']===75.5 &&
+		($live['caption'] ?? '') === ($label === 'Journey finish' ? 'CONGRATULATIONS' : ''), 'Only the journey finish adds congratulations under the time');
+}
+$journeyHud->time += 4.1;
+expect(isset($journeyHud->checkpointReadout()['caption']), 'The journey finish caption gets its full wipe and hold');
+$journeyHud->time += .2;
+expect($journeyHud->checkpointReadout() === null, 'The journey caption clears together with the finish time');
 expect($journeyHud->runningClock() === null, 'Finishing the journey clears the running clock');
 $loop->place('finish','road',0.,0.,160.,0.);
 expect($loop->laps()===1,'A separate finish is still point-to-point with an endless start gate');

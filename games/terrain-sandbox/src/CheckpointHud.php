@@ -12,7 +12,7 @@ final class CheckpointHud
 	private int $instances = 0, $timerInstances = 0, $rightInset = 0, $width = 0, $height = 0;
 	private float $seconds = -1.;
 	private string $title = '';
-	private bool $finalLap = false, $won = false;
+	private string $caption = '';
 	private ?int $place = null;
 
 	private string $timerText = '', $lapText = '', $lapBytes = '';
@@ -83,10 +83,10 @@ GLSL);
 		return sprintf('%d:%02d.%02d',intdiv($ticks,6000),intdiv($ticks,100)%60,$ticks%100);
 	}
 
-	/** Give the final-lap notice its wipe time before starting the usual flash and hold. */
-	public static function duration(bool $finalLap,bool $place=false,bool $won=false): float
+	/** Each extra line gets a full wipe before the usual flash and hold. */
+	public static function duration(bool $hasCaption,bool $hasPlace): float
 	{
-		return 4. + ((int)$place+(int)($finalLap || $won))*self::LABEL_WIPE;
+		return 4. + ((int)$hasPlace+(int)$hasCaption)*self::LABEL_WIPE;
 	}
 
 	public static function suffix(int $place): string
@@ -206,11 +206,11 @@ GLSL);
 	{
 		glBindVertexArray($this->vao[self::SPLIT]);
 		if($this->seconds !== (float)$split['seconds'] || $this->title !== $split['title']
-			|| $this->finalLap !== $split['finalLap'] || $this->place !== ($split['place'] ?? null) || $this->won !== ($split['won'] ?? false)) {
+			|| $this->caption !== ($split['caption'] ?? '') || $this->place !== ($split['place'] ?? null)) {
 			$width = $this->width; $height = $this->height;
 			$this->title = $split['title']; $this->seconds = $split['seconds'];
-			$this->finalLap = $split['finalLap'];
-			$this->place = $split['place'] ?? null; $this->won = $split['won'] ?? false;
+			$this->caption = $split['caption'] ?? '';
+			$this->place = $split['place'] ?? null;
 			$y = 12.+min(166.,.182*$height,.272*$width);
 			$titleHeight = max(16.,min(32.,.035*$height));
 			$gap = max(2.,min(6.,.005*$height));
@@ -223,19 +223,19 @@ GLSL);
 				$bytes .= $this->line((string)$this->place,$y,$clockHeight,$row++,false,self::suffix($this->place));
 				$y += $clockHeight+$gap;
 			}
-			if($this->won || $this->finalLap) $bytes .= $this->line($this->won ? 'YOU WIN' : 'FINAL LAP',$y,$titleHeight,$row);
+			if($this->caption !== '') $bytes .= $this->line($this->caption,$y,$titleHeight,$row);
 			glBindBuffer(GL_ARRAY_BUFFER,$this->buffer[self::SPLIT]);
 			glBufferData(GL_ARRAY_BUFFER,strlen($bytes),$bytes,GL_DYNAMIC_DRAW);
 			$this->instances = intdiv(strlen($bytes),44);
 		}
 		$age = $split['age'];
-		$flashAge = $age - (self::duration($this->finalLap,$this->place!==null,$this->won)-4.);
+		$flashAge = $age - (self::duration($this->caption !== '',$this->place !== null)-4.);
 		$dim = !$reducedMotion && $flashAge >= .52 && $flashAge < 1.32 && fmod($flashAge-.52,.4) < .16;
 		glUniform4f($this->program->location('checkpointPhase'),
 			$reducedMotion ? 1. : min(1.,$age/self::LABEL_WIPE),
 			$reducedMotion ? 1. : max(0.,min(1.,($age-self::CLOCK_START)/self::CLOCK_WIPE)),
 			$dim ? .25 : 1.,
-			$reducedMotion ? 2. : min($this->place !== null && ($this->won || $this->finalLap) ? 2. : 1.,
+			$reducedMotion ? 2. : min($this->place !== null && $this->caption !== '' ? 2. : 1.,
 				max(0.,($age-self::CLOCK_START-self::CLOCK_WIPE)/self::LABEL_WIPE)));
 		glDrawArraysInstanced(GL_TRIANGLES,0,6,$this->instances);
 	}

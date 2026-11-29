@@ -736,8 +736,7 @@ $engine->start(
 			if($split !== null)
 				$status['checkpointAnnouncement'] = $split['title'].' '.CheckpointHud::clock($split['seconds'])
 					. (isset($split['place']) ? ' '.$split['place'].CheckpointHud::suffix($split['place']) : '')
-					. (!empty($split['won']) ? ' YOU WIN' : '')
-					. ($split['finalLap'] ? ' FINAL LAP' : '');
+					. (isset($split['caption']) ? ' '.$split['caption'] : '');
 			$publish(json_encode($status, JSON_THROW_ON_ERROR));
 			$lastStatus = $now;
 			$statusPending = $urgentStatus = false;

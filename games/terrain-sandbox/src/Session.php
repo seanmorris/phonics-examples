@@ -983,7 +983,6 @@ final class Session
 	/** Score each published segment against the same course and simulation clock. */
 	private function scoreRacers(Registry $entities, float $seconds): void
 	{
-		$playerCrossed = false;
 		foreach($entities->query(Query::all(Race::class, RacerMotion::class)) as $id)
 		{
 			$motion = $entities->get($id, RacerMotion::class);
@@ -997,12 +996,10 @@ final class Session
 					$seconds, $motion->vehicle, $motion->boarding);
 			if($event !== null && $id === $this->viewedRacer())
 			{
-				$playerCrossed = true;
 				$this->message = $event;
 				$this->dirty = true;
 			}
 		}
-		if($playerCrossed) $this->duel?->recordPlace($this->race);
 	}
 
 	private function viewedRacer(): ?int
@@ -3799,6 +3796,9 @@ final class Session
 	public function checkpointReadout(?array $events = null): ?array
 	{
 		$finalLap = false;
+		$caption = '';
+		$place = null;
+		$won = false;
 		if($this->course->count()) {
 			if($events === null) {
 				$crossing = $this->race->lastCrossing($this->mode);
@@ -3818,30 +3818,35 @@ final class Session
 				$lap = $crossing['lap'];
 				$title = 'LAP #' . $lap;
 				$finalLap = $lap + 1 === ($events['race']['laps'] ?? $this->course->laps());
+				if($finalLap) $caption = 'FINAL LAP';
 			}
 			$seconds = $crossing['lapTime'] ?? $crossing['time'];
 			if($finished) {
-				$seconds = $events['duelClock']['time'] ?? $crossing['time'];
-				if($events === null && $this->duel) $seconds = $at-$this->duel->green;
+				$duelClock = $events === null && $this->duel ? $this->runningClock() : ($events['duelClock'] ?? null);
+				$seconds = $duelClock['time'] ?? $crossing['time'];
+				if($duelClock !== null) {
+					$standing = $duelClock['standing'];
+					$place = $standing === 'CPU WINS' ? 2 : 1;
+					$won = in_array($standing,['YOU WIN','CPU DNF'],true);
+					if($won) $caption = 'YOU WIN';
+				}
 			}
 		} else {
 			if($this->mode !== 'car' || ($events === null ? $this->delivery : ($events['delivery'] ?? null))) return null;
 			$split = $events === null ? $this->journeyClock?->split : ($events['journeyClock']['split'] ?? null);
 			if(!$split) return null;
 			$at = $split['at'];
-			$title = $split['label'] === 'Journey finish' ? 'FINISH' : 'CHECKPOINT';
+			$title = 'CHECKPOINT';
+			if($split['label'] === 'Journey finish') {
+				$title = 'FINISH';
+				$caption = 'CONGRATULATIONS';
+			}
 			$seconds = $split['seconds'];
 		}
 		$age = $this->time - $at;
-		$place = $events === null ? $this->duel?->crossingPlace : ($events['duelPlace'] ?? null);
-		$won = false;
-		if($title === 'FINISH' && ($events === null ? $this->duel !== null : isset($events['duelClock']))) {
-			$label = $this->runningClock($events)['standing'];
-			$won = in_array($label,['YOU WIN','CPU DNF'],true);
-			$place = $label === 'CPU WINS' ? 2 : 1;
-		}
-		if($age < 0. || $age >= CheckpointHud::duration($finalLap,$place!==null,$won)) return null;
+		if($age < 0. || $age >= CheckpointHud::duration($caption !== '',$place !== null)) return null;
 		$result = ['title'=>$title, 'seconds'=>$seconds, 'age'=>$age, 'finalLap'=>$finalLap];
+		if($caption !== '') $result['caption'] = $caption;
 		return $place === null ? $result : $result+['place'=>$place,'won'=>$won];
 	}
 
