@@ -22,12 +22,12 @@ final class VehicleModel
 	 */
 	public const FIRST_LAMP = 2, LAMPS = 5;
 	/** Linear colors of the lamps' light: red lenses, and halogen bulbs behind clear ones. */
-	public const RED = [1.0, .018, .005], WHITE = [1.0, .88, .7];
+	public const RED = [1.0, .012, .003], WHITE = [1.0, .88, .7];
 	/**
 	 * Radiance of each lamp at full brightness in the shader's linear units, in which full sunlight on a white surface
 	 * facing it gives up to 20 / π. A tail lamp glows at TAIL while the headlights are on, and at BRAKE while braking.
 	 */
-	public const BRAKE = 8.0, TAIL = 1.15, REVERSE = 2.5, HEADLAMP = 3.5;
+	public const BRAKE = 12.0, TAIL = .48, REVERSE = 7.0, HEADLAMP = 3.5;
 	/**
 	 * Each headlamp's beam on the ground and water, in the units of the terrain package's SpotLights: candela on the
 	 * axis at full brightness, the range in meters, and the cone's inner and outer half-angles in radians.
@@ -67,10 +67,15 @@ final class VehicleModel
 		try
 		{
 			$this->program = self::program();
-			if(isset($this->lamps['lensApertures']))
+			if($this->lamps !== null)
 			{
 				$this->program->use();
-				glUniform4fv($this->program->location('uLensApertures[0]'), 4, array_merge(...$this->lamps['lensApertures']));
+				if(isset($this->lamps['reverseHousing']))
+					glUniform4f($this->program->location('uReverseHousing'), ...$this->lamps['reverseHousing']);
+				if(isset($this->lamps['brakeHousing']))
+					glUniform4f($this->program->location('uBrakeHousing'), ...$this->lamps['brakeHousing']);
+				if(isset($this->lamps['lensApertures']))
+					glUniform4fv($this->program->location('uLensApertures[0]'), 4, array_merge(...$this->lamps['lensApertures']));
 			}
 		}
 		catch(\Throwable $error)

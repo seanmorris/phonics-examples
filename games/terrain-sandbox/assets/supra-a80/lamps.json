@@ -46,5 +46,17 @@
   ],
   "rearHubHeight": 0.33104,
   "glassIndices": 1824,
-  "glassOpacity": 0.25
+  "glassOpacity": 0.25,
+  "reverseHousing": [
+    0.286,
+    0.806,
+    -2.15,
+    0.1
+  ],
+  "brakeHousing": [
+    0.436,
+    0.807,
+    -2.11,
+    0.126
+  ]
 }

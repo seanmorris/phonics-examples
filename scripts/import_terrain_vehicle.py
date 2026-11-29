@@ -412,7 +412,7 @@ def export_model(folder, vehicle, pods=None):
             beams.append({"position": [round(v, 4) for v in opened],
                           "direction": [round(v / math.hypot(*HEADLAMP_AIM), 6) for v in HEADLAMP_AIM]})
         lamps = {"pods": {"point": [round(v, 4) for v in point], "axis": [1, 0, 0], "angle": round(angle, 5)},
-                 "headlamps": beams}
+                 "headlamps": beams, "reverseHousing": [.559, .678, -1.995, .115]}
     return gzip.compress(header + vertices + indices + pixels, compresslevel=9, mtime=0), hinges, lamps
 
 
@@ -452,7 +452,8 @@ def main():
             # in the model frame.
             lines = ",\n".join("\t\t" + json.dumps(beam) for beam in lamps["headlamps"])
             (destination / "lamps.json").write_text('{\n\t"pods": ' + json.dumps(lamps["pods"])
-                                                     + ',\n\t"headlamps": [\n' + lines + "\n\t]\n}\n")
+                                                     + ',\n\t"headlamps": [\n' + lines + "\n\t],\n"
+                                                     + '\t"reverseHousing": ' + json.dumps(lamps["reverseHousing"]) + "\n}\n")
         (destination / "license.txt").write_bytes(archive.read("license.txt"))
 
 

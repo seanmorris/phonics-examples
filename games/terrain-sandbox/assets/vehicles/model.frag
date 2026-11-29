@@ -13,7 +13,7 @@ flat in vec2 vSurface;
 // Light a lamp gives off, zero on every other surface.
 flat in vec3 vGlow;
 uniform vec3 uLampGlow[5];
-uniform vec4 uLensApertures[4];
+uniform vec4 uLensApertures[4], uReverseHousing, uBrakeHousing;
 flat in float vLabelFit;
 in float vBanner;
 uniform vec2 uUvOffset;
@@ -36,6 +36,14 @@ float stripHalo(vec3 offset, float halfLength, vec3 spread)
 	offset.x = max(abs(offset.x)-halfLength,0.0);
 	vec3 d = offset / spread;
 	return exp2(-dot(d,d));
+}
+
+// Local spill on the cover and bezel of a recessed bulb. The left housing mirrors the right.
+float housingSpill(vec3 local, vec4 housing)
+{
+	vec3 offset = vec3(abs(local.x),local.yz) - housing.xyz;
+	vec3 d = offset / (vec3(1., .66, .85) * housing.w);
+	return .30 * exp2(-2.0 * dot(d,d));
 }
 
 // An aperture in a printed body texture, specified in meters from the axle midpoint.
@@ -79,19 +87,31 @@ void main()
 	// At grazing angles the blue sky also catches the edges of the dark fittings.
 	float rim = pow(1.0 - clamp(dot(normal,view),0.0,1.0), 3.0);
 	light += terrainNightMaterial(diffuse + metallic * reflectance, normal, uNightAmbient) + 0.10 * rim * uNightAmbient;
-	// The lens is brightest when viewed along its axis.
-	light += vGlow * (.6 + .4 * max(0.0, dot(normal, view)));
-	if(int(vSurface.y * 255.0 + .5) == 229)
+	int tag = int(vSurface.y * 255.0 + .5);
+	float rearLens = (tag >= 2 && tag <= 4) || tag == 226 || tag == 227 ? 1. : 0.;
+	float lensFacing = .6 + .4 * max(0.0, dot(normal, view));
+	vec3 emission = vGlow * lensFacing;
+	if(tag == 229)
 	{
 		vec3 local = (vRelative-uOrigin)*uRotation;
 		vec2 pos = vec2(abs(local.x),local.y);
 		if(local.z < 0.)
 		{
 			float reverse = lensMask(pos,uLensApertures[1]);
-			light += uLampGlow[0]*lensMask(pos,uLensApertures[0])*(1.-reverse) + uLampGlow[2]*reverse;
+			float tail = lensMask(pos,uLensApertures[0])*(1.-reverse);
+			rearLens = tail + reverse;
+			emission = (uLampGlow[0]*tail + uLampGlow[2]*reverse) * lensFacing;
 		}
-		else light += uLampGlow[4]*max(lensMask(pos,uLensApertures[2]),lensMask(pos,uLensApertures[3]));
+		else emission = uLampGlow[4]*max(lensMask(pos,uLensApertures[2]),lensMask(pos,uLensApertures[3]));
 	}
+	// Smoked lenses reflect a fraction of direct daylight. The bulbs emit through the lens independently.
+	float day = clamp(uDaylight, 0., 1.);
+	light *= 1. - .92 * rearLens * day;
+	light += emission;
+	if(uLampGlow[2].r > 0. && uReverseHousing.w > 0.)
+		light += uLampGlow[2] * housingSpill((vRelative-uOrigin)*uRotation, uReverseHousing);
+	if(uLampGlow[0].r > 0. && uBrakeHousing.w > 0.)
+		light += uLampGlow[0] * housingSpill((vRelative-uOrigin)*uRotation, uBrakeHousing);
 	if(uLampGlow[0].r > 0.0 && vSurface.y < .5)
 	{
 		vec3 local = (vRelative-uOrigin)*uRotation;

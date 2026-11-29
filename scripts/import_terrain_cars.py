@@ -22,14 +22,34 @@ CARS = {
 }
 BODY, WHEEL, TAIL, REVERSE, HEADLIGHT, PRINTED_LENSES, CALIPER = range(224, 231)
 
-# These two models paint their lights directly onto the body atlas. The apertures on each end are mirrored
+# Some lamps are printed on the body atlas or share one lens with another signal. The apertures on each end are mirrored
 # across the centerline. Each tuple is (center X, center Y, half-width, half-height) in model meters.
 # Slots are tail lamps, reversing lamps, outer headlamps and inner headlamps. A zero width disables a slot.
 LENSES = {
-    "mustang-gt": [(.567, .936, .168, .092), (.453, .866, .033, .016),
+    "jaguar-xj220": [(0, 0, 0, 0), (.612, .665, .060, .033), (0, 0, 0, 0), (0, 0, 0, 0)],
+    "mustang-gt": [(.567, .936, .168, .092), (.453, .874, .052, .032),
                    (.687, .698, .079, .076), (.352, .698, .077, .076)],
-    "mclaren-f1": [(.495, .696, .060, .062), (0, 0, 0, 0),
+    "mclaren-f1": [(.495, .696, .068, .066), (.656, .696, .051, .052),
                    (.631, .558, .197, .062), (0, 0, 0, 0)],
+}
+
+
+# Center of the right reversing lamp and the radius of its reflection on the housing, in model meters.
+# The left lamp mirrors the right. Printed lenses share their center with the mask above.
+REVERSE_HOUSINGS = {
+    "jaguar-xj220": (*LENSES["jaguar-xj220"][1][:2], -2.37, .105),
+    "mustang-gt": (*LENSES["mustang-gt"][1][:2], -2.305, .105),
+    "mclaren-f1": (*LENSES["mclaren-f1"][1][:2], -1.85, .102),
+    "supra-a80": (.286, .806, -2.15, .100),
+    "srt-viper": (.443, .355, -2.147, .110),
+}
+
+
+# Small brake lamps set back behind a cover or grille also light their immediate surround.
+BRAKE_HOUSINGS = {
+    "jaguar-xj220": (.710, .584, -2.35, .108),
+    "mclaren-f1": (*LENSES["mclaren-f1"][0][:2], -1.87, .095),
+    "supra-a80": (.436, .807, -2.11, .126),
 }
 
 
@@ -211,13 +231,20 @@ def bake(source):
                 wheel_counts[(box[0][0] > 0, z > 0)] += len(group)
             elif slug == "jaguar-xj220" and name == "caliper":
                 tag = CALIPER
+            elif slug == "supra-a80" and name == "tail_lights" and z < 0:
+                # The inner circle is clear, the middle two red, and the outer one amber.
+                lens_x = abs(sum(box[0])/2)*scale
+                tag = REVERSE if lens_x < .34 else TAIL if lens_x < .54 else BODY
+            elif slug == "jaguar-xj220" and name == "light" and z < 0 and box[1][0] > .62:
+                # The clear/amber upper strip shares one textured piece. Only its inner lens reverses.
+                tag = PRINTED_LENSES
             elif "rev_glass" in path:
                 tag = REVERSE
             elif name in ("light", "tail_lights", "lights11") or ("light" in path and slug == "srt-viper"):
                 tag = HEADLIGHT if z > 0 else TAIL
             for t in group:
                 surface = tag
-                if slug in LENSES and tag == BODY:
+                if slug in ("mustang-gt", "mclaren-f1") and tag == BODY:
                     tri = [points[i] for i in indices[3*t:3*t+3]]
                     front = sum(p[2]-center for p in tri) > 0
                     reach = max((p[2]-center)*scale*(1 if front else -1) for p in tri)
@@ -263,6 +290,9 @@ def bake(source):
                               "direction": [0, -.01, .99995]} for sign in [-1, 1]],
                "wheelLayout": [round(v, 5) for v in layout], "rearHubHeight": round((axles[1][1]-ground)*scale, 5),
                "glassIndices": len(glass), "glassOpacity": round(glass_alpha, 4)}
+    profile["reverseHousing"] = REVERSE_HOUSINGS[slug]
+    if slug in BRAKE_HOUSINGS:
+        profile["brakeHousing"] = BRAKE_HOUSINGS[slug]
     if slug in LENSES:
         profile["lensApertures"] = LENSES[slug]
     (target/"lamps.json").write_text(json.dumps(profile, indent=2)+"\n")

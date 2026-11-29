@@ -2376,7 +2376,7 @@ test('the Testarossa lights its lamps and the page keeps the headlight switch', 
 	await expect.poll(async() => (await status(page)).lamps.pods, {timeout: slow(60_000)}).toBe(1);
 	// By day the beams keep their physical brightness, so each open headlamp is already a spot light.
 	await expect.poll(async() => (await status(page)).renderer.spotLights, {timeout: slow(30_000)}).toBe(2);
-	expect(await page.evaluate(() => localStorage.getItem('terrain-sandbox.car'))).toBe('{"headlights":"on"}');
+	expect(await page.evaluate(() => JSON.parse(localStorage.getItem('terrain-sandbox.car')).headlights)).toBe('on');
 
 	// After sunset they stay the same two lights; only the night gain changes.
 	await page.locator('.terrain-sandbox [data-value="elevation"]').evaluate(element => {
@@ -2471,6 +2471,93 @@ test('both taillights brighten visibly in daylight for running lights and brakin
 		}
 
 		expect(brighter).toBeGreaterThan(60);
+	}
+});
+
+test('brake and reverse lamps are distinct on both sides of every car in direct sun', async({page}) => {
+	test.setTimeout(slow(120_000));
+	await page.setViewportSize({width: 960, height: 540});
+	await page.goto('/games/terrain-sandbox/');
+	const view = canvas(page);
+	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+
+	// Replay the same pose and exposure so only the bulbs change between screenshots.
+	const dry = fixture();
+	Object.assign(dry.settings, {waterLevel: -10, clock: false});
+	const camera = [0,3.9,-8.3, Math.PI,-.23,0,.96];
+	const body = [0,1.4,0, ...Array(19).fill(0)];
+	const suspension = [0,0,0,0];
+	const states = [[0,0,0], [1,0,0], [0,1,0], [0,0,1], [1,0,1], [0,0,0]];
+
+	// World 0, car mode, external view, stationary clock, sun behind the camera.
+	const pose = [0,1,0,0,180,35, ...camera, ...body, ...suspension];
+	const floats = states.flatMap(([brake, reverse, lamps], time) => [time, ...pose, brake, reverse, lamps, lamps]);
+
+	const bytes = Buffer.alloc(floats.length * 4);
+	floats.forEach((value, index) => bytes.writeFloatLE(value, index * 4));
+	const demo = {format: 'terrain-sandbox-demo', version: 2, worlds: [dry], samples: bytes.toString('base64')};
+
+	await page.locator('[data-demo-file]').setInputFiles({
+		name: 'daylight-lamps.json'
+		, mimeType: 'application/json'
+		, buffer: Buffer.from(JSON.stringify(demo))
+	});
+
+	await expect.poll(async() => (await status(page)).mode).toBe('car');
+
+	await page.addStyleTag({
+		content: '.terrain-panel,.terrain-hud,.terrain-control-hints,.terrain-credit-space,.terrain-speedometer'
+			+ ' {visibility:hidden!important}'
+	});
+
+	const catalog = page.locator('[data-car-model] option');
+	const models = await catalog.evaluateAll(options => options.map(option => option.value));
+	expect(models).toContain('testarossa');
+
+	for(const model of models)
+	{
+		await view.evaluate((el, carModel) => el.terrainSandboxDebug.values({carModel}), model);
+		const frames = [];
+
+		for(let seconds = 0; seconds < 5; ++seconds)
+		{
+			await view.evaluate(
+				(el, time) => el.terrainSandboxDebug.action({type: 'demo-seek', seconds: time})
+				, seconds
+			);
+
+			await expect.poll(async() => {
+				const s = await status(page);
+
+				return [s.carModel, s.demo.playhead];
+			}).toEqual([model, seconds]);
+
+			frames.push(PNG.sync.read(await page.screenshot({scale: 'css'})));
+		}
+
+		const [off, brake, reverse, running, runningBrake] = frames;
+
+		const comparisons = [[off, brake, 'brake'], [running, runningBrake, 'brake'], [off, reverse, 'reverse']];
+
+		for(const [before, after, signal] of comparisons)
+		for(const left of [400, 480])
+		{
+			let bright = 0;
+
+			for(let y = 270; y < 365; ++y)
+			for(let x = left; x < left + 80; ++x)
+			{
+				const i = 4 * (y * after.width + x);
+				const [r, g, b] = after.data.subarray(i, i + 3);
+				const dr = r - before.data[i], dg = g - before.data[i + 1], db = b - before.data[i + 2];
+				const white = Math.min(r, g, b) > 195 && Math.min(dr, dg, db) > 45;
+				const red = r - g > 65 && Math.max(dr, dg) > 45;
+
+				if(signal === 'reverse' ? white : red) ++bright;
+			}
+
+			expect(bright, model + ' ' + signal + (left === 400 ? ' left' : ' right')).toBeGreaterThan(20);
+		}
 	}
 });
 
