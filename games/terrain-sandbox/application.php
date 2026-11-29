@@ -406,6 +406,13 @@ $drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates
 		$rival = $models['testarossa'] ??= new VehicleModel(__DIR__ . '/assets/testarossa/mesh.bin.gz');
 		$rival->draw($session->rivalPose,$viewCamera,$session->atmosphere,$session->water,$width,$height);
 	}
+	$opponent = $events['opponent'] ?? $session->opponentPose($shotAlpha);
+	if($opponent !== null) {
+		$name = $carModel === 'srt-viper' ? 'testarossa' : 'srt-viper';
+		$rivalModel = $models[$name] ??= new VehicleModel(__DIR__.'/assets/'.$name.'/mesh.bin.gz');
+		$rivalModel->draw($opponent,$viewCamera,$session->atmosphere,$session->water,$width,$height);
+		$traffic[] = ['car',$opponent['x'],$opponent['z']];
+	}
 	$projectiles = [];
 	if($session->mode==='car') {
 		$patrol = $events ? ($events['airPatrol']['pose'] ?? null) : $session->airPatrol->pose($shotAlpha);
@@ -608,7 +615,9 @@ $engine->start(
 		$captureChart = $chartKey !== null && $chartKey !== $editor->captured;
 		$dirty = $dirty || $captureChart || $journeyAtlas->needsChart;
 		$clock = $session->runningClock($sample === null ? null : $events);
-		if($clock !== null && $session->time !== $lastRenderedTime) $dirty = true;
+		static $lastClock = null;
+		if($clock !== $lastClock) $dirty = true;
+		$lastClock = $clock;
 		$now = microtime(true);
 		if($dirty)
 		{

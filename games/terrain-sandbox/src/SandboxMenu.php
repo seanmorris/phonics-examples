@@ -137,7 +137,7 @@ final class SandboxMenu
 		if(!$session->demo->recording && $session->demo->count()) $demos['demo-play'] = $act('Play last demo','demo-play');
 		if(!$session->demo->recording && $session->demoStatus()['alternate']) $demos['swap']=$act('Switch takes','demo-swap');
 		$items['demos'] = ['label'=>'Demos','children'=>$demos];
-		if($session->mode !== 'fly' && $session->race->state !== 'idle') $items['race'] = $act('Restart race', 'race-reset');
+		if($session->mode !== 'fly' && ($session->race->state !== 'idle' || $session->cpuRace())) $items['race'] = $act('Restart race', 'race-reset');
 
 		if($session->mode === 'fly')
 		{
@@ -147,11 +147,13 @@ final class SandboxMenu
 		}
 		else $items['fly'] = $act('Return to flight', 'fly');
 
+		if($session->canRaceCpu() || $session->cpuRace() !== null)
+			$items['cpu-race'] = $act($session->cpuRace() ? 'End CPU race' : 'Race CPU','cpu-race');
 		if($session->watchingDriver() || $session->canWatchDriver())
 			$items['cpu-demo'] = $act($session->watchingDriver() ? 'Stop CPU demo' : 'Watch CPU racer', 'cpu-demo');
 		if($session->watchingJourney()) $items['journey-cpu']=$act('Take the wheel','journey-take-wheel');
 		elseif($session->canWatchJourney()) $items['journey-cpu']=$act('Watch journey driver','journey-cpu');
-		if(!$session->watchingDriver() && !$session->watchingJourney() && in_array($session->mode, ['fly', 'car'], true)) $items['delivery'] = $act('Package run', 'delivery');
+		if(!$session->cpuRace() && !$session->watchingDriver() && !$session->watchingJourney() && in_array($session->mode, ['fly', 'car'], true)) $items['delivery'] = $act('Package run', 'delivery');
 
 		if($session->mode === 'jet')
 		{

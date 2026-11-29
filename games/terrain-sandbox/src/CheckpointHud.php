@@ -154,13 +154,19 @@ GLSL);
 		glBindVertexArray($this->vao[self::TIMER]);
 		$text = self::clock($timer['time']);
 		$lap = $timer['lap'] === null ? '' : 'LAP '.$timer['lap'].($timer['laps'] ? ' OF '.$timer['laps'] : '');
-		if($text !== $this->timerText || $lap !== $this->lapText) {
+		$standing = $timer['standing'] ?? '';
+		$labels = $lap.'|'.$standing;
+		if($text !== $this->timerText || $labels !== $this->lapText) {
 			$y = min(12.,max(6.,.015*$this->height));
 			$clockHeight = min(42.,max(20.,.047*$this->height));
-			if($lap !== $this->lapText) {
-				$this->lapText = $lap;
+			if($labels !== $this->lapText) {
+				$this->lapText = $labels;
 				$this->lapBytes = $lap === '' ? '' : $this->line($lap,$y+$clockHeight+3.,
 					min(21.,max(11.,.025*$this->height)),0,true);
+				if($standing !== '') {
+					$h = min(21.,max(11.,.025*$this->height));
+					$this->lapBytes .= $this->line($standing,$y+$clockHeight+$h+7.,$h,0,true);
+				}
 			}
 			$this->timerText = $text;
 			$bytes = $this->line($text,$y,$clockHeight,1,true).$this->lapBytes;

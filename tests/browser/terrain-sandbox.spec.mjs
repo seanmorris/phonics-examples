@@ -183,6 +183,70 @@ test.beforeEach(async({page}) => {
 	});
 });
 
+test('race a separate CPU car on a dry circuit, restart both cars and return to solo driving', async({page}) => {
+	await page.setViewportSize({width: 960, height: 540});
+	await page.goto('/games/terrain-sandbox/');
+	const view = canvas(page);
+	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+
+	const doc = fixture();
+	doc.landscape.recipe.worldSize = 512;
+	doc.settings.waterLevel = -5;
+
+	doc.circuit = {
+		variant: 'dry'
+		, route: {
+			points: [[-60, 0], [-60, 55], [-45, 70], [45, 70], [60, 55], [60, -55], [45, -70], [-45, -70], [-60, -55]]
+			, dryLevel: -5
+			, floodedLevel: 10
+		}
+	};
+
+	const gantry = {kind: 'road', y: 0, width: 13.324, height: 6.146};
+
+	doc.course = {
+		gates: [
+			{...gantry, role: 'start', x: -60, z: 0, yaw: 0, laps: 2}
+			, {...gantry, role: 'checkpoint', x: 60, z: 28.606601717798213, yaw: Math.PI, number: 1}
+			, {...gantry, role: 'checkpoint', x: 60, z: -28.606601717798185, yaw: Math.PI, number: 2}
+		]
+	};
+
+	await load(page, doc);
+	const button = await field(page, '#terrain-section-circuit [data-action="cpu-race"]');
+	await expect(button).toBeEnabled();
+	await button.click();
+	await expect(button).toHaveText('End CPU race');
+
+	const grid = await status(page);
+	expect(grid.mode).toBe('car');
+	expect(grid.cpuDriver).toBeNull();
+	expect(grid.cpuRace.countdown).toBeGreaterThan(0);
+	await expect.poll(async() => (await status(page)).cpuRace?.place).toBe(2);
+	expect((await status(page)).car.speed).toBe(0);
+
+	await view.focus();
+	await page.keyboard.down('w');
+
+	try
+	{
+		await expect.poll(async() => (await status(page)).car.speed).toBeGreaterThan(2);
+	}
+	finally
+	{
+		await page.keyboard.up('w');
+	}
+
+	await page.keyboard.press('r');
+	await expect.poll(async() => (await status(page)).cpuRace?.countdown ?? 0).toBeGreaterThan(0);
+	expect((await status(page)).car.speed).toBe(0);
+	const end = await field(page, '#terrain-section-race [data-action="cpu-race"]');
+	await expect(end).toHaveText('End CPU race');
+	await end.click();
+	await expect.poll(async() => (await status(page)).cpuRace).toBeNull();
+	expect((await status(page)).mode).toBe('car');
+});
+
 test('all six car models swap on the same parked car and the selection survives reload', async({page}) => {
 	await page.setViewportSize({width: 960, height: 540});
 	await boot(page);

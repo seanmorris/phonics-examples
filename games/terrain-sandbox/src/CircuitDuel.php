@@ -1,0 +1,156 @@
+<?php
+declare(strict_types=1);
+namespace TerrainSandbox;
+
+use TerrainPhonics\Landscape;
+
+/** A local standing-start opponent. The race system scores its motion just as it scores the human car. */
+final class CircuitDuel
+{
+	public readonly Car $car;
+	public readonly Race $race;
+	public readonly RacerMotion $motion;
+	public readonly CircuitDriver $driver;
+	public readonly CarLamps $lamps;
+	public float $green;
+	private bool $retired = false;
+	private array $before = [], $now = [], $segments = [];
+	private bool $parked = false;
+	private float $nextComparison = 0.;
+	private int $place = 1;
+
+	public function __construct(Circuit $circuit, Course $course, Landscape $land)
+	{
+		$this->car = new Car;
+		$this->race = new Race;
+		$this->motion = new RacerMotion('car');
+		$this->driver = new CircuitDriver($circuit,$course,$land);
+		$this->lamps = new CarLamps;
+		foreach($circuit->points as $i => [$x,$z]) {
+			[$nextX,$nextZ] = $circuit->points[($i+1)%count($circuit->points)];
+			$dx = $nextX-$x; $dz = $nextZ-$z;
+			$this->segments[] = [$x,$z,$dx,$dz,1./max(1e-9,$dx*$dx+$dz*$dz)];
+		}
+	}
+
+	/** Find two supported lanes on the same row before moving either car. */
+	public static function grid(Car $car, Course $course, Landscape $land, float $water): ?array
+	{
+		$gate = $course->start();
+		if($gate === null) return null;
+		$yaw = $gate['yaw']; $s = sin($yaw); $c = cos($yaw);
+		$room = $course->measure($gate)['window']['halfWidth'] - Car::BODY_HALF_WIDTH;
+		if($room < 1.35) return null;
+		$posts = $course->posts();
+		foreach([4.,8.,2.,14.] as $back) foreach([min(2.25,$room),1.35] as $side) {
+			$x = $gate['x']-$back*$s; $z = $gate['z']-$back*$c;
+			$left = $car->checkedSite($land,$water,$x-$side*$c,$z+$side*$s,$yaw,$posts);
+			$right = $car->checkedSite($land,$water,$x+$side*$c,$z-$side*$s,$yaw,$posts);
+			if($left && $right) return [$left,$right];
+		}
+		return null;
+	}
+
+	public function stage(array $site, Landscape $land, float $water, float $now): void
+	{
+		$this->car->spawn($site,$land,$water);
+		$this->driver->restart($site[0],$site[1]);
+		$this->race->reset();
+		$this->motion->take();
+		$this->lamps->reset();
+		$this->now = $this->before = $this->car->state();
+		$this->retired = $this->parked = false;
+		$this->nextComparison = $this->green = $now + 3.;
+		$this->place = 1;
+	}
+
+	public function holding(float $now): bool { return $now + 1e-8 < $this->green; }
+
+	public function drive(float $dt, Landscape $land, float $water, bool $lights): bool
+	{
+		if($this->retired) return false;
+		if($this->parked) return $this->lamps->step($dt,false,false,$lights);
+		$this->before = $this->now;
+		[$gas,$steer,$brake,$boost] = $this->driver->controls($this->before,$dt,$this->race->state === 'finished');
+		$course = $this->driver->course;
+		$ok = $this->car->step($dt,$gas,$steer,$land,$water,$brake,$course->posts(),$boost);
+		if(!$ok) {
+			if($this->race->state === 'finished') { $this->parked = true; return true; }
+			$site = RoadRecovery::site($this->car,$land,$water,$course,$this->race,$this->driver->circuit,true);
+			if($site === null) { $this->retired = true; return true; }
+			$this->car->recoverToRoad($site,$land,$water,true);
+			$this->driver->restart($site[0],$site[1]);
+		}
+		$this->now = $this->car->state();
+		$this->motion->publish($this->before,$this->now,!$ok);
+		if(!$ok || $this->before['recoveries'] !== $this->now['recoveries']) $this->before = $this->now;
+		$this->parked = $this->race->state === 'finished' && abs($this->now['speed']) < .01 && $this->now['motion'] === 'driving';
+		return $this->lamps->step($dt,$this->now['braking'],$this->now['reversing'],$lights) || $this->now !== $this->before;
+	}
+
+	public function pose(float $alpha): array
+	{
+		$p = $this->now;
+		if($alpha < 1.) {
+			foreach(['x','y','z','steering','yaw','pitch','roll','wheelSpin','rearWheelSpin'] as $key) {
+				$a = $this->before[$key]; $delta = $p[$key]-$a;
+				if(in_array($key,['yaw','pitch','roll','wheelSpin','rearWheelSpin'],true)) $delta = atan2(sin($delta),cos($delta));
+				$p[$key] = $a + $alpha*$delta;
+			}
+			foreach($p['wheelTravel'] as $i=>$travel) {
+				$from = $this->before['wheelTravel'][$i];
+				$p['wheelTravel'][$i] = $from + $alpha*($travel-$from);
+			}
+		}
+		return $p + ['lamps'=>$this->lamps->view($alpha)];
+	}
+
+	/** Completed gates take precedence over distance along the circuit between them. */
+	private static function passed(Race $race): array
+	{
+		$split = $race->lastCrossing('car');
+		if(!$split) return [$race->state === 'idle' ? 0 : 1,0];
+		return $split['role'] === 'start' ? [$split['lap']+1,0] : [$split['lap'],$split['number']];
+	}
+
+	/** On a directed polyline, segment index plus fraction orders positions without computing arc lengths. */
+	private function station(array $pose): float
+	{
+		$best = INF; $at = 0.;
+		foreach($this->segments as $i=>[$ax,$az,$dx,$dz,$inverseLengthSquared]) {
+			$x = $pose['x']-$ax; $z = $pose['z']-$az;
+			$t = max(0.,min(1.,($x*$dx+$z*$dz)*$inverseLengthSquared));
+			$error = ($x-$t*$dx)**2+($z-$t*$dz)**2;
+			if($error < $best) { $best = $error; $at = $i+$t; }
+		}
+		return $at;
+	}
+
+	public function standing(Race $human, Car $car, float $now): array
+	{
+		$player = $human->state === 'finished' ? $human->lastCrossing('car')['at']-$this->green : null;
+		$cpu = $this->race->state === 'finished' ? $this->race->lastCrossing('car')['at']-$this->green : null;
+		$countdown = $this->holding($now) ? (int)ceil($this->green-$now-1e-8) : 0;
+		$winner = null;
+		if($player !== null || $cpu !== null || $this->retired) {
+			$winner = $player !== null && $cpu !== null && abs($player-$cpu)<1e-8 ? 'tie'
+				: ($this->retired || ($player ?? INF)<($cpu ?? INF) ? 'player' : 'cpu');
+			$this->place = $winner === 'cpu' ? 2 : 1;
+		} elseif(!$countdown && $now >= $this->nextComparison) {
+			$a = self::passed($human); $b = self::passed($this->race);
+			$ahead = $a <=> $b;
+			if($ahead === 0) {
+				$pose = $car->state();
+				if($human->state === 'idle') {
+					$yaw = $this->driver->course->start()['yaw'];
+					$ahead = ($pose['x']-$this->now['x'])*sin($yaw) + ($pose['z']-$this->now['z'])*cos($yaw);
+				} else {
+					$ahead = $this->station($pose)-$this->station($this->now);
+				}
+			}
+			$this->place = $ahead < -1e-6 ? 2 : 1;
+			$this->nextComparison = $now + .20;
+		}
+		return ['countdown'=>$countdown,'place'=>$this->place,'winner'=>$winner,'playerTime'=>$player,'cpuTime'=>$cpu,'cpuDnf'=>$this->retired];
+	}
+}

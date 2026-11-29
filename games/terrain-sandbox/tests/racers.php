@@ -476,3 +476,81 @@ $result=$canyon->race->status($canyon->course,$canyon->time);
 check($result['state']==='finished' && array_column($result['splits'],'gate')===array_column($canyon->course->route(),'id'),
 	'The CPU must score every gate in order on both laps of first-light-227.');
 echo "Two generated canyon laps passed.\n";
+
+// Drive the local car via ordinary controller input while an independent ECS opponent races both laps.
+$registry = new Registry;
+$duel = new Session(['worldSize'=>512,'heightScale'=>0,'detailAmplitude'=>0,'waterLevel'=>-5],systems:new Scheduler($registry));
+$line = [[-60,0],[-60,55],[-45,70],[45,70],[60,55],[60,-55],[45,-70],[-45,-70],[-60,-55]];
+$circuit = new Circuit($line,-5.,10.);
+$file = json_decode($duel->save(),true);
+$file['circuit'] = ['route'=>$circuit->export(),'variant'=>'dry'];
+$file['course'] = $circuit->course($duel->landscape,$duel->gateShapes,2,false)->export();
+$duel->load(json_encode($file));
+$local = $duel->car;
+$act = fn($op) => $duel->input(['actions'=>[$op]],1/60,1.);
+$act('cpu-race');
+check($duel->mode==='car' && $local === $duel->car && !$duel->watchingDriver(),'The player keeps their car and controls.');
+check(count($registry->query(Car::class))===2 && $duel->cpuRace()['countdown']===3,'The second chassis joins the grid.');
+$a = $local->state(); $b = $duel->opponentPose(1.);
+check(hypot($a['x']-$b['x'],$a['z']-$b['z']) >= 2*Car::BODY_HALF_WIDTH,'Grid lanes clear both bodies.');
+$duel->input(['keys'=>['KeyW'=>true]],1/60,1.);
+for($i=0;$i<60;$i++) $duel->step(1/60);
+$act('pause');
+$time = $duel->time;
+for($i=0;$i<120;$i++) $duel->step(1/60);
+check($duel->time===$time && $local->state()===$a && $duel->opponentPose(1.)===$b,'Pause and held throttle cannot advance either grid slot.');
+$act('pause');
+$act('race-reset');
+check($duel->cpuRace()['countdown']===3 && count($registry->query(Car::class))===2,'Restart stages both cars exactly once.');
+$duel->input(['keys'=>[]],1/60,1.);
+$humanControls = new CircuitDriver($circuit,$duel->course,$duel->landscape);
+$humanControls->restart($a['x'],$a['z']);
+for($i=0;$i<8000;$i++) {
+	$s = $duel->cpuRace();
+	if($s['cpuTime']!==null && $s['playerTime']!==null) break;
+	// Let the CPU leave first. Both finish times must include the same countdown release.
+	if($i>360) {
+		[$gas,$steer,$brake,$boost] = $humanControls->controls($local->state(),1/60,$s['playerTime']!==null);
+		$duel->input(['pad'=>[$steer,0,0,0,max(0.,-$gas),max(0.,$gas),(int)$brake|((int)$boost*Session::PAD_LB)]],1/60,1.);
+	}
+	$duel->step(1/60);
+}
+check($s['winner']==='cpu' && $s['cpuTime']!==null && $s['playerTime']>$s['cpuTime'],'Both racers finish the configured laps and a late launch counts against the player.');
+check(abs($duel->checkpointReadout()['seconds']-$s['playerTime'])<1e-6,'The finish readout and standings use the same green flag.');
+$tape = new TerrainSandbox\DemoTape;
+$tape->start($duel);
+$duel->step(1/60);
+$tape->capture($duel,true);
+$tape->finish();
+$recorded = TerrainSandbox\DemoTape::import($tape->export())->frame(0.)['events'];
+check(abs($recorded['opponent']['x']-$duel->opponentPose(0.)['x'])<.01 && $recorded['duelClock']['standing']==='CPU WINS','An exported demo shows the opponent and the result when reopened.');
+check(count($duel->race->status($duel->course,$duel->time)['lapTimes'])===2 && $duel->runningClock()['standing']==='CPU WINS','The final time and winner stay visible after the last lap.');
+// Score a photo finish at the same line. Each segment straddles the gate, with its crossing half a step in.
+$cpuEntity = array_values($registry->query(CircuitDriver::class))[0];
+$finishAt = $registry->get($cpuEntity,Race::class)->lastCrossing('car')['at'];
+$gates = [$duel->course->start()];
+foreach($duel->course->route() as $step) $gates[] = $duel->course->gate($step['id']);
+foreach([['tie',0.],['player',-.003],['cpu',.003]] as [$winner,$offset]) {
+	$duel->race->reset();
+	foreach($gates as $i=>$g) {
+		$dx = sin($g['yaw']); $dz = cos($g['yaw']);
+		$from = [$g['x']-$dx,$g['y'],$g['z']-$dz];
+		$to = [$g['x']+$dx,$g['y'],$g['z']+$dz];
+		$duel->race->advance($duel->course,$from,$to,$finishAt+$offset+$i+1-count($gates)-1/120,1/60,'car',0);
+	}
+	check($duel->cpuRace()['winner']===$winner,'A photo finish uses the crossing instant inside the fixed step.');
+}
+$act('race-reset');
+check($duel->cpuRace()['winner']===null && $duel->opponentPose(1.)['speed']===0.,'Restart clears the result and parks the rival back on the grid.');
+$act('cpu-race');
+check(!$duel->cpuRace() && count($registry->query(Car::class))===1 && $duel->car===$local,'End returns the player to solo driving.');
+$act('cpu-race');
+$duel->input(['values'=>['gateLaps'=>0]],1/60,1.);
+check(!$duel->cpuRace(),'Editing the course retires its rival.');
+$act('cpu-race');
+for($i=0;$i<2300;$i++) $duel->step(1/60);
+check($duel->runningClock()['laps']===Course::ENDLESS && $duel->cpuRace()['winner']===null,'An endless circuit keeps the competition running.');
+$act('fly');
+check(!$duel->cpuRace() && count($registry->query(Car::class))===1,'Leaving the car removes the opponent.');
+$duel->close();
+echo "Head-to-head grid, independent driving, two-lap finish and cleanup checks passed.\n";

@@ -5,6 +5,8 @@ namespace TerrainSandbox;
 /** Changes to race, delivery and balloon presentation, keyed to the same sample as the vehicle. */
 final class DemoEvents
 {
+	private const OPPONENT_POSE = ['x','y','z','yaw','pitch','roll','steering','wheelSpin','rearWheelSpin'];
+	private const OPPONENT_LAMPS = ['brake','reverse','headlamps','pods'];
 	private array $changes = [], $last = [], $shown = [];
 	private array $anchors = [];
 	private int $cursor = 0, $sample = -1;
@@ -32,6 +34,16 @@ final class DemoEvents
 			'delivery'=>$s->delivery ? ['delivered'=>$s->delivery->delivered,'carrying'=>$s->delivery->carrying,'target'=>$s->delivery->target()] : null,
 			'beachBalls'=>$s->balloons->beachBalls->states(),'balloons'=>$s->balloons->targets(),'slots'=>$s->balloons->readySlots(),'shots'=>$shots,'range'=>$range,
 			'contacts'=>$s->mode === 'car' ? $s->car->dustContacts : []];
+		if(($opponent = $s->opponentPose(1.)) !== null) {
+			$values = [];
+			foreach(self::OPPONENT_POSE as $key) $values[] = $opponent[$key];
+			array_push($values,...$opponent['wheelTravel']);
+			foreach(self::OPPONENT_LAMPS as $key) $values[] = $opponent['lamps'][$key];
+			$state['opponent'] = base64_encode(pack('g*',...$values));
+			$state['duelClock'] = $s->runningClock();
+		} elseif(isset($this->last['opponent'])) {
+			$state['opponent'] = $state['duelClock'] = null;
+		}
 		// Four four-bit strengths. Wheel positions are already in the resolved car pose.
 		$skids=0;
 		if($s->mode==='car') foreach($s->car->skidContacts as [$wheel,,,,$strength])
@@ -87,6 +99,13 @@ final class DemoEvents
 					$view['airPatrol']['seeker']['airtime']+=$fraction*($next['seeker']['airtime']-$view['airPatrol']['seeker']['airtime']);
 			}
 		}
+		if(isset($view['opponent'])) {
+			$values = array_values(unpack('g*',base64_decode($view['opponent'])));
+			$pose = array_combine(self::OPPONENT_POSE,array_slice($values,0,9));
+			$pose['wheelTravel'] = array_slice($values,9,4);
+			$pose['lamps'] = array_combine(self::OPPONENT_LAMPS,array_slice($values,13,4));
+			$view['opponent'] = $pose;
+		}
 		if(($view['race']['state'] ?? null) === 'running') $view['race']['time'] += $clock;
 		if($mode === 'jet' && isset($view['range'])) $view['range']['elapsed'] += $clock;
 		return $view;
@@ -123,6 +142,16 @@ final class DemoEvents
 
 	private static function valid(string $key, mixed $v): bool
 	{
+		if($key==='opponent') {
+			if($v===null) return true;
+			if(!is_string($v) || strlen($v)!==92) return false;
+			$bytes = base64_decode($v,true);
+			return $bytes!==false && strlen($bytes)===68 && self::vector(array_values(unpack('g*',$bytes)),17);
+		}
+		if($key==='duelClock') return $v===null || (is_array($v) && count($v)===4
+			&& self::vector([$v['time'] ?? null],1) && $v['time']>=0.
+			&& is_int($v['lap'] ?? null) && $v['lap']>=1 && is_int($v['laps'] ?? null) && $v['laps']>=0
+			&& in_array($v['standing'] ?? null,['READY 3','READY 2','READY 1','GO','POS 1 OF 2','POS 2 OF 2','YOU WIN','CPU WINS','TIE','CPU DNF'],true));
 		if($key==='skids') return is_int($v) && $v>=0 && $v<=65535;
 		if($key==='stars') {
 			if(!self::vector($v,3)) return false;

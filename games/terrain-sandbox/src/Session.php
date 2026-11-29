@@ -75,7 +75,8 @@ final class Session
 	private readonly Scheduler $systems;
 	/** Entity IDs of the local driver's vehicles. Each holds its authoritative physics object. */
 	private array $vehicles = [];
-	private ?int $demoEntity = null;
+	private ?int $demoEntity = null, $opponentEntity = null;
+	private ?CircuitDuel $duel = null;
 	private ?CircuitDriver $driver = null;
 	public JourneySigns $journeySigns;
 	public ?JourneyClock $journeyClock = null;
@@ -846,7 +847,12 @@ final class Session
 				$this->held('Space') === 1 || ($this->pad['buttons'] & self::PAD_A) !== 0,
 				(bool)($this->held('ShiftLeft') || $this->held('ShiftRight') || ($this->pad['buttons'] & self::PAD_LB))
 			];
-			$drivable = $this->car->step($seconds,$pedal,$steer,$this->landscape,$this->water->level(),
+			$holdingGrid = $this->duel?->holding($this->time) ?? false;
+			if($this->duel && !$holdingGrid) {
+				if($this->duel->drive($seconds,$this->landscape,$this->water->level(),$this->headlightsLit())) $this->dirty = true;
+				if($this->message === 'Race CPU. Get ready!') $this->message = 'Go!';
+			}
+			$drivable = $holdingGrid || $this->car->step($seconds,$pedal,$steer,$this->landscape,$this->water->level(),
 				$handbrake,$this->course->posts(),$boost,($finishHold || $this->driver || $this->journeyDriver) ? 0. : $this->pad['x']);
 			$flooded = !$drivable && $this->car->engineFlooded($this->water->level());
 			if(!$drivable && !($flooded && $this->recoverCar(true)))
@@ -975,6 +981,7 @@ final class Session
 			$motion = $entities->get($id, RacerMotion::class);
 			$race = $entities->get($id, Race::class);
 			$segment = $motion->take();
+			if($this->duel && $race->state === 'finished' && ($id === $this->opponentEntity || $id === $this->vehicles['car'])) continue;
 			if($segment === null && $race->state === 'idle') continue;
 			$event = $race->guard($this->course, $motion->vehicle, $motion->boarding);
 			if($event === null && !$this->paused && $segment !== null)
@@ -1014,7 +1021,18 @@ final class Session
 
 	public function canWatchDriver(): bool
 	{
-		return $this->mode === 'fly' && $this->circuitVariant === 'dry' && $this->circuit !== null
+		return $this->mode === 'fly' && $this->readyCircuit();
+	}
+
+	public function canRaceCpu(): bool
+	{
+		return in_array($this->mode,['fly','car'],true) && $this->readyCircuit() && !$this->driver && !$this->delivery
+			&& !$this->journeyDriver && !isset($this->trial) && $this->demo->playhead === null;
+	}
+
+	private function readyCircuit(): bool
+	{
+		return $this->circuitVariant === 'dry' && $this->course->start() !== null && $this->circuit !== null
 			&& !$this->preparing && !$this->picking && $this->draft === null && $this->circuitSearch === null
 			&& $this->carSearch === null && $this->roadWork === null && $this->circuitPreview === null;
 	}
@@ -1106,6 +1124,49 @@ final class Session
 		$this->message = 'Race reset. Pass through the start gate to start the clock.';
 	}
 
+	public function cpuRace(): ?array
+	{
+		return $this->duel?->standing($this->race,$this->car,$this->time);
+	}
+
+	public function opponentPose(float $alpha): ?array { return $this->duel?->pose($alpha); }
+
+	private function gridBothCars(): void
+	{
+		if(!$this->canRaceCpu()) return;
+		$grid = CircuitDuel::grid($this->car,$this->course,$this->landscape,$this->water->heightRange()[1]);
+		if(!$grid) { $this->message = 'No dry grid row wide enough for both cars.'; return; }
+		if(!$this->duel) {
+			$this->duel = new CircuitDuel($this->circuit,$this->course,$this->landscape);
+			$d = $this->duel;
+			$this->opponentEntity = $this->systems->registry->create($d->car,$d->race,$d->motion,$d->driver);
+		}
+		$this->duel->stage($grid[1],$this->landscape,$this->water->level(),$this->time);
+		$this->car->spawn($grid[0],$this->landscape,$this->water->level());
+		$this->mode = 'car'; $this->paused = false; $this->boarding++;
+		$this->race = $this->systems->registry->get($this->vehicles['car'],Race::class);
+		$this->race->reset();
+		$this->systems->registry->get($this->vehicles['car'],RacerMotion::class)->take();
+		$this->releasePin();
+		$this->duck = null;
+		$this->airPatrol = new AirPatrol;
+		$this->tireDust = new TireDust;
+		$this->skidMarks->lift();
+		$this->lamps->reset();
+		$this->chase->board($this->camera,$this->car->state(),$this->landscape);
+		$this->message = 'Race CPU. Get ready!';
+		$this->dirty = true;
+	}
+
+	private function endCpuRace(): void
+	{
+		if(!$this->duel) return;
+		$this->systems->registry->destroy($this->opponentEntity);
+		$this->opponentEntity = $this->duel = null;
+		$this->race->reset();
+		$this->dirty = true;
+	}
+
 	private function startDemo(): void
 	{
 		if(!$this->canWatchDriver()) return;
@@ -1133,6 +1194,7 @@ final class Session
 
 	private function stopDemo(): void
 	{
+		$this->endCpuRace();
 		$this->journeyDriver=null;
 		if($this->driver === null) return;
 		$this->systems->registry->destroy($this->demoEntity);
@@ -1159,6 +1221,9 @@ final class Session
 		if($this->driver !== null && ($this->mode !== 'car' || $this->circuit !== $this->driver->circuit
 			|| $this->course !== $this->driver->course || $this->course->revision !== $this->driver->revision))
 			$this->stopDemo();
+		if($this->duel && ($this->mode !== 'car' || $this->circuit !== $this->duel->driver->circuit
+			|| $this->course !== $this->duel->driver->course || $this->course->revision !== $this->duel->driver->revision))
+			$this->endCpuRace();
 		// A message still showing the race's last event is out of date once the race stops, so the reason replaces it.
 		$stale = $this->message === $this->race->message;
 		$why = $this->race->guard($this->course, $this->mode, $this->boarding);
@@ -2130,6 +2195,10 @@ final class Session
 					default => "Removed all $count gates."
 				};
 				break;
+			case 'cpu-race':
+				if($this->duel) { $this->endCpuRace(); $this->message = 'CPU race ended.'; }
+				else $this->gridBothCars();
+				break;
 			case 'cpu-demo':
 				if($this->watchingDriver()) { $this->stopDemo(); $this->message = 'CPU demo ended.'; }
 				else $this->startDemo();
@@ -2149,7 +2218,8 @@ final class Session
 				$this->recoverCar(false);
 				break;
 			case 'race-reset':
-				$this->restartRace();
+				if($this->duel) $this->gridBothCars();
+				else $this->restartRace();
 				break;
 			case 'road-editor':
 				$road = $this->roadEditor->action($this,$action);
@@ -2185,7 +2255,7 @@ final class Session
 				$this->download = $this->save(); break;
 			case 'load': $this->load((string)($action['json'] ?? ''), upgradeJourney:true); break;
 			case 'delivery':
-				if($this->watchingDriver() || $this->journeyDriver) break;
+				if($this->duel || $this->watchingDriver() || $this->journeyDriver) break;
 				if($this->delivery !== null)
 				{
 					$this->delivery = null;
@@ -3684,6 +3754,21 @@ final class Session
 	/** Elapsed race time and the lap being driven, sampled on the live or recorded simulation clock. */
 	public function runningClock(?array $events = null): ?array
 	{
+		if(isset($events['duelClock'])) return $events['duelClock'];
+		if($events === null && $this->duel) {
+			$standing = $this->cpuRace();
+			$label = match(true) {
+				$standing['countdown'] > 0 => 'READY '.$standing['countdown'],
+				$standing['winner'] === 'tie' => 'TIE',
+				$standing['cpuDnf'] => 'CPU DNF',
+				$standing['winner'] === 'player' => 'YOU WIN',
+				$standing['winner'] === 'cpu' => 'CPU WINS',
+				$this->time < $this->duel->green+1. => 'GO',
+				default => 'POS '.$standing['place'].' OF 2',
+			};
+			$lap = $this->race->runningClock('car',$this->time)['lap'] ?? ($standing['playerTime'] !== null ? $this->course->laps() : 1);
+			return ['time'=>$standing['playerTime'] ?? max(0.,$this->time-$this->duel->green),'lap'=>$lap,'laps'=>$this->course->laps(),'standing'=>$label];
+		}
 		if($this->course->count()) {
 			if($events === null) return $this->race->runningClock($this->mode, $this->time);
 			$race = $events['race'] ?? [];
@@ -3724,7 +3809,11 @@ final class Session
 				$title = 'LAP #' . $lap;
 				$finalLap = $lap + 1 === ($events['race']['laps'] ?? $this->course->laps());
 			}
-			$seconds = $finished ? $crossing['time'] : ($crossing['lapTime'] ?? $crossing['time']);
+			$seconds = $crossing['lapTime'] ?? $crossing['time'];
+			if($finished) {
+				$seconds = $events['duelClock']['time'] ?? $crossing['time'];
+				if($events === null && $this->duel) $seconds = $at-$this->duel->green;
+			}
 		} else {
 			if($this->mode !== 'car' || ($events === null ? $this->delivery : ($events['delivery'] ?? null))) return null;
 			$split = $events === null ? $this->journeyClock?->split : ($events['journeyClock']['split'] ?? null);
@@ -3785,6 +3874,7 @@ final class Session
 					?? $this->landscape->recipe()['join']['destinations'][$this->journeyDriver->exit]['preset'] ?? $this->square,
 				'arrived'=>$this->journeyDriver->arrived] : null,
 			'airPatrol' => $this->mode==='car' ? $this->airPatrol->snapshot() : null,
+			'cpuRace'=>$this->cpuRace(), 'canRaceCpu'=>$this->canRaceCpu(),
 			'cpuDriver' => $this->driver?->phase, 'canWatchDriver' => $this->canWatchDriver(),
 			'carMap' => $this->carMap,'carWideMap' => $this->carWideMap,'headlights' => $this->headlights,'headlightsLit' => $this->headlightsLit(),'lampAdaptation' => $this->lampAdaptation,
 			'roadPoints' => $this->road,'sketchVisible'=>$this->roadEditor->sketchVisible(),'message' => $this->message,

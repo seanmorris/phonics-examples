@@ -297,6 +297,12 @@ export function activate({module, canvas, session})
 
 				ctx.fillStyle = '#82e6ff';
 			}
+			else if(kind === 'car')
+			{
+				ctx.rect(px-3.5, py-3.5, 7, 7);
+
+				ctx.fillStyle = '#fd9e47';
+			}
 			else
 			{
 				ctx.arc(px, py, 2.6, 0, 2*Math.PI);

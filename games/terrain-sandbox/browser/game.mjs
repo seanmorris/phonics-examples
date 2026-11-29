@@ -1834,8 +1834,9 @@ export function activate({module, canvas, session, services})
 			button('jet').hidden = state.mode === 'jet';
 			button('car').hidden = state.mode === 'car';
 			button('car').disabled = state.findingCarSite;
-			button('delivery').disabled = Boolean(state.cpuDriver || state.journeyDriver) || state.findingCarSite
-				|| state.race.state === 'running';
+			const hasDriver = Boolean(state.cpuRace || state.cpuDriver || state.journeyDriver);
+
+			button('delivery').disabled = hasDriver || state.findingCarSite || state.race.state === 'running';
 
 			button('delivery').textContent = state.delivery ? 'End package run' : 'Package run';
 			button('fly').hidden = state.mode === 'fly' && !state.findingCarSite;
@@ -1918,6 +1919,15 @@ export function activate({module, canvas, session, services})
 			for(const name of ['undo', 'redo'])
 			button(name).disabled = state.preparing || state.picking && ['undo','redo','save'].includes(name);
 			frame.querySelector('[data-road-count]').textContent = `${state.roadPoints.length} control points`;
+		}
+
+		if(tab === 'circuit' || tab === 'race')
+		{
+			for(const entry of frame.querySelectorAll('[data-action="cpu-race"]'))
+			{
+				entry.disabled = !state.canRaceCpu && !state.cpuRace;
+				entry.textContent = state.cpuRace ? 'End CPU race' : 'Race CPU';
+			}
 		}
 
 		if(tab === 'race')
@@ -4037,7 +4047,7 @@ function markup(journeyMarkup)
 	<p class="terrain-note" data-circuit-summary aria-live="polite"></p>
 	<canvas data-circuit-map width="272" height="154" role="img" aria-label="Circuit route and gates" style="width:100%;height:auto;background:#0c221c;border-radius:5px" hidden></canvas>
 	<p class="terrain-note" data-circuit-edit hidden>The route is listed as road sections. To reshape one before applying it, <button type="button" class="lab-link" data-open-page="roads">open the road editor</button>.</p>
-	<div class="terrain-row"><button data-action="circuit-dry" disabled>Apply dry course</button><button data-action="circuit-flooded" disabled>Apply flooded course</button></div>
+	<div class="terrain-row"><button data-action="circuit-dry" disabled>Apply dry course</button><button data-action="circuit-flooded" disabled>Apply flooded course</button><button data-action="cpu-race" disabled>Race CPU</button></div>
 	</section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-journey" aria-labelledby="terrain-tab-journey" data-tab-panel="journey" hidden>${journeyMarkup(
 		journeyOptions
@@ -4151,7 +4161,7 @@ function markup(journeyMarkup)
 	<h2>Race</h2>
 	<label class="terrain-field terrain-wide">Laps · start / finish courses only${lapSelector}</label>
 	<p class="terrain-note" data-gate-laps>Laps count when the start gate is also the finish.</p>
-	<div class="terrain-row"><button data-action="race-reset">Restart race · R</button><button data-action="cpu-demo" hidden>Watch CPU racer</button><button type="button" data-online-race>Online racing</button></div>
+	<div class="terrain-row"><button data-action="race-reset">Restart race · R</button><button data-action="cpu-race" disabled>Race CPU</button><button data-action="cpu-demo" hidden>Watch CPU racer</button><button type="button" data-online-race>Online racing</button></div>
 	<h2>Gates</h2>
 	<div class="terrain-row"><button type="button" data-tool-pick="gate" data-tool-toggle aria-pressed="false">Place gates</button><button data-action="gates-clear">Clear gates</button></div>
 	<div class="terrain-grid" data-gate-tool hidden><label class="terrain-field">Gate role<select data-value="gateRole"><option value="start" selected>Start</option><option value="checkpoint">Checkpoint</option><option value="finish">Finish</option><option value="remove">Remove</option></select></label>

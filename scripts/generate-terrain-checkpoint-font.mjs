@@ -8,7 +8,9 @@ const rows = [];
 let x = padding, y = padding, rowHeight = 0;
 
 // Keep both sizes in one texture so the HUD can draw every letter and digit in one batch.
-for(const [name, letters] of [['small', 'CHECKPOINTFINISH LAP#0123456789'], ['font', '0123456789:.']])
+const labels = 'CHECKPOINTFINISH LAP#0123456789 READY GO POS OF YOU WIN CPU WINS TIE DNF';
+
+for(const [name, letters] of [['small', labels], ['font', '0123456789:.']])
 {
 	const file = 'cruisin-php-menu-' + name;
 	const font = JSON.parse(await readFile(new URL(file + '.json', root)));
