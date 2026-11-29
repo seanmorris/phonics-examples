@@ -11,7 +11,12 @@ final class CheckpointHud
 	private array $font, $texture = [], $vao = [], $buffer = [];
 	private int $instances = 0, $width = 0, $height = 0;
 	private float $seconds = -1.;
-	private bool $finish = false;
+	private string $title = '';
+	private bool $finalLap = false;
+
+	private const LABEL_WIPE = .24;
+	private const CLOCK_START = .12;
+	private const CLOCK_WIPE = .32;
 
 	public function __construct()
 	{
@@ -22,16 +27,16 @@ final class CheckpointHud
 layout(location=0) in vec4 screenRect;
 layout(location=1) in vec4 atlasRect;
 layout(location=2) in vec3 lineSpan;
-uniform vec3 checkpointPhase;
+uniform vec4 checkpointPhase;
 out vec2 uv;
 flat out float opacity;
 const vec2 corners[6]=vec2[6](vec2(0,0),vec2(1,0),vec2(1,1),vec2(0,0),vec2(1,1),vec2(0,1));
 void main(){
 	vec2 corner=corners[gl_VertexID];
-	float reveal=mix(checkpointPhase.x,checkpointPhase.y,lineSpan.z);
+	float reveal=lineSpan.z==0. ? checkpointPhase.x : (lineSpan.z==1. ? checkpointPhase.y : checkpointPhase.w);
 	corner.x=min(corner.x,clamp((reveal-lineSpan.x)/lineSpan.y,0.,1.));
 	uv=atlasRect.xy+corner*atlasRect.zw;
-	opacity=mix(1.,checkpointPhase.z,lineSpan.z);
+	opacity=lineSpan.z==0. ? 1. : checkpointPhase.z;
 	gl_Position=vec4(screenRect.xy+corner*screenRect.zw,0,1);
 }
 GLSL, <<<'GLSL'
@@ -72,15 +77,23 @@ GLSL);
 		return sprintf('%d:%02d.%02d',intdiv($ticks,6000),intdiv($ticks,100)%60,$ticks%100);
 	}
 
+	/** Give the final-lap notice its wipe time before starting the usual flash and hold. */
+	public static function duration(bool $finalLap): float
+	{
+		return 4. + ($finalLap ? self::LABEL_WIPE : 0.);
+	}
+
 	private function line(string $text,float $y,float $lineHeight,int $row): string
 	{
-		$glyphs = $this->font['glyphs'];
+		$glyphs = $this->font['glyphs'][$row === 1 ? 'font' : 'small'];
 		$pen = 0; $left = $top = INF; $right = $bottom = -INF;
 		$letters = str_split($text);
 		foreach($letters as $char) {
 			[,,$w,$h,$dx,$dy,$advance] = $glyphs[$char];
-			$left = min($left,$pen+$dx); $right = max($right,$pen+$dx+$w);
-			$top = min($top,$dy); $bottom = max($bottom,$dy+$h);
+			if($w && $h) {
+				$left = min($left,$pen+$dx); $right = max($right,$pen+$dx+$w);
+				$top = min($top,$dy); $bottom = max($bottom,$dy+$h);
+			}
 			$pen += $advance;
 		}
 		$span = $right-$left;
@@ -92,9 +105,10 @@ GLSL);
 		foreach($letters as $char) {
 			[$u,$v,$w,$h,$dx,$dy,$advance] = $glyphs[$char];
 			$x = $pen+$dx;
+			$pen += $advance;
+			if(!$w || !$h) continue;
 			$bytes .= pack('g*',($x-.5*$span)*$sx,1.-2*$y/$this->height+($dy-$top)*$sy,$w*$sx,$h*$sy,
 				$u/$fw,$v/$fh,$w/$fw,$h/$fh,$x/$span,$w/$span,(float)$row);
-			$pen += $advance;
 		}
 		return $bytes;
 	}
@@ -102,25 +116,33 @@ GLSL);
 	public function draw(array $split,int $width,int $height,bool $reducedMotion): void
 	{
 		glBindVertexArray($this->vao[0]);
-		if($this->seconds !== (float)$split['seconds'] || $this->finish !== $split['finish']
+		if($this->seconds !== (float)$split['seconds'] || $this->title !== $split['title']
+			|| $this->finalLap !== $split['finalLap']
 			|| $width !== $this->width || $height !== $this->height) {
 			$this->width = $width; $this->height = $height;
-			$this->finish = $split['finish']; $this->seconds = $split['seconds'];
+			$this->title = $split['title']; $this->seconds = $split['seconds'];
+			$this->finalLap = $split['finalLap'];
 			$y = 12.+min(166.,.182*$height,.272*$width);
 			$titleHeight = max(16.,min(32.,.035*$height));
-			$bytes = $this->line($this->finish ? 'FINISH' : 'CHECKPOINT',$y,$titleHeight,0);
-			$y += $titleHeight+max(2.,min(6.,.005*$height));
-			$bytes .= $this->line(self::clock($this->seconds),$y,max(28.,min(66.,.068*$height)),1);
+			$gap = max(2.,min(6.,.005*$height));
+			$clockHeight = max(28.,min(66.,.068*$height));
+			$bytes = $this->line($this->title,$y,$titleHeight,0);
+			$y += $titleHeight+$gap;
+			$bytes .= $this->line(self::clock($this->seconds),$y,$clockHeight,1);
+			if($this->finalLap) $bytes .= $this->line('FINAL LAP',$y+$clockHeight+$gap,$titleHeight,2);
 			glBindBuffer(GL_ARRAY_BUFFER,$this->buffer[0]);
 			glBufferData(GL_ARRAY_BUFFER,strlen($bytes),$bytes,GL_DYNAMIC_DRAW);
 			$this->instances = intdiv(strlen($bytes),44);
 		}
 		$age = $split['age'];
+		$flashAge = $age - ($this->finalLap ? self::LABEL_WIPE : 0.);
+		$dim = !$reducedMotion && $flashAge >= .52 && $flashAge < 1.32 && fmod($flashAge-.52,.4) < .16;
 		$this->program->use();
-		glUniform3f($this->program->location('checkpointPhase'),
-			$reducedMotion ? 1. : min(1.,$age/.24),
-			$reducedMotion ? 1. : max(0.,min(1.,($age-.12)/.32)),
-			!$reducedMotion && $age >= .52 && $age < 1.32 && fmod($age-.52,.4) < .16 ? .25 : 1.);
+		glUniform4f($this->program->location('checkpointPhase'),
+			$reducedMotion ? 1. : min(1.,$age/self::LABEL_WIPE),
+			$reducedMotion ? 1. : max(0.,min(1.,($age-self::CLOCK_START)/self::CLOCK_WIPE)),
+			$dim ? .25 : 1.,
+			$reducedMotion ? 1. : max(0.,min(1.,($age-self::CLOCK_START-self::CLOCK_WIPE)/self::LABEL_WIPE)));
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D,$this->texture[0]);
 		glDisable(GL_DEPTH_TEST);

@@ -1424,14 +1424,12 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 	expect(samples.spent).toEqual(samples.dark);
 });
 
-test('the checkpoint readout wipes in, flashes the time, and clears after the finish', async({page}) => {
-	await page.emulateMedia({reducedMotion: 'no-preference'});
-	await page.setViewportSize({width: 960, height: 600});
-
+async function observeCheckpointDraws(page)
+{
 	// Observe the actual uniform and instanced draw issued to the terrain canvas.
 	await page.addInitScript(() => {
 		const gl = WebGL2RenderingContext.prototype;
-		const location = gl.getUniformLocation, uniform = gl.uniform3f, draw = gl.drawArraysInstanced;
+		const location = gl.getUniformLocation, uniform = gl.uniform4f, draw = gl.drawArraysInstanced;
 		const phases = new WeakSet();
 		let frame = null;
 		window.checkpointDraws = [];
@@ -1444,10 +1442,10 @@ test('the checkpoint readout wipes in, flashes the time, and clears after the fi
 			return loc;
 		};
 
-		gl.uniform3f = function(loc, title, time, alpha) {
-			if(phases.has(loc)) frame = [title, time, alpha];
+		gl.uniform4f = function(loc, title, time, alpha, finalLap) {
+			if(phases.has(loc)) frame = [title, time, alpha, finalLap];
 
-			return uniform.call(this, loc, title, time, alpha);
+			return uniform.call(this, loc, title, time, alpha, finalLap);
 		};
 
 		gl.drawArraysInstanced = function(mode, first, count, instances) {
@@ -1458,6 +1456,13 @@ test('the checkpoint readout wipes in, flashes the time, and clears after the fi
 			return draw.call(this, mode, first, count, instances);
 		};
 	});
+}
+
+test('the checkpoint readout wipes in, flashes the time, and clears after the finish', async({page}) => {
+	await page.emulateMedia({reducedMotion: 'no-preference'});
+	await page.setViewportSize({width: 960, height: 600});
+
+	await observeCheckpointDraws(page);
 
 	await boot(page);
 	const world = fixture();
@@ -1513,7 +1518,7 @@ test('the checkpoint readout wipes in, flashes the time, and clears after the fi
 	// 7 clock glyphs at these times, plus the letters in CHECKPOINT or FINISH.
 	for(const label of ['CHECKPOINT', 'FINISH'])
 	{
-		const frames = draws.filter(([, , , instances]) => instances === label.length + '0:00.00'.length);
+		const frames = draws.filter(([, , , , instances]) => instances === label.length + '0:00.00'.length);
 		expect(frames.some(([title, time]) => title > 0 && title < 1 && time < title)).toBe(true);
 		expect(frames.some(([title, time]) => title === 1 && time > 0 && time < 1)).toBe(true);
 		const flash = frames.findIndex(([, , alpha]) => alpha === .25);
@@ -1526,6 +1531,29 @@ test('the checkpoint readout wipes in, flashes the time, and clears after the fi
 	const count = draws.length;
 	await page.waitForTimeout(250);
 	expect(await page.evaluate(() => window.checkpointDraws.length)).toBe(count);
+});
+
+test('the final lap wipes in beneath the completed lap time and flashes with it', async({page}) => {
+	await page.emulateMedia({reducedMotion: 'no-preference'});
+	await page.setViewportSize({width: 960, height: 600});
+	await observeCheckpointDraws(page);
+	await boot(page);
+
+	const fixture = fileURLToPath(new URL('./fixtures/lap-readout.php', import.meta.url));
+	const buffer = execFileSync('php', [fixture]);
+	const banner = page.locator('[data-split-time]');
+	await page.locator('[data-demo-file]').setInputFiles({name: 'laps.json', mimeType: 'application/json', buffer});
+	await expect(banner).toHaveText('LAP #2 0:04.00 FINAL LAP', {timeout: slow(20_000)});
+	await expect(banner).toHaveText('', {timeout: slow(20_000)});
+
+	// Five inked title glyphs, seven clock glyphs, and eight inked glyphs on the third line.
+	const frames = await page.evaluate(() => window.checkpointDraws.filter(frame => frame[4] === 20));
+	expect(frames.some(([, time, , finalLap]) => time > 0 && time < 1 && finalLap === 0)).toBe(true);
+	expect(frames.some(([, time, , finalLap]) => time === 1 && finalLap > 0 && finalLap < 1)).toBe(true);
+
+	const flash = frames.findIndex(([, , alpha, finalLap]) => finalLap === 1 && alpha === .25);
+	expect(flash).toBeGreaterThan(-1);
+	expect(frames.slice(flash + 1).some(([, , alpha, finalLap]) => finalLap === 1 && alpha === 1)).toBe(true);
 });
 
 test('the local racer records checkpoint and finish splits in the packaged sandbox', async({page}) => {

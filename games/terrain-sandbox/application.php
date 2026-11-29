@@ -694,7 +694,8 @@ $engine->start(
 			}
 			$split = $session->checkpointReadout($sample === null ? null : $events);
 			if($split !== null)
-				$status['checkpointAnnouncement'] = ($split['finish'] ? 'FINISH ' : 'CHECKPOINT ').CheckpointHud::clock($split['seconds']);
+				$status['checkpointAnnouncement'] = $split['title'].' '.CheckpointHud::clock($split['seconds'])
+					. ($split['finalLap'] ? ' FINAL LAP' : '');
 			$publish(json_encode($status, JSON_THROW_ON_ERROR));
 			$lastStatus = $now;
 			$statusPending = $urgentStatus = false;

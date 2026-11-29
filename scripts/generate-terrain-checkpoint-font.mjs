@@ -8,11 +8,12 @@ const rows = [];
 let x = padding, y = padding, rowHeight = 0;
 
 // Keep both sizes in one texture so the HUD can draw every letter and digit in one batch.
-for(const [name, letters] of [['small', 'CHECKPOINTFINISH'], ['font', '0123456789:.']])
+for(const [name, letters] of [['small', 'CHECKPOINTFINISH LAP#0123456789'], ['font', '0123456789:.']])
 {
 	const file = 'cruisin-php-menu-' + name;
 	const font = JSON.parse(await readFile(new URL(file + '.json', root)));
 	const sheet = PNG.sync.read(await readFile(new URL(file + '.png', root)));
+	glyphs[name] = {};
 
 	for(const char of new Set(letters))
 	{
@@ -25,7 +26,7 @@ for(const [name, letters] of [['small', 'CHECKPOINTFINISH'], ['font', '012345678
 			rowHeight = 0;
 		}
 
-		glyphs[char] = [x, y, g.width, g.height, g.xoffset, g.yoffset, g.xadvance];
+		glyphs[name][char] = [x, y, g.width, g.height, g.xoffset, g.yoffset, g.xadvance];
 		rows.push({sheet, g, x, y});
 		rowHeight = Math.max(rowHeight, g.height);
 		x += g.width + 2 * padding;

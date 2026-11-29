@@ -354,6 +354,34 @@ for($lap=1; $lap<=101; $lap++) {
 $status=$endless->status($loop,203.);
 expect($status['lap']===102 && $status['lapTimes']===[2.] && $status['best']===null && count($loop->route())===2,
 	'Endless laps resume from a demo and retain a bounded lap history without recording a finish');
+$lapHud = new Session($flat);
+$lapHud->mode = 'car';
+$lapHud->course->place('start','road',0.,0.,0.,0.,3);
+$lapHud->course->place('checkpoint','road',0.,0.,80.,0.);
+$lapHud->time = 203.;
+$display = $lapHud->checkpointReadout(['race'=>$status]);
+expect($display['title'] === 'LAP #101' && !$display['finalLap'], 'An endless replay numbers its laps without announcing a final lap');
+
+foreach([
+	[0.,1.,null,null,false],
+	[80.,3.,'CHECKPOINT',2.,false], [0.,6.,'LAP #1',5.,false],
+	[80.,10.,'CHECKPOINT',4.,false], [0.,12.,'LAP #2',6.,true],
+	[80.,19.,'CHECKPOINT',7.,false], [0.,23.,'FINISH',22.,false],
+] as [$z,$at,$title,$seconds,$finalLap]) {
+	$lapHud->race->advance($lapHud->course, [0.,0.,$z-1.], [0.,0.,$z+1.], $at-.5, 1., 'car', 1);
+	$lapHud->time = $at;
+	$live = $lapHud->checkpointReadout();
+	$recorded = ['race'=>$lapHud->race->status($lapHud->course,$at)];
+	expect($live === $lapHud->checkpointReadout($recorded), 'Playback and live timing agree at every crossing');
+	expect($live === ($title === null ? null : ['title'=>$title, 'seconds'=>$seconds, 'age'=>0., 'finalLap'=>$finalLap]),
+		'The three-lap HUD pairs the completed lap with its own time, and the finish with total race time');
+	if($finalLap) {
+		$lapHud->time += 4.1;
+		expect($lapHud->checkpointReadout() !== null, 'The final lap notice gets its full hold after its wipe');
+		$lapHud->time += .2;
+		expect($lapHud->checkpointReadout() === null, 'The final lap notice clears together with the clock');
+	}
+}
 $loop->place('finish','road',0.,0.,160.,0.);
 expect($loop->laps()===1,'A separate finish is still point-to-point with an endless start gate');
 

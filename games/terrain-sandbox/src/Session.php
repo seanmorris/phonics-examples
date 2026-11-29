@@ -3681,9 +3681,10 @@ final class Session
 		$this->message = 'Demo ended. Resume to continue your session.';
 	}
 
-	/** Sample the four-second checkpoint readout on the live or replay simulation clock. */
+	/** Sample the checkpoint and lap readout on the live or replay simulation clock. */
 	public function checkpointReadout(?array $events = null): ?array
 	{
+		$finalLap = false;
 		if($this->course->count()) {
 			if($events === null) {
 				$crossing = $this->race->lastCrossing($this->mode);
@@ -3696,18 +3697,26 @@ final class Session
 			}
 			if(!isset($crossing['at'], $crossing['role'])) return null;
 			$at = $crossing['at'];
-			$finish = $crossing['role'] !== 'checkpoint';
+			$title = 'CHECKPOINT';
+			if($finished) {
+				$title = 'FINISH';
+			} elseif($crossing['role'] === 'start' && is_int($crossing['lap'] ?? null) && $crossing['lap'] > 0) {
+				$lap = $crossing['lap'];
+				$title = 'LAP #' . $lap;
+				$finalLap = $lap + 1 === ($events['race']['laps'] ?? $this->course->laps());
+			}
 			$seconds = $finished ? $crossing['time'] : ($crossing['lapTime'] ?? $crossing['time']);
 		} else {
 			if($this->mode !== 'car' || ($events === null ? $this->delivery : ($events['delivery'] ?? null))) return null;
 			$split = $events === null ? $this->journeyClock?->split : ($events['journeyClock']['split'] ?? null);
 			if(!$split) return null;
 			$at = $split['at'];
-			$finish = $split['label'] === 'Journey finish';
+			$title = $split['label'] === 'Journey finish' ? 'FINISH' : 'CHECKPOINT';
 			$seconds = $split['seconds'];
 		}
 		$age = $this->time - $at;
-		return $age >= 0. && $age < 4. ? ['finish'=>$finish, 'seconds'=>$seconds, 'age'=>$age] : null;
+		if($age < 0. || $age >= CheckpointHud::duration($finalLap)) return null;
+		return ['title'=>$title, 'seconds'=>$seconds, 'age'=>$age, 'finalLap'=>$finalLap];
 	}
 
 	/**
