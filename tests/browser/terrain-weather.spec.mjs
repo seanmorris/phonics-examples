@@ -398,7 +398,7 @@ test('a journey finish stops the car and draws a volley beyond the boundary in t
 		await expect.poll(async() => (await status(page)).journeyBraking, {intervals: [80]}).toBe(true);
 		await expect.poll(async() => {
 			const s = await status(page);
-			return s.journeyBraking && Math.abs(s.car.speed) < .05 && s.car.braking;
+			return s.journeyBraking && s.time - s.journeySplit.at >= 3.5 && Math.abs(s.car.speed) < .05 && s.car.braking;
 		}, {intervals: [40]}).toBe(true);
 		await expect.poll(async() => {
 			const s = await status(page);

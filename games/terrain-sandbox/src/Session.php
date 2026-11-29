@@ -834,10 +834,10 @@ final class Session
 		if($this->mode === 'car')
 		{
 			$before = $this->car->state();
-			$settling = !$racing && !$this->delivery ? ($this->journeyClock?->brakingTime($this->time) ?? 0.) : 0.;
+			$finishHold = !$racing && !$this->delivery && $this->journeyClock?->holdingControls($this->time);
 			$this->chase->look = $this->lookAngle();
-			if($settling > 0.) {
-				$this->car->finishBrake($seconds,$settling);
+			if($finishHold) {
+				$this->car->finishBrake($seconds,$this->journeyClock->brakingTime($this->time));
 				[$pedal,$steer,$handbrake,$boost] = [0.,0.,true,false];
 			} else [$pedal,$steer,$handbrake,$boost] = $this->journeyDriver?->controls($before,$seconds)
 				?? $this->driver?->controls($before,$seconds,$this->race->state === 'finished') ?? [
@@ -847,7 +847,7 @@ final class Session
 				(bool)($this->held('ShiftLeft') || $this->held('ShiftRight') || ($this->pad['buttons'] & self::PAD_LB))
 			];
 			$drivable = $this->car->step($seconds,$pedal,$steer,$this->landscape,$this->water->level(),
-				$handbrake,$this->course->posts(),$boost,($settling || $this->driver || $this->journeyDriver) ? 0. : $this->pad['x']);
+				$handbrake,$this->course->posts(),$boost,($finishHold || $this->driver || $this->journeyDriver) ? 0. : $this->pad['x']);
 			$flooded = !$drivable && $this->car->engineFlooded($this->water->level());
 			if(!$drivable && !($flooded && $this->recoverCar(true)))
 			{
@@ -2050,7 +2050,7 @@ final class Session
 			case 'journey-drive': case 'journey-fork': case 'journey-cpu': case 'journey-checkpoint':
 				if(isset($action['generation']) && $action['generation']!==$this->generation) break;
 				$fork=$type==='journey-fork'; $cpu=$type==='journey-cpu';
-				if($cpu && (!$this->canWatchJourney() || $this->journeyDriver || ($this->journeyClock?->brakingTime($this->time) ?? 0.)>0.)) break;
+				if($cpu && (!$this->canWatchJourney() || $this->journeyDriver || $this->journeyClock?->holdingControls($this->time))) break;
 				$checkpoint=$type==='journey-checkpoint' ? ($action['checkpoint'] ?? '') : null;
 				if($checkpoint!==null && (!is_string($checkpoint) || $checkpoint==='')) break;
 				$stage=$action['stage'] ?? $this->square;
@@ -2145,7 +2145,7 @@ final class Session
 				$this->applyCircuit($type === 'circuit-flooded');
 				break;
 			case 'recover-road':
-				if($this->mode !== 'car' || $this->paused || ($this->journeyClock?->brakingTime($this->time) ?? 0.)>0.) break;
+				if($this->mode !== 'car' || $this->paused || $this->journeyClock?->holdingControls($this->time)) break;
 				$this->recoverCar(false);
 				break;
 			case 'race-reset':
@@ -2975,7 +2975,7 @@ final class Session
 		// Ease back to the driver's framing as control returns.
 		if($this->mode==='car' && !$this->manualLook() && ($show=$this->weather->finale()) && $this->time >= $show[0]) {
 			$age=$this->time-$show[0];
-			$weight=min(1.,$age/.25,max(0.,(JourneyClock::BRAKE_SECONDS+.35-$age)/.35));
+			$weight=min(1.,$age/.25,max(0.,(JourneyClock::HOLD_SECONDS+.35-$age)/.35));
 			if($weight>0.) {
 				$eye=clone $eye;
 				$dx=$show[1]-$eye->position[0]; $dz=$show[3]-$eye->position[2];
@@ -3704,7 +3704,7 @@ final class Session
 				if($branch!==null && $branch===$this->nextSquare && !$this->network->nodes[$branch]['exits']) $arrival=$branch;
 			}
 		}
-		return ['journeyBraking'=>$this->mode === 'car' && ($this->journeyClock?->brakingTime($this->time) ?? 0.) > 0.,
+		return ['journeyBraking'=>$this->mode === 'car' && $this->journeyClock?->holdingControls($this->time),
 			'journeySignVersion'=>$this->journeySigns->version,'journeyCheckpoints'=>$this->journeySigns->checkpoints,
 			'journeySplit'=>$this->mode === 'car' && !$this->delivery && !$this->course->count() ? $this->journeyClock?->split : null,
 			'journeyBuildProgress'=>$this->journeyBuildProgress,'journeyBuildPhase'=>$this->journeyBuildPhase,'journeySurveying'=>$this->onwardWork ? $this->nextSquare : null,

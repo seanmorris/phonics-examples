@@ -361,8 +361,17 @@ foreach([['B','journey-fork'],['G','journey-cpu'],['C','journey-drive']] as [$st
 		$parked=$s->car->state();
 		networkCheck(abs($parked['speed'])<.05 && $parked['braking'] && $s->landscape->material($parked['x'],$parked['z'])==='road',
 			'The car is stopped on the bulb even with acceleration and boost held.');
+		while($s->time+1/60 < $event[0]+4.) $s->step(1/60);
+		$held=$s->car->state();
+		networkCheck($s->status()['journeyBraking'] && $held['speed']===0. && $held['x']===$parked['x'] && $held['z']===$parked['z'],
+			'Held throttle and boost leave the stopped car on its original spot for the full four-second hold.');
+		networkCheck($s->view(1.)[0]->pitch > $s->camera->pitch + .02,
+			'The finish camera still frames the fireworks just before driving controls return.');
+		$s->step(1/60);
+		networkCheck(!$s->status()['journeyBraking'],'The finish lock releases at four seconds.');
 		for($j=0;$j<40;$j++) $s->step(1/60);
-		networkCheck(!$s->status()['journeyBraking'] && $s->car->state()['speed']>1.,'Control returns after two simulation seconds.');
+		networkCheck($s->car->state()['speed']>1. && abs($s->view(1.)[0]->pitch-$s->camera->pitch)<1e-6,
+			'The held throttle accelerates again and the fireworks camera eases back to the chase pitch.');
 		networkCheck($s->landscape->material($east-1.,$gz)==='road','The unobstructed terminal pavement reaches the world boundary.');
 		// A fast manual finish uses the same braking distance budget as the CPU one.
 		$s->journeyClock=null;
