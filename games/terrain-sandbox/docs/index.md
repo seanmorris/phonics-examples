@@ -294,7 +294,7 @@ The sandbox reads gamepads that the browser maps to the standard layout, such as
 
 ## Pause menu
 
-Press **Escape**, press **Start** on a gamepad, or choose **Pause menu** in the Lab’s **Settings** area to open the pause menu. It freezes the world. Choose **Resume**, or press Escape, Start or **B** again, to carry on. Choose **Screenshot view** to hide the pause menu and Landscape Lab. The scene stays frozen with its usual HUD, including vehicle instruments and race guidance. Take a screenshot with your usual shortcut. Press **Escape** or **B**, or tap the scene, to return to the pause menu. **Start** resumes play directly.
+Press **Escape**, press **Start** on a gamepad, or choose **Pause menu** in the Lab’s **Settings** area to open the pause menu. The world freezes and the Lab stays as you left it. Editing a Lab control returns you to the editor with the world still paused. Choose **Resume**, or press Escape, Start or **B** again, to carry on. Choose **Screenshot view** to hide the pause menu and Landscape Lab. The scene stays frozen with its usual HUD, including vehicle instruments and race guidance. Take a screenshot with your usual shortcut. Press **Escape** or **B**, or tap the scene, to return to the pause menu. **Start** resumes play directly.
 
 The menu also offers these actions:
 

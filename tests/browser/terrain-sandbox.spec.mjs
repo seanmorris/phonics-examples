@@ -4897,6 +4897,45 @@ test('a mid-drive demo can be scrubbed and forked into an independently playable
 	expect(errors).toEqual([]);
 });
 
+test('the paused Lab keeps its drawer state and leaves room for the menu below a narrow sheet', async({page}) => {
+	await page.setViewportSize({width: 520, height: 740});
+	await page.emulateMedia({reducedMotion: 'reduce'});
+	await boot(page);
+	const panel = page.locator('.terrain-panel'), handle = panel.locator(':scope > summary');
+	const view = canvas(page);
+
+	await handle.click();
+	await expect(panel).not.toHaveAttribute('open', '');
+	await view.focus();
+	await page.keyboard.press('Escape');
+	await expect.poll(async() => (await status(page)).menu).toBe(true);
+	await expect(handle).toBeVisible();
+	await expect(panel).not.toHaveAttribute('open', '');
+
+	await handle.click();
+	await expect(panel).toHaveAttribute('open', '');
+	const sheetBottom = await panel.evaluate(el => el.getBoundingClientRect().bottom);
+	await expect.poll(async() => (await view.boundingBox()).y).toBeCloseTo(sheetBottom, 0);
+
+	await labPage(page, 'Weather');
+	expect((await status(page)).menu).toBe(true);
+	await page.locator('[data-weather="coverage"]').fill('55');
+	await expect.poll(async() => (await status(page)).weather.controls.coverage).toBe(55);
+	expect((await status(page)).menu).toBe(false);
+	expect((await status(page)).paused).toBe(true);
+	await expect(panel).toBeVisible();
+
+	await view.focus();
+	await page.keyboard.press('Escape');
+	await expect.poll(async() => (await status(page)).menu).toBe(true);
+	await handle.click();
+	await expect(panel).not.toHaveAttribute('open', '');
+	await view.focus();
+	await page.keyboard.press('Escape');
+	await expect.poll(async() => (await status(page)).menu).toBe(false);
+	await expect(panel).not.toHaveAttribute('open', '');
+});
+
 test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts through the session', async({page}) => {
 	test.setTimeout(slow(360_000));
 	const errors = [];
@@ -4968,10 +5007,14 @@ test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts 
 	expect(state.menuRow).toEqual({page: 'PAUSED', id: 'resume', label: 'Resume'});
 	await expect(page.locator('.terrain-sandbox')).toHaveClass(/terrain-menu-open/);
 	await expect(page.locator('.terrain-hud')).toBeHidden();
-	await expect(page.locator('.terrain-panel')).not.toHaveAttribute('open', '');
+
+	const panel = page.locator('.terrain-panel');
+	await expect(panel).toBeVisible();
+	await expect(panel).toHaveAttribute('open', '');
+	await expect.poll(async() => (await view.boundingBox()).width).toBeCloseTo((await panel.boundingBox()).x, 0);
 	await expect(page.locator('[data-menu-live]')).toHaveText('PAUSED: Resume');
 
-	// Escape on the top page resumes and gives the Landscape Lab back.
+	// Escape on the top page resumes with the Lab still open.
 	await toggle('Escape', false);
 	expect((await status(page)).paused).toBe(false);
 	await expect(page.locator('.terrain-panel')).toHaveAttribute('open', '');
@@ -5010,7 +5053,9 @@ test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts 
 	await expect(page.locator('.terrain-hud')).toBeVisible();
 	await expect(dial).toBeVisible();
 	await expect(map).toBeVisible();
-	await expect(page.locator('.terrain-panel')).toBeHidden();
+	await expect(panel).toBeHidden();
+	await expect(panel).toHaveAttribute('open', '');
+	await expect.poll(async() => (await view.boundingBox()).width).toBeCloseTo(page.viewportSize().width, 0);
 	await expect(page.locator('.terrain-credit-space')).toHaveCSS('visibility', 'visible');
 	// The screenshot shortcut switches the visible button hints from the pad to the keyboard.
 	await page.keyboard.down('Control');
@@ -5027,8 +5072,11 @@ test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts 
 	expect((await view.screenshot()).equals(picture)).toBe(true);
 
 	await pad(1, 'state.screenshotView === arg', false);
+	await expect(panel).toBeVisible();
+	await expect(panel).toHaveAttribute('open', '');
 	expect((await status(page)).paused).toBe(true);
 	await expect(dial).toBeHidden();
+
 	await key('Enter', '@back');
 	await view.click({position: {x: 20, y: 20}});
 	await until('state.menuRow?.id === arg', 'screenshot');
@@ -5074,14 +5122,14 @@ test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts 
 	await expect(pauseMusic).toHaveAttribute('aria-pressed', 'true');
 
 	await page.keyboard.down('ArrowRight');
-	await expect(pauseMusic).toHaveAttribute('aria-pressed', 'false');
+	await page.waitForFunction(() => document.querySelector('[data-music-pause]').ariaPressed === 'false');
 	await page.keyboard.up('ArrowRight');
 	await expect(page.locator('[data-music-credit] strong')).toHaveText('Peak Shiawase Remix');
 	expect((await status(page)).paused).toBe(true);
 	await idle();
 
 	await page.keyboard.down('ArrowLeft');
-	await expect(pauseMusic).toHaveAttribute('aria-pressed', 'true');
+	await page.waitForFunction(() => document.querySelector('[data-music-pause]').ariaPressed === 'true');
 	await page.keyboard.up('ArrowLeft');
 	expect(await page.evaluate(() => localStorage.getItem('terrain-sandbox.music.off'))).toBe('1');
 	await idle();

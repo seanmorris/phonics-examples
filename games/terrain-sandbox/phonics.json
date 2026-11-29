@@ -162,7 +162,7 @@
   },
   "integrity": {
     "LICENSE": "sha256-vs3gOjyLmy49WMe2XKf/2eGOmBYjlsw3QFKYPB+qpHw=",
-    "application.php": "sha256-JbcPyy2J6a3utPCImrIt1lSn9sMkp5PwrCU5iznfcRk=",
+    "application.php": "sha256-TroAQtcF71+xL2T0Bp6w9CbWpZacIk/byyJerdUBwGc=",
     "assets/balloon/license.txt": "sha256-ob++2jsdjl/L1b12yi+FN1gI07TOsaCfqxkXGCWoox8=",
     "assets/balloon/mesh.bin.gz": "sha256-uznxgVVl2Wu+cWyCZUJaAZw1kFLmykiPAjkngfIgJSM=",
     "assets/beach-ball/license.txt": "sha256-xErfEyveHKWdOKptS69x0YrDQ6awp7GVrpClLwkY2n0=",
@@ -207,7 +207,7 @@
     "browser/cockpit.mjs": "sha256-l8GwcCFsZVebsFsZSTNNCuo3vq03oCtLmtS7yc+GBEs=",
     "browser/control-hints.mjs": "sha256-jcitpzwVFoXSA9lTLVWJyGuyb+pxLATy7K7OW0GEu3k=",
     "browser/flight-map.mjs": "sha256-dHnxh/lSTjC04P8E3xVKqlcRTt4R+guaut6xG8jZJxU=",
-    "browser/game.mjs": "sha256-vdqW5nLY+FJp+6+qfIjXyLtd08+TMUove3gnLhM6HQg=",
+    "browser/game.mjs": "sha256-yubgFNSFMk2ayK0/OLn5UWGkUQe0dIKDnpxwcFddC/U=",
     "browser/journey-editor.mjs": "sha256-Nse9EV/2sX1amBntvfXh+9IG9p7s437MCNvHd6vIeDo=",
     "browser/race-live.mjs": "sha256-lHAhIZn+F+wLqXbdW4oZKj+NZuZCJH2EGYIWELoi5iQ=",
     "browser/race-lobby.mjs": "sha256-e+hx66vF3B48qDbRwlaGonYVAPDs64R+B8V6Z+/y4Ns=",

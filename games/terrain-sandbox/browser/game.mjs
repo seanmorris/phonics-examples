@@ -1237,7 +1237,7 @@ export function activate({module, canvas, session, services})
 			event.preventDefault();
 		}
 
-		if(event.code === 'KeyH' && !event.repeat && !latest?.menu) slideLab(!labShown());
+		if(event.code === 'KeyH' && !event.repeat && !latest?.screenshotView) slideLab(!labShown());
 	}, {signal});
 
 	globalThis.addEventListener('keyup', event => { delete keys[event.code]; }, {signal});
@@ -1352,8 +1352,16 @@ export function activate({module, canvas, session, services})
 
 	let jetView = 'chase';
 	const panel = frame.querySelector('.terrain-panel');
-	let panelBeforeCockpit = true, panelBeforeMenu = false, menuPanel = false;
+	let panelBeforeCockpit = true, editLab = false;
 	const menuLive = frame.querySelector('[data-menu-live]');
+
+	// Editing hands input back to the paused world. Browsing tabs and moving the dock leave the menu open.
+	for(const type of ['click', 'input'])
+	panel.addEventListener(type, ({target}) => {
+		if(latest?.menu && !latest.screenshotView && target.closest('.terrain-section, .lab-foot')
+			&& target.closest('button, input, select, textarea') && !target.closest('[data-action="menu"]')
+		) editLab = true;
+	}, {capture: true, signal});
 
 	const rememberJet = () => {
 		try
@@ -1555,12 +1563,19 @@ export function activate({module, canvas, session, services})
 		const racing = module.terrainRaceInput?.();
 
 		if(!racing && viewport === previousViewport && hudInset === previousHudInset && held === previousKeys
-			&& padsSame && !actions.length
+			&& padsSame && !actions.length && !editLab
 			&& !planner.hasRequest() && pendingDraft === null && surveyRequest === null && !clicks.length && !look[0]
 				&& !look[1] && !Object.keys(values).length
 		) return '';
 
 		const packet = {keys,values,actions,clicks,look,...racing};
+
+		if(editLab)
+		{
+			packet.editLab = true;
+			editLab = false;
+		}
+
 		const mapRequest = planner.takeRequest();
 
 		if(mapRequest) packet.journeyMap = mapRequest;
@@ -1606,11 +1621,7 @@ export function activate({module, canvas, session, services})
 
 	// The pause menu's Landscape Lab row opens the panel; Quit leaves for the examples index the header links to.
 	shell.bridge('terrainPage', command => {
-		if(command === 'lab')
-		{
-			menuPanel = true;
-			panel.open = true;
-		}
+		if(command === 'lab') panel.open = true;
 		else if(command === 'online') void module.terrainRaceLobby?.();
 		else if(command === 'quit') location.assign(new URL('../../', location.href));
 	});
@@ -1997,21 +2008,8 @@ export function activate({module, canvas, session, services})
 
 			if(menuLive.textContent !== menuRow) menuLive.textContent = menuRow;
 
-			// Keep the Lab closed until the menu releases input, including while taking a screenshot.
-			frame.classList.toggle('terrain-screenshot-view', state.screenshotView);
-
-			if(Boolean(state.menu) !== frame.classList.contains('terrain-menu-open'))
-			{
-				frame.classList.toggle('terrain-menu-open', Boolean(state.menu));
-
-				if(state.menu)
-				{
-					panelBeforeMenu = panel.open;
-					menuPanel = false;
-					panel.open = false;
-				}
-				else if(!menuPanel) panel.open = panelBeforeMenu;
-			}
+			frame.classList.toggle('terrain-menu-open', Boolean(state.menu));
+			frame.classList.toggle('terrain-screenshot-view', Boolean(state.screenshotView));
 
 			if(typeof state.invertPitch === 'boolean' && invertPitch.checked !== state.invertPitch
 				&& document.activeElement !== invertPitch
@@ -3558,7 +3556,7 @@ function markup(journeyMarkup)
 	.has-race-clock .terrain-control-hints{max-width:min(max(235px,36%),calc(64% - 16px))}
 	/* The Lab is a bar docked to the right edge, as tall as the view. It covers the view instead of squeezing it, and the
 	   things it would cover move left by --lab-room. Closed, its box is the round button in the top corner. */
-	.terrain-sandbox:has(.terrain-panel[open]:not(.lab-leaving))>*{--lab-room:var(--lab-width)}
+	.terrain-sandbox:where(:not(.terrain-screenshot-view)):has(.terrain-panel[open]:not(.lab-leaving))>*{--lab-room:var(--lab-width)}
 	.terrain-panel{
 		--header-height:48px;--rail-width:64px;
 		position:absolute;z-index:1;top:0;right:0;bottom:0;width:var(--lab-width);box-sizing:border-box;
@@ -3586,7 +3584,8 @@ function markup(journeyMarkup)
 
 	.terrain-menu-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
-	.terrain-menu-open .terrain-panel,
+	.terrain-menu-open:not(.terrain-screenshot-view) .terrain-stage{right:var(--lab-room,0px);top:var(--menu-top,0px)}
+	.terrain-screenshot-view .terrain-panel,
 	.terrain-menu-open:not(.terrain-screenshot-view) :is(.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-credit-space){visibility:hidden}
 	.lab-music{flex:none;display:flex;align-items:center;gap:3px}
 	.terrain-sandbox [data-tool-pick][aria-pressed=true]{background:#5a4a25;border-color:#e5bc75;color:#fff4d3;box-shadow:inset 0 0 0 1px #e5bc75}
@@ -3675,13 +3674,14 @@ function markup(journeyMarkup)
 	}
 	@container terrain-view (max-width:560px){
 		/* On a narrow view the bar becomes a sheet across the top that slides up, with the areas in a row. */
-		.terrain-panel{--lab-inset:8px;--header-height:38px;--lab-slide:translateY(-100%);top:var(--clock-room,0px);left:0;bottom:auto;width:auto;height:min(66cqh,calc(100cqh - 16px - var(--radar-room,0px) - var(--clock-room,0px)));border-left:0;border-bottom:1px solid #668477;box-shadow:0 8px 28px #0717134d}
+		.terrain-sandbox>*{--sheet-height:min(66cqh,calc(100cqh - 16px - var(--radar-room,0px) - var(--clock-room,0px)))}
+		.terrain-panel{--lab-inset:8px;--header-height:38px;--lab-slide:translateY(-100%);top:var(--clock-room,0px);left:0;bottom:auto;width:auto;height:var(--sheet-height);border-left:0;border-bottom:1px solid #668477;box-shadow:0 8px 28px #0717134d}
 		.terrain-sandbox:has(.terrain-instruments:not([hidden])) .terrain-panel[open]{bottom:auto}
 		.terrain-panel:not([open]){left:auto;height:44px}
 		.terrain-panel>summary{top:calc(100% + var(--lab-inset));right:var(--lab-inset)}
 		.terrain-panel[open]>summary::after{margin:4px 0 0;transform:rotate(-45deg)}
 
-		.terrain-sandbox:has(.terrain-panel[open]:not(.lab-leaving))>*{--lab-room:0px}
+		.terrain-sandbox:has(.terrain-panel[open]:not(.lab-leaving))>*{--lab-room:0px;--menu-top:calc(var(--sheet-height) + var(--clock-room,0px))}
 		.lab-bar{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
 		.lab-resize{display:none}
 		.lab-areas{flex-direction:row;padding:0 4px;border-right:0;border-bottom:1px solid #2f4a3d}

@@ -273,7 +273,14 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	// The page sends the pause menu's pad buttons only when they change.
 	if(isset($input['reducedMotion'])) $reducedMotion = (bool)$input['reducedMotion'];
 	if(isset($input['menuPad']) && is_array($input['menuPad'])) $menuPad = $input['menuPad'];
-	// The open pause menu takes the keys, pad and pointer itself. Only page values, such as the input device, pass.
+	// Selecting a Lab control hands that edit to the session with the simulation still paused.
+	if(!empty($input['editLab']) && $pauseMenu->menu->isOpen && !$pauseMenu->screenshotView()) {
+		$pauseMenu->close(true);
+		$pauseMenu->finish($session);
+		$engine->input->suppressHeldUi();
+		$dirty = $urgentStatus = true;
+	}
+	// While the menu has focus it owns the gameplay keys, pad and pointer.
 	$menuOpen = $pauseMenu->menu->isOpen;
 	if($pauseMenu->screenshotView() && in_array('menu-back',array_column($input['actions'] ?? [],'type'),true))
 		$pauseMenu->menu->back();
@@ -299,7 +306,8 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 		$dirty = $urgentStatus = true;
 	}
 	$menuShown = $pauseMenu->menu->isOpen;
-	if($pauseMenu->update($engine, $session, $frameSeconds, $menuPad)) $dirty = $statusPending = true;
+	// A quick tap can deliver its SDL events together. Process menu navigation from the next frame.
+	if($menuOpen && $pauseMenu->update($engine, $session, $frameSeconds, $menuPad)) $dirty = $statusPending = true;
 	if($menuShown && !$pauseMenu->menu->isOpen) $urgentStatus = true;
 	// Choices made in the menu reach the session as the page's would, through its checks.
 	if(($chosen = $pauseMenu->takePending()) !== [])
