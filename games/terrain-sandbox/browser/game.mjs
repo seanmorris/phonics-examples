@@ -424,6 +424,7 @@ export function activate({module, canvas, session, services})
 	const gateTool = frame.querySelector('[data-gate-tool]');
 	const circuitMap = frame.querySelector('[data-circuit-map]');
 	const circuitSummary = frame.querySelector('[data-circuit-summary]');
+	const circuitEdit = frame.querySelector('[data-circuit-edit]');
 	let lastCircuit = '';
 
 	const toolPicks = [...frame.querySelectorAll('[data-tool-pick]')];
@@ -579,6 +580,14 @@ export function activate({module, canvas, session, services})
 	const openJourney = frame.querySelector('[data-open-journey]');
 	openJourney.addEventListener('click', () => selectTab(journeyTab, true), {signal});
 
+	// A link in a page's text that opens another page.
+	for(const link of frame.querySelectorAll('[data-open-page]'))
+	{
+		const target = frame.querySelector(`[data-tab="${link.dataset.openPage}"]`);
+
+		link.addEventListener('click', () => selectTab(target, true), {signal});
+	}
+
 	for(const tab of tabs) tab.addEventListener('click', () => selectTab(tab), {signal});
 
 	const openArea = area => {
@@ -670,8 +679,8 @@ export function activate({module, canvas, session, services})
 	const labEdge = frame.querySelector('[data-lab-resize]');
 
 	const setLabWidth = (width, keep) => {
-		const most = Math.max(340, Math.min(760, frame.clientWidth - 120));
-		const next = Math.round(Math.max(340, Math.min(most, width)));
+		const most = Math.max(380, Math.min(900, frame.clientWidth - 120));
+		const next = Math.round(Math.max(380, Math.min(most, width)));
 
 		frame.style.setProperty('--lab-user-width', next + 'px');
 		labEdge.setAttribute('aria-valuemax', String(most));
@@ -740,7 +749,7 @@ export function activate({module, canvas, session, services})
 	{
 		const width = Number(localStorage.getItem(LAB_WIDTH_PREFERENCE));
 
-		if(width >= 340) setLabWidth(width, false);
+		if(width >= 380) setLabWidth(width, false);
 
 		if(localStorage.getItem(LAB_OPEN_PREFERENCE) === '0') lab.open = false;
 	}
@@ -1747,7 +1756,7 @@ export function activate({module, canvas, session, services})
 
 			if(['shape', 'race', 'explore'].includes(tab)) showToolControls();
 
-			if(tab === 'roads') updateCircuitFields();
+			if(tab === 'circuit') updateCircuitFields();
 
 			labGenerations.set(tab, state.generation);
 		}
@@ -1839,7 +1848,7 @@ export function activate({module, canvas, session, services})
 			}
 		}
 
-		if(tab === 'roads')
+		if(tab === 'circuit')
 		{
 			button('circuit-cancel').hidden = !circuit.searching && !circuit.preview;
 			button('circuit-cancel').disabled = state.preparing;
@@ -1847,6 +1856,7 @@ export function activate({module, canvas, session, services})
 			button('circuit-flooded').disabled = !editable || circuit.floodedLevel === null;
 
 			circuitSummary.textContent = describeCircuit(circuit);
+			circuitEdit.hidden = !circuit.points;
 
 			const circuitKey = JSON.stringify(circuit.points);
 
@@ -2611,7 +2621,7 @@ const LAB_AREAS = [
 	, [
 		'roads', 'Roads', 'Roads'
 		, '<path d="M8 21 10.4 3M16 21 13.6 3M12 5.5v2M12 10.5v2.5M12 16v3"/>'
-		, ['roads', 'journey']
+		, ['roads', 'circuit', 'journey']
 	]
 
 	, [
@@ -3392,6 +3402,16 @@ function range(label, key, min, max, step, value, unit = '')
 			+ `<output data-output="${key}">${value}</output></label>`;
 }
 
+/**
+ * Make a field take the whole row of its page.
+ * @param {string} field Markup of one field.
+ * @returns {string} The same field, marked wide.
+ */
+function wide(field)
+{
+	return field.replace('class="terrain-', 'class="terrain-wide terrain-');
+}
+
 function weatherRange(label, key, min, max, step, value)
 {
 	return `<label class="terrain-control"><span>${label}</span><input type="range" data-weather="${key}"`
@@ -3540,8 +3560,10 @@ function markup(journeyMarkup)
 			+ `<span>${label}</span></button>`
 	).join('');
 
+	const presetOptions = landscapeOptions.map(option).join('');
+
 	return `<style>
-	.terrain-sandbox{container:terrain-view / size;--lab-inset:12px;--lab-width:clamp(340px,var(--lab-user-width,456px),calc(100cqw - 76px));--lab-slide:translateX(100%);position:relative;width:100%;height:100%;min-height:320px;overflow:hidden;background:#101f28;color:#edf4ee;font:14px/1.4 system-ui,sans-serif}
+	.terrain-sandbox{container:terrain-view / size;--lab-inset:12px;--lab-width:clamp(380px,var(--lab-user-width,600px),calc(100cqw - 76px));--lab-slide:translateX(100%);position:relative;width:100%;height:100%;min-height:320px;overflow:hidden;background:#101f28;color:#edf4ee;font:14px/1.4 system-ui,sans-serif}
 	.terrain-sandbox:has(.terrain-instruments:not([hidden])){--radar-room:min(20cqh,18cqw)}.terrain-flight-map{position:absolute;left:10px;bottom:10px;pointer-events:none}.terrain-sandbox.has-flight-map .terrain-hud{bottom:calc(var(--flight-map-size) + 18px)}.terrain-road-preview{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}.terrain-road-preview path{stroke:#efc275;stroke-width:3;fill:none;filter:drop-shadow(0 1px 2px #000);vector-effect:non-scaling-stroke}.terrain-road-preview circle{fill:#102822;stroke:#efc275;stroke-width:2}.terrain-road-preview text{fill:#fff;font:700 12px system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
 	.terrain-sandbox:has(.terrain-speedometer:not([hidden])){--radar-room:var(--speedometer-size)}.terrain-instrument-space{position:absolute;inset:0 var(--lab-room,0px) 0 0;pointer-events:none;transition:right .22s cubic-bezier(.2,.7,.2,1)}
 	.terrain-speedometer{position:absolute;right:10px;bottom:10px;pointer-events:none}
@@ -3589,7 +3611,6 @@ function markup(journeyMarkup)
 	.terrain-menu-open:not(.terrain-screenshot-view) :is(.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-credit-space){visibility:hidden}
 	.lab-music{flex:none;display:flex;align-items:center;gap:3px}
 	.terrain-sandbox [data-tool-pick][aria-pressed=true]{background:#5a4a25;border-color:#e5bc75;color:#fff4d3;box-shadow:inset 0 0 0 1px #e5bc75}
-	.lab-tools>*{flex:1 1 84px}
 	.lab-music button{display:grid;place-items:center;width:32px;min-height:32px;padding:0;border-color:transparent;background:transparent;color:#e2ebe1}
 	.lab-music button:hover{background:#355747}
 	.lab-music button[aria-pressed=true]{color:#f2cc82;background:#304c3e}
@@ -3623,33 +3644,10 @@ function markup(journeyMarkup)
 	.terrain-tabs [role=tab]{flex:1 1 0;min-width:0;min-height:32px;padding:4px 0;font-size:13px;border-color:transparent;background:transparent;color:#c9d6cb}
 	.terrain-tabs [role=tab][aria-selected=true]{background:#304c3e;color:#fff4d3;box-shadow:inset 0 -2px #e5bc75}
 	@media(prefers-reduced-motion:reduce){.terrain-panel:is(.lab-entering,.lab-leaving){animation-duration:.01s}.terrain-instrument-space{transition:none}}
-	.terrain-section,.terrain-grid,.terrain-surface-group{display:grid;grid-template-columns:minmax(0,1fr);gap:12px 18px;align-items:start}
-	.terrain-section>*,.terrain-grid>*,.terrain-surface-group>*{min-width:0}
-	.terrain-section>:is(h2,p,details,.terrain-row,div),.terrain-grid>:is(p,canvas,.terrain-row),.terrain-surface-group>:is(h2,.terrain-row){grid-column:1/-1}
-	.terrain-panel h2,.terrain-landform-group legend{font-size:13px;font-weight:700;color:#d6e6cf;letter-spacing:.025em;margin:0}
-	.terrain-panel h2{padding-top:7px}
-	.terrain-section details{min-width:0;border:1px solid #425e50;border-radius:8px;background:#152f27}
-	.terrain-section details>summary{cursor:pointer;padding:10px 12px;color:#f1e9d4;font-weight:650}
-	.terrain-section details[open]>summary{border-bottom:1px solid #425e50}
-	.terrain-section details>:is(.terrain-grid,.terrain-row,.terrain-note,[data-layer-fields]){margin:12px}
-	.terrain-landform-group{margin:14px 12px 16px;padding:9px 0 0;border:0;border-top:1px solid #3a5448;min-width:0}
-	.terrain-landform-group legend{padding:0 8px 0 0}
-	.landform-field small,.surface-field small{display:block;margin-top:4px;color:#bdcfc3;font-size:12px;line-height:1.45}
-	.terrain-panel .terrain-field{display:grid;gap:5px;align-content:start;color:#e8f0e7;font-weight:550}
-	.terrain-panel :is(input[type=number],input[type=text],select){width:100%;min-width:0;font-weight:400}
-	.terrain-surface-group{padding-block:12px;border-bottom:1px solid #3a5448}
-	.terrain-layer-row{position:relative}.terrain-layer-row+.terrain-layer-row{margin-top:6px}
 	.terrain-section .terrain-layer-row>details>summary{padding-right:48px;overflow-wrap:anywhere}
 	.terrain-panel .layer-eye{position:absolute;right:5px;top:4px;display:grid;place-items:center;width:32px;height:32px;min-height:32px;padding:5px;background:transparent;border-color:transparent;color:#e2ebe1}
 	.terrain-panel .layer-eye:hover{background:#355747}.layer-eye svg{width:20px;height:20px}
 	.layer-eye .eye-slash{display:none}.layer-eye[aria-pressed=false] .eye-slash{display:block;stroke-width:2.4}
-	.terrain-control{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px}
-	.terrain-control>input[type=range]{grid-row:2;grid-column:1/-1}
-	.terrain-control>output{grid-row:1;grid-column:2;font-variant-numeric:tabular-nums;color:#eed194;font-size:13px}
-	.terrain-row{display:flex;flex-wrap:wrap;gap:7px}
-	.terrain-row>*{flex:1 1 104px;min-width:0}
-	.lab-pages:has([data-tab-panel=landscape]:not([hidden])){scroll-padding-bottom:66px}
-	.terrain-file-actions{position:sticky;bottom:-16px;margin:0 -16px -16px;padding:10px 16px;background:#19362b;border-top:1px solid #496352}
 	/* The foot of the bar is on every page: what waits to be applied, then the file and the view. */
 	.lab-foot{flex:none;display:grid;gap:8px;padding:8px 12px;background:#0e231d;border-top:1px solid #446050}
 	.lab-pending{display:grid;gap:6px}
@@ -3660,18 +3658,6 @@ function markup(journeyMarkup)
 	.terrain-sandbox .lab-pending button:first-of-type{background:#dfbd79;color:#18271e;border-color:#e9cd94;font-weight:700}
 	.terrain-sandbox .lab-pending button:first-of-type:hover{background:#edd095}
 	.lab-file>*{flex:1 1 0}
-	.terrain-section>.terrain-wide{grid-column:1/-1}
-	.terrain-panel .terrain-note{font-size:13px;line-height:1.5;margin:0}
-	.terrain-panel details>.terrain-note{margin:10px 12px}
-	.terrain-section[data-tab-panel=settings]{grid-template-columns:minmax(0,1fr)}
-	.terrain-panel button[data-action=generate]{background:#dfbd79;color:#18271e;border-color:#e9cd94;font-weight:700}
-	.terrain-panel button[data-action=generate]:hover{background:#edd095}
-	@container terrain-lab (min-width:350px){
-		[data-tab-panel=landscape]{grid-template-columns:repeat(2,minmax(0,1fr))}
-	}
-	@container terrain-lab (min-width:380px){
-		.terrain-section,.terrain-grid,.terrain-surface-group{grid-template-columns:repeat(2,minmax(0,1fr))}
-	}
 	@container terrain-view (max-width:560px){
 		/* On a narrow view the bar becomes a sheet across the top that slides up, with the areas in a row. */
 		.terrain-sandbox>*{--sheet-height:min(66cqh,calc(100cqh - 16px - var(--radar-room,0px) - var(--clock-room,0px)))}
@@ -3688,10 +3674,6 @@ function markup(journeyMarkup)
 		.lab-areas button{flex:1 1 0;min-height:46px;padding:5px 2px 4px;border-left:0;border-bottom:3px solid transparent}
 		.lab-areas button[aria-pressed=true]{border-bottom-color:#e5bc75}
 		.terrain-tabs [role=tab]{min-height:30px}
-		.lab-pages{padding:12px}
-		.lab-pages:has([data-tab-panel=landscape]:not([hidden])){scroll-padding-bottom:100px}
-		.terrain-file-actions{bottom:-12px;margin:0 -12px -12px;padding:8px 12px}
-		.terrain-file-actions>*{flex-basis:calc(50% - 7px)}
 	}
 	.terrain-sandbox:has(.terrain-speedometer:not([hidden])){--map-room:0px}
 	.terrain-sandbox.has-flight-map:has(.terrain-speedometer:not([hidden])){--map-room:calc(var(--flight-map-size) + 8px)}
@@ -3734,12 +3716,102 @@ function markup(journeyMarkup)
 	@keyframes terrain-finish-pulse{50%{opacity:.4}}
 	@media(prefers-reduced-motion:no-preference){.terrain-finish{animation:terrain-finish-pulse .8s ease-in-out 3}}
 	@media(max-width:640px){.terrain-sandbox:has(.terrain-panel:not([open])) .terrain-hud:has([data-race]:not([hidden])) [data-diagnostics]{display:none}}
+	/* ---- The Lab's layout kit. Every page is laid out with these few parts, so things line up from page to page. ---- */
+	.terrain-panel{--rule:#2c483b;--quiet:#a9bfb1;--gold:#e5bc75;--page:20px;--gap:14px}
+	.lab-pages{padding:var(--page)}
+	/* A page is a grid of two equal columns. Everything on it spans both, except a field, which takes one. The space
+	   between things is a margin above each, and the grid starts that much higher, so its first row sits at the top. */
+	.terrain-section,.terrain-grid,.terrain-surface-group{display:grid;grid-template-columns:minmax(0,1fr);gap:0 16px;margin-top:calc(-1*var(--gap))}
+	/* Headings divide a page. Each has a rule above it, and the first on a page needs none. */
+	.terrain-panel h2{margin:0;padding:16px 0 0;border-top:1px solid var(--rule);font-size:11.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#d9c48f}
+	.terrain-panel :is(h2:first-child,details+h2,style+h2){padding-top:0;border-top:0}
+	.terrain-panel .terrain-note{margin:0;font-size:12.5px;line-height:1.5;color:var(--quiet)}
+	.terrain-panel :is(.terrain-section,.terrain-grid,.terrain-surface-group)>*{min-width:0;grid-column:1/-1;margin-top:var(--gap)}
+	.terrain-panel :is(.terrain-section,.terrain-grid,.terrain-surface-group)>:is(.terrain-section,.terrain-grid){margin-top:0}
+	/* A field is three rows of the grid: its label, its control and its hint. The fields of one row share those rows, so
+	   their labels end on one line, their controls sit on one line and their hints start on one line, however long a
+	   label or a hint runs. */
+	.terrain-panel .terrain-field{display:grid;align-items:end;gap:0;color:#e8f0e7;font-size:13px;font-weight:550;line-height:1.3}
+	.terrain-panel .terrain-field>*{margin-top:6px}
+	.terrain-control{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:0 8px;font-size:13px;line-height:1.3}
+	.terrain-control>span{grid-row:1;grid-column:1;font-weight:550;color:#e8f0e7}
+	.terrain-control>output{grid-row:1;grid-column:2;font-variant-numeric:tabular-nums;color:#eed194}
+	.terrain-control>input[type=range]{grid-row:2;grid-column:1/-1;align-self:center;margin:6px 0 2px}
+	.terrain-control>:is(select,input[type=color]){grid-row:2;grid-column:1/-1;margin-top:6px}
+	.terrain-control:has(>:is(select,input[type=color]))>span{grid-column:1/-1}
+	.terrain-panel :is(.terrain-section,.terrain-grid,.terrain-surface-group)>:is(.terrain-field,.terrain-control,.landform-field,.surface-field){grid-column:auto;grid-row:span 3;display:grid;grid-template-rows:subgrid;row-gap:0}
+	.terrain-panel :is(.terrain-section,.terrain-grid,.terrain-surface-group)>:is(.landform-field,.surface-field)>:is(.terrain-field,.terrain-control){grid-row:1/span 2;display:grid;grid-template-rows:subgrid;row-gap:0}
+	.terrain-panel :is(.landform-field,.surface-field)>.terrain-check{grid-row:2;min-height:34px;margin-top:6px}
+	.terrain-panel :is(.landform-field,.surface-field):has(>.terrain-check)::before{content:"";grid-row:1}
+	.landform-field small,.surface-field small{display:block;grid-row:3;align-self:start;margin-top:4px;color:#b3c7b9;font-size:12px;line-height:1.4}
+	/* A field alone between other things takes the whole row, and so does one marked wide. */
+	.terrain-panel :is(.terrain-section,.terrain-grid,.terrain-surface-group)>:is(.terrain-field,.terrain-control,.landform-field,.surface-field):not(:is(.terrain-field,.terrain-control,.landform-field,.surface-field)+*):not(:has(+:is(.terrain-field,.terrain-control,.landform-field,.surface-field))){grid-column:1/-1}
+	.terrain-panel :is(.terrain-section,.terrain-grid,.terrain-surface-group)>.terrain-wide{grid-column:1/-1}
+	/* Controls are one height. */
+	.terrain-panel :is(input[type=number],input[type=text],select,textarea){width:100%;min-width:0;min-height:34px;font-weight:400;font-variant-numeric:tabular-nums}
+	.terrain-panel input[type=color]{width:100%;min-height:34px;padding:2px;box-sizing:border-box;background:#244437;border:1px solid #658271;border-radius:6px}
+	.terrain-check{min-height:24px;font-size:13px;line-height:1.3}
+	/* Rows of buttons share the row in equal parts and wrap onto whole rows. */
+	.terrain-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;align-items:stretch}
+	.terrain-row>*{min-width:0}
+	.terrain-row>output{align-self:center;font-size:13px;color:#eed194}
+	.terrain-sandbox .terrain-panel button{line-height:1.25}
+	/* What a button does shows in its color: gold applies or starts, red removes, the rest are plain. */
+	.terrain-sandbox :is([data-action=generate],[data-road-apply],[data-layer-apply],[data-action=journey-build],[data-action=circuit-find]){background:#dfbd79;color:#18271e;border-color:#e9cd94;font-weight:700}
+	.terrain-sandbox :is([data-action=generate],[data-road-apply],[data-layer-apply],[data-action=journey-build],[data-action=circuit-find]):hover{background:#edd095}
+	.terrain-sandbox :is([data-road-delete],[data-action=gates-clear],[data-air-remove],[data-layer-remove],[data-delete-stage],[data-weather-reset]){border-color:#9c6a5f;color:#ffd9d0}
+	.terrain-sandbox :is([data-road-delete],[data-action=gates-clear],[data-air-remove],[data-layer-remove],[data-delete-stage],[data-weather-reset]):hover{background:#57302a}
+	.terrain-sandbox .lab-link{display:inline;min-height:0;padding:0;border:0;background:none;color:var(--gold);font:inherit;text-decoration:underline;cursor:pointer}
+	.terrain-sandbox .lab-link:hover{background:none;color:#f4d9a3}
+	/* A fold-out is a line across the page that opens, with no box and no margin of its own. Fold-outs that follow one
+	   another share their rules, as one list. */
+	.terrain-section details{min-width:0;border:0;border-block:1px solid var(--rule);border-radius:0;background:none}
+	.terrain-panel .terrain-section details+details{margin-top:0;border-top:0}
+	.terrain-section details>summary{display:flex;align-items:center;gap:10px;min-height:40px;padding:0;list-style:none;cursor:pointer;color:#f1e9d4;font-size:13.5px;font-weight:650}
+	.terrain-section details>summary::-webkit-details-marker{display:none}
+	.terrain-section details>summary::before{content:"";flex:none;width:7px;height:7px;margin:0 2px 0 3px;border:solid var(--gold);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .12s}
+	.terrain-section details[open]>summary::before{transform:rotate(45deg)}
+	.terrain-section details>summary:hover{color:#fff7de}
+	.terrain-section details>:not(summary){margin:var(--gap) 0 0}
+	.terrain-section details>summary+*{margin-top:4px}
+	.terrain-section details>.terrain-grid{margin-top:0}
+	.terrain-section details>summary+.terrain-grid{margin-top:-10px}
+	.terrain-section details>:not(summary):last-child{margin-bottom:var(--gap)}
+	/* A fold-out inside another is a quieter line of the same kind. */
+	.terrain-section details details{border-bottom:0}
+	.terrain-section details details>summary{min-height:36px;font-size:13px;color:#dfe7da}
+	.terrain-layer-row{position:relative}
+	.terrain-layer-row+.terrain-layer-row>details{border-top:0}
+	/* Groups inside a fold-out or a list: a legend on a rule, then the group's fields. */
+	.terrain-landform-group{min-width:0;margin:var(--gap) 0 0;padding:10px 0 0;border:0;border-top:1px solid var(--rule)}
+	.terrain-landform-group legend{padding:0 10px 0 0;font-size:11.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#d9c48f}
+	.terrain-landform-group>.terrain-grid{margin-top:-10px}
+	.terrain-surface-group{padding-bottom:var(--gap);border-bottom:1px solid var(--rule)}
+	/* The Landscape page's Generate bar stays in reach at the foot of the page. */
+	.terrain-file-actions{position:sticky;bottom:calc(-1*var(--page));z-index:1;margin:var(--gap) calc(-1*var(--page)) calc(-1*var(--page));padding:10px var(--page);background:#19362b;border-top:1px solid #496352}
+	.lab-pages:has([data-tab-panel=landscape]:not([hidden])){scroll-padding-bottom:70px}
+	.lab-tools{grid-template-columns:repeat(4,minmax(0,1fr))}
+	.lab-presets{grid-template-columns:repeat(5,minmax(0,1fr))}
+	.terrain-sandbox .lab-presets button{padding-inline:4px}
+	/* A slider that stands alone above a row of buttons takes the whole row. */
+	.terrain-panel .terrain-control:has(:is([data-weather=lightning],[data-weather=roadSnow],[data-value=speed],[data-fog])){grid-column:1/-1}
+	@container terrain-lab (min-width:400px){
+		.terrain-section,.terrain-grid,.terrain-surface-group{grid-template-columns:repeat(2,minmax(0,1fr))}
+		.terrain-section[data-tab-panel=settings]{grid-template-columns:minmax(0,1fr)}
+	}
+	@container terrain-lab (max-width:399px){
+		.lab-tools{grid-template-columns:repeat(2,minmax(0,1fr))}
+		.lab-presets{grid-template-columns:repeat(3,minmax(0,1fr))}
+	}
+	@container terrain-view (max-width:560px){
+		.terrain-panel{--page:12px}
+	}
 	</style><div class="terrain-stage"></div><div class="terrain-instrument-space"></div><div class="terrain-control-hints" hidden></div><svg class="terrain-road-preview" data-road-preview aria-label="Pending road route" aria-hidden="true" focusable="false"></svg>
 	<div class="terrain-credit-space"><aside class="terrain-music-credit" data-music-credit role="status" aria-live="polite" aria-atomic="true" hidden><img alt="" hidden><div><strong></strong><span data-artist></span><small data-album></small></div></aside></div>
 
 	<details class="terrain-panel" open>
 	<summary title="Landscape Lab (H)"><span class="lab-sliders" aria-hidden="true"><i></i><i></i><i></i></span><span class="lab-title">Landscape Lab</span></summary>
-	<div class="lab-resize" data-lab-resize role="separator" aria-orientation="vertical" aria-label="Lab width" aria-valuemin="340" tabindex="0" title="Drag to resize. Double-click to reset."></div>
+	<div class="lab-resize" data-lab-resize role="separator" aria-orientation="vertical" aria-label="Lab width" aria-valuemin="380" tabindex="0" title="Drag to resize. Double-click to reset."></div>
 	<div class="lab-bar">
 	<div class="lab-areas" role="navigation" aria-label="Lab areas">${areaStrip}</div>
 	<div class="lab-workspace">
@@ -3749,9 +3821,9 @@ function markup(journeyMarkup)
 	<button type="button" data-music-play aria-label="Play music" title="Play music"><i aria-hidden="true"></i></button>
 	<button type="button" data-music-pause aria-label="Pause music" title="Pause music"><i aria-hidden="true"></i></button>
 	<button type="button" data-music-next aria-label="Next track" title="Next track"><i aria-hidden="true"></i></button></div></div>
-	<div class="terrain-tabs" role="tablist" aria-label="Landscape Lab sections"><button type="button" role="tab" id="terrain-tab-landscape" aria-controls="terrain-section-landscape" data-tab="landscape" aria-selected="true" tabindex="0">Landscape</button><button type="button" role="tab" id="terrain-tab-shape" aria-controls="terrain-section-shape" data-tab="shape" aria-selected="false" tabindex="-1">Sculpt</button><button type="button" role="tab" id="terrain-tab-roads" aria-controls="terrain-section-roads" data-tab="roads" aria-selected="false" tabindex="-1">Roads</button><button type="button" role="tab" id="terrain-tab-journey" aria-controls="terrain-section-journey" data-tab="journey" aria-selected="false" tabindex="-1">Journey</button><button type="button" role="tab" id="terrain-tab-surface" aria-controls="terrain-section-surface" data-tab="surface" aria-selected="false" tabindex="-1">Surface</button><button type="button" role="tab" id="terrain-tab-water" aria-controls="terrain-section-water" data-tab="water" aria-selected="false" tabindex="-1">Water</button><button type="button" role="tab" id="terrain-tab-sky" aria-controls="terrain-section-sky" data-tab="sky" aria-selected="false" tabindex="-1">Sky</button><button type="button" role="tab" id="terrain-tab-weather" aria-controls="terrain-section-weather" data-tab="weather" aria-selected="false" tabindex="-1">Weather</button><button type="button" role="tab" id="terrain-tab-explore" aria-controls="terrain-section-explore" data-tab="explore" aria-selected="false" tabindex="-1">Drive</button><button type="button" role="tab" id="terrain-tab-race" aria-controls="terrain-section-race" data-tab="race" aria-selected="false" tabindex="-1">Race</button><button type="button" role="tab" id="terrain-tab-demos" aria-controls="terrain-section-demos" data-tab="demos" aria-selected="false" tabindex="-1">Demos</button><button type="button" role="tab" id="terrain-tab-settings" aria-controls="terrain-section-settings" data-tab="settings" aria-selected="false" tabindex="-1">Settings</button></div>
+	<div class="terrain-tabs" role="tablist" aria-label="Landscape Lab sections"><button type="button" role="tab" id="terrain-tab-landscape" aria-controls="terrain-section-landscape" data-tab="landscape" aria-selected="true" tabindex="0">Landscape</button><button type="button" role="tab" id="terrain-tab-shape" aria-controls="terrain-section-shape" data-tab="shape" aria-selected="false" tabindex="-1">Sculpt</button><button type="button" role="tab" id="terrain-tab-roads" aria-controls="terrain-section-roads" data-tab="roads" aria-selected="false" tabindex="-1">Roads</button><button type="button" role="tab" id="terrain-tab-circuit" aria-controls="terrain-section-circuit" data-tab="circuit" aria-selected="false" tabindex="-1">Circuit</button><button type="button" role="tab" id="terrain-tab-journey" aria-controls="terrain-section-journey" data-tab="journey" aria-selected="false" tabindex="-1">Journey</button><button type="button" role="tab" id="terrain-tab-surface" aria-controls="terrain-section-surface" data-tab="surface" aria-selected="false" tabindex="-1">Surface</button><button type="button" role="tab" id="terrain-tab-water" aria-controls="terrain-section-water" data-tab="water" aria-selected="false" tabindex="-1">Water</button><button type="button" role="tab" id="terrain-tab-sky" aria-controls="terrain-section-sky" data-tab="sky" aria-selected="false" tabindex="-1">Sky</button><button type="button" role="tab" id="terrain-tab-weather" aria-controls="terrain-section-weather" data-tab="weather" aria-selected="false" tabindex="-1">Weather</button><button type="button" role="tab" id="terrain-tab-explore" aria-controls="terrain-section-explore" data-tab="explore" aria-selected="false" tabindex="-1">Drive</button><button type="button" role="tab" id="terrain-tab-race" aria-controls="terrain-section-race" data-tab="race" aria-selected="false" tabindex="-1">Race</button><button type="button" role="tab" id="terrain-tab-demos" aria-controls="terrain-section-demos" data-tab="demos" aria-selected="false" tabindex="-1">Demos</button><button type="button" role="tab" id="terrain-tab-settings" aria-controls="terrain-section-settings" data-tab="settings" aria-selected="false" tabindex="-1">Settings</button></div>
 	<div class="lab-pages"><section class="terrain-section" role="tabpanel" id="terrain-section-landscape" aria-labelledby="terrain-tab-landscape" data-tab-panel="landscape">
-	<label class="terrain-field">Preset<select name="preset">${landscapeOptions.map(option).join('')}</select></label>
+	<label class="terrain-field terrain-wide">Preset<select name="preset">${presetOptions}</select></label>
 	<label class="terrain-field">Seed<input name="seed" type="text" maxlength="256" value="first-light"></label>
 	<label class="terrain-field">World size<select name="worldSize">
 		<option value="16384">10.2 mi per side</option>
@@ -3891,8 +3963,11 @@ function markup(journeyMarkup)
 	<button type="button" data-open-roads>Shape and apply in Roads</button></div>
 	</section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-roads" aria-labelledby="terrain-tab-roads" data-tab-panel="roads" hidden>
-	<details><summary>Circuit generator</summary><div class="terrain-grid">
-	<label class="terrain-field">Race laps${lapSelector}</label>
+	<div class="terrain-section" data-road-workspace></div></section>
+	<section class="terrain-section" role="tabpanel" id="terrain-section-circuit" aria-labelledby="terrain-tab-circuit" data-tab-panel="circuit" hidden>
+	<p class="terrain-note">Finds a loop of road around a hill, a plateau or a lake near the camera, and lays it with start and finish gates. For a drive across several landscapes, <button type="button" class="lab-link" data-open-journey>Open journey planner</button>.</p>
+	<label class="terrain-field terrain-wide">Race laps${lapSelector}</label>
+	<h2>Feature to circle</h2>
 	${circuitNumber(
 		'circuitRelief'
 		, 'Minimum feature height difference'
@@ -3904,9 +3979,11 @@ function markup(journeyMarkup)
 	${circuitNumber('circuitMinLap', 'Minimum lap length', 'mi', null, 'min="120" step="any"')}
 	${circuitNumber('circuitMinArea', 'Minimum feature area', 'acres', null, 'min="0" step="any"')}
 	<p class="terrain-note">Clear either minimum to use the defaults for each search.</p>
+	<h2>Route</h2>
 	${circuitNumber('circuitGradePreference', 'Grade preference', 'gradeCostAt20', 8, 'min="0" max="100"')}
 	${circuitNumber('circuitTurnRadius', 'Minimum turn radius', 'ft', 6, 'min="1"')}
 	<p class="terrain-note">Grade preference adds this much travel cost on a 20% slope. Increase it to favor gentler routes. Larger turn radii round bends more broadly.</p>
+	<h2>Start line</h2>
 	${circuitNumber(
 		'circuitStartHeight'
 		, 'Start elevation'
@@ -3916,17 +3993,18 @@ function markup(journeyMarkup)
 		, 'Near the camera'
 	)}
 	${circuitNumber('circuitStartTolerance', 'Elevation tolerance', 'ft', .5, 'min="0" max="20000" disabled')}
+	<h2>Water crossings</h2>
 	<div class="landform-field"><label class="terrain-check"><input data-value="circuitCauseways" aria-describedby="${hintPrefix}-causeways" type="checkbox">Allow causeways</label>
 	<small id="${hintPrefix}-causeways">Default off</small></div>
 	${circuitNumber('circuitCausewayDepth', 'Maximum causeway depth', 'ft', 30, 'min="0" max="20000" disabled')}
 	<p class="terrain-note">A causeway raises the road across shallow water while preserving the water level.</p>
+	<h2>Search</h2>
 	<div class="terrain-row"><button data-action="circuit-find">Find circuit near camera</button><button data-action="circuit-cancel" hidden>Cancel</button></div>
 	<p class="terrain-note" data-circuit-summary aria-live="polite"></p>
 	<canvas data-circuit-map width="272" height="154" role="img" aria-label="Circuit route and gates" style="width:100%;height:auto;background:#0c221c;border-radius:5px" hidden></canvas>
+	<p class="terrain-note" data-circuit-edit hidden>The route is listed as road sections. To reshape one before applying it, <button type="button" class="lab-link" data-open-page="roads">open the road editor</button>.</p>
 	<div class="terrain-row"><button data-action="circuit-dry" disabled>Apply dry course</button><button data-action="circuit-flooded" disabled>Apply flooded course</button></div>
-	</div></details>
-	<button type="button" class="terrain-wide" data-open-journey>Open journey planner</button>
-	<div class="terrain-section" data-road-workspace></div></section>
+	</section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-journey" aria-labelledby="terrain-tab-journey" data-tab-panel="journey" hidden>${journeyMarkup(
 		journeyOptions
 	)}</section>
@@ -3955,45 +4033,22 @@ function markup(journeyMarkup)
 	<p class="terrain-note">Lower fog density to see the bottom in deeper water.</p>
 	</section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-sky" aria-labelledby="terrain-tab-sky" data-tab-panel="sky" hidden>
-	${range(
-		'Sun azimuth'
-		, 'azimuth'
-		, 0
-		, 360
-		, .1
-		, 125
-	)}${range(
-		'Sun elevation'
-		, 'elevation'
-		, -12
-		, 88
-		, .1
-		, 35
-	)}${range(
-		'Haze'
-		, 'haze'
-		, 0
-		, 5
-		, .01
-		, 1
-	)}${range(
-		'Exposure'
-		, 'exposure'
-		, .1
-		, 4
-		, .1
-		, 1
-	)}
+	<h2>Sun</h2>
+	${range('Sun azimuth', 'azimuth', 0, 360, .1, 125)}
+	${range('Sun elevation', 'elevation', -12, 88, .1, 35)}
+	<label class="terrain-check"><input data-value="clock" type="checkbox">Animate the sun</label>
+	<h2>Light and haze</h2>
+	${range('Exposure', 'exposure', .1, 4, .1, 1)}
 	${range('Sky light', 'skyLight', 0, 3, .01, 1)}
+	${range('Haze', 'haze', 0, 5, .01, 1)}
+	${range('Night glow', 'nightGlow', 0, 1, .01, .5)}
 	<label class="terrain-control"><span>Sky color</span><input data-value="skyColor" type="color" value="#4b698a"></label>
 	<label class="terrain-control"><span>Haze color</span><input data-value="hazeColor" type="color" value="#ffffff"></label>
 	<p class="terrain-note">Sky color sets the blue overhead and how clear the distance looks. Haze color tints the haze; Haze sets how much. Sky light brightens shaded ground.</p>
-	${range('Night glow', 'nightGlow', 0, 1, .01, .5)}
-	<label class="terrain-check"><input data-value="clock" type="checkbox">Animate the sun</label>
 	<h2>Stars</h2>
 	${range('Star brightness · %', 'starBrightness', 0, 200, 1, 100)}
 	${range('Twinkle · %', 'starTwinkle', 0, 100, 1, 0)}
-	${range('Shooting stars · per min', 'shootingStars', 0, 60, 1, 0)}
+	${wide(range('Shooting stars · per min', 'shootingStars', 0, 60, 1, 0))}
 	<p class="terrain-note">Brighter stars appear earlier at dusk. Shooting stars are counted across the whole sky.</p>
 	<h2>Atmospheric layers</h2>
 	<p class="terrain-note">Layers follow the landform preset until you edit them. Use negative heights below sea level. Haze thins at both boundaries and builds with distance through the layer.</p>
@@ -4005,15 +4060,15 @@ function markup(journeyMarkup)
 	<label class="terrain-field">Scattered light<input type="color" data-air-key="color"></label>
 	<label class="terrain-field">Base (ft above sea level)<input data-unit="ft" type="number" data-increment=".1" step="any" required data-air-key="bottom"></label>
 	<label class="terrain-field">Top (ft above sea level)<input data-unit="ft" type="number" data-increment=".1" step="any" required data-air-key="top"></label>
-	<div class="surface-field"><label class="terrain-field">Density per mile<input data-unit="densityPerMile" type="number" min="0" data-increment=".001" step=".001" required data-air-key="density"></label>
+	<div class="surface-field terrain-wide"><label class="terrain-field">Density per mile<input data-unit="densityPerMile" type="number" min="0" data-increment=".001" step=".001" required data-air-key="density"></label>
 	<small>Mean density through the layer. Across a one-mile-thick layer at 0.1, about 90% of direct light gets through.</small></div>
-	<label class="terrain-check"><input type="checkbox" data-air-key="enabled">Visible</label>
-	<div class="terrain-row"><button type="button" data-air-remove>Remove atmosphere layer</button></div>
+	<div class="terrain-row"><label class="terrain-check"><input type="checkbox" data-air-key="enabled">Visible</label>
+	<button type="button" data-air-remove>Remove atmosphere layer</button></div>
 	</div></fieldset></template>
 	</section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-weather" aria-labelledby="terrain-tab-weather" data-tab-panel="weather" hidden>
 	<h2>Weather presets</h2>
-	<div class="terrain-row">
+	<div class="terrain-row lab-presets">
 	${weatherPresets}
 	</div>
 	<h2>Cloud</h2>
@@ -4029,8 +4084,8 @@ function markup(journeyMarkup)
 	<button type="button" data-weather-reset>Reset ground</button></div>
 	<label class="terrain-control"><span>Snow on the ground · %</span><input type="range" data-weather-cover min="0" max="100" step="1" value="0"><output>0</output></label>
 	<label class="terrain-control"><span>Wetness of the ground · %</span><input type="range" data-weather-wet min="0" max="100" step="1" value="0"><output>0</output></label>
-	<label class="terrain-check"><input type="checkbox" data-weather-hold>Hold the ground as it is</label>
 	${roadSnowControl}
+	<label class="terrain-check"><input type="checkbox" data-weather-hold>Hold the ground as it is</label>
 	<h2>Lightning</h2>
 	${lightningControls}
 	<div class="terrain-row"><button type="button" data-weather-strike>Strike ahead</button></div>

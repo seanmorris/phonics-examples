@@ -8,7 +8,7 @@ Start with these:
 
 1. **Pick a landscape.** On the **Landscape** tab, choose one of 28 presets and select **Generate**.
 2. **Drive it.** Under **Play → Drive**, choose **Drive car**, or press **C**. The car reaches 240 mph. Hold the handbrake and the nitrous together to slide it through a bend without losing speed.
-3. **Race it.** In free flight, open **Roads → Circuit generator** and choose **Find circuit near camera**. The sandbox searches the terrain for a closed course. **Apply dry course** lays the road and sets the gates. **Watch CPU racer** puts the computer in the same car.
+3. **Race it.** In free flight, open **Roads → Circuit** and choose **Find circuit near camera**. The sandbox searches the terrain for a closed course. **Apply dry course** lays the road and sets the gates. **Watch CPU racer** puts the computer in the same car.
 4. **Change it.** Raise a hill, dig a crater or lay your own road under **Terrain → Sculpt**. The ground under your wheels changes with what you see.
 
 [How the sandbox works](how-it-works.md) explains how PHP and the GPU share one surface, and how the computer driver plans a lap.
@@ -18,7 +18,7 @@ Start with these:
 The Landscape Lab is the bar on the right edge. A strip down its inner edge lists six areas, and the row of tabs under the title lists the pages of the area you chose.
 
 - **Terrain**: **Landscape** generates terrain. **Sculpt** holds the sculpting and painting tools and road placement.
-- **Roads**: **Roads** opens a zoomable terrain map for editing a route, its curves and its elevation profile, and finds circuits. **Journey** plans a drive across several landscapes.
+- **Roads**: **Roads** opens a zoomable terrain map for editing a route, its curves and its elevation profile. **Circuit** finds a loop of road around a hill or a lake. **Journey** plans a drive across several landscapes.
 - **Surface**: **Surface** sets terrain colors, relief and paint inks. **Water** sets the water.
 - **Sky**: **Sky** sets the sun, stars and atmosphere. **Weather** sets cloud, rain, snow, lightning and fireworks.
 - **Play**: **Drive** boards the vehicles and starts the activities. **Race** places gates and runs races. **Demos** records and replays a run.
@@ -266,7 +266,7 @@ Return to free flight to reshape the highway with the road editor. Edits to a sh
 
 ### Generate a circuit
 
-In free flight, open **Roads → Circuit generator**. Choose **Race laps** (1–20 or **∞ · Endless**) for both the player and the CPU racer. Set **Minimum feature height difference** to a positive value to circle high ground or a negative value to circle a lake below the road. For example, **+656 ft** in the default Canyon looks for a feature whose high point rises at least 656 ft above the road. **−197 ft** in the default Mountain Ridges looks for a road at least 197 ft above a lake at the current water level.
+In free flight, open **Roads → Circuit**. Choose **Race laps** (1–20 or **∞ · Endless**) for both the player and the CPU racer. Set **Minimum feature height difference** to a positive value to circle high ground or a negative value to circle a lake below the road. For example, **+656 ft** in the default Canyon looks for a feature whose high point rises at least 656 ft above the road. **−197 ft** in the default Mountain Ridges looks for a road at least 197 ft above a lake at the current water level.
 
 Leave **Start elevation** blank to put the start near the camera, or enter an absolute terrain elevation to put it on a straight near that height. A start near the camera stands on the closest stretch with room for its gate, clear of sharp corners. **Elevation tolerance** sets how close it must be and defaults to 1.64 ft. This sets the height of the start station. The rest of the road follows the route's natural elevation. Select **Find circuit near camera** to preview a match. Large height differences favor a regional search that follows connected corridors and places waypoints after junctions where possible. Checkpoint gates are spread evenly around the lap. A gate that would fall beside a sharp corner moves up to 210 ft along the road, so both posts stand at the pavement's edge and neither blocks the next leg.
 

@@ -14,6 +14,10 @@ export async function labTab(page, tab)
 
 	if(await tab.isVisible()) await tab.click();
 
+	// A page writes its fields from the game on the frame after it shows. Wait for that frame, so a value typed at
+	// once is not replaced by the game's older one.
+	await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+
 	return tab;
 }
 

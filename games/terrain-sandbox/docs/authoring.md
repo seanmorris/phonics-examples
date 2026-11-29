@@ -75,7 +75,7 @@ For a manual race, place at least three points along a loop at least 394 ft long
 
 To resize a paved road, select its section, change **Width**, and choose **Apply road**. Gates across that section follow the painted edges, including on bends. Undo and redo restore the road and its gate widths together.
 
-Open **Circuit generator** in Roads to find a route around a natural feature. The generator fits longer curves through the surveyed route and keeps more points where the direction, elevation or bank changes sharply. Open a numbered circuit section to edit its fitted curves. You can adjust points, curves and banks before applying the dry or flooded course. **Apply road** grades the generated sections together if you only want the pavement.
+Open **Roads → Circuit** to find a route around a natural feature. The generator fits longer curves through the surveyed route and keeps more points where the direction, elevation or bank changes sharply. Open a numbered circuit section to edit its fitted curves. You can adjust points, curves and banks before applying the dry or flooded course. **Apply road** grades the generated sections together if you only want the pavement.
 
 Roads modify the heightfield. Bridges, tunnels, and overhangs require separate geometry and are outside this sandbox.
 

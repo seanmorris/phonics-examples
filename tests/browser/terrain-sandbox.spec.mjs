@@ -2561,7 +2561,6 @@ test('circuit search controls preserve automatic minima and convert editor units
 	await press(page, 'pause');
 	const lap = await field(page, '[data-value="circuitMinLap"]');
 
-	await page.getByText('Circuit generator', {exact: true}).click();
 	const area = page.getByLabel('Minimum feature area');
 	const grade = page.getByLabel('Grade preference');
 	const radius = page.getByLabel('Minimum turn radius');
@@ -2644,8 +2643,7 @@ test('Arctic Meltwater can place an editable causeway circuit at its original wa
 	await press(page, 'pause');
 	const water = (await status(page)).settings.waterLevel;
 
-	await labPage(page, 'Roads');
-	await page.getByText('Circuit generator', {exact: true}).click();
+	await labPage(page, 'Circuit');
 	const causeways = page.getByRole('checkbox', {name: 'Allow causeways'});
 
 	await expect(causeways).not.toBeChecked();
@@ -2668,6 +2666,7 @@ test('Arctic Meltwater can place an editable causeway circuit at its original wa
 	const waypointCount = Math.min(33, Math.max(8, Math.ceil(applied.circuit.length/240)));
 	expect(applied.course.gates).toHaveLength(Math.round(waypointCount/3));
 
+	await labPage(page, 'Roads');
 	await expect(page.locator('[data-road-layer] > summary').nth(1)).toContainText(/Road/i);
 });
 
@@ -2686,8 +2685,7 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	await expect.poll(async() => (await status(page)).recipe.preset).toBe('canyon');
 
 	await press(page, 'pause');
-	await labPage(page, 'Roads');
-	await page.getByText('Circuit generator', {exact: true}).click();
+	await labPage(page, 'Circuit');
 	await page.getByLabel('Minimum feature height difference').fill(String(200/.3048));
 	await page.getByLabel('Start elevation').fill(String(-360/.3048));
 	await control(page, 'circuit-find').click();
@@ -2703,8 +2701,13 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	expect(preview.revision).toBe(0);
 	await expect(page.getByRole('img', {name: 'Circuit route and gates'})).toBeVisible();
 
+	// The preview's sections are roads, so the Circuit page links to the road editor, which lists them.
+	await page.getByRole('button', {name: 'open the road editor'}).click();
+	await expect(page.locator('.terrain-sandbox [data-tab="roads"]')).toHaveAttribute('aria-selected', 'true');
 	const sections = page.locator('[data-road-layers]');
 	await expect(sections.locator('[data-road-layer="-1"]')).toHaveAttribute('open', '');
+	// The editor lists the roads a few at a time, so wait for the second section before counting.
+	await expect(sections.locator('[data-road-layer="-2"]')).toBeAttached();
 	const options = await sections.locator('[data-road-layer] > summary').allTextContents();
 	const counts = options.filter(s => s.startsWith('Circuit section')).map(s => Number(/(\d+) points/.exec(s)[1]));
 	expect(counts.reduce((a, b) => a+b, 0)).toBeLessThan(253); // This lap previously displayed 506 points.
@@ -2713,7 +2716,7 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	await sections.locator('[data-road-layer="-2"] > summary').click();
 	await expect(controls).toHaveCount(counts[1]);
 
-	await control(page, 'circuit-dry').click();
+	await press(page, 'circuit-dry');
 
 	await expect.poll(
 		() => view.evaluate(
@@ -2727,6 +2730,7 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	const dry = await status(page);
 	expect(dry.revision).toBe(1);
 	expect(dry.course.gates).toHaveLength(preview.circuit.gates.length);
+	await labPage(page, 'Roads');
 	await expect(sections.locator('[data-road-layer="1"]')).toHaveAttribute('open', '');
 	await expect(controls).toHaveCount(counts[1]);
 
@@ -2761,7 +2765,7 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	expect(moved.renderer.editUploadBytes).toBe(start.renderer.editUploadBytes);
 
 	// Start the CPU, then freeze and reset it to inspect its grid position before it accelerates again.
-	const demo = control(page, 'cpu-demo');
+	const demo = await field(page, '.terrain-sandbox [data-action="cpu-demo"]');
 	await expect(demo).toHaveText('Watch CPU racer');
 	await demo.click();
 	await expect(demo).toHaveText('Stop CPU demo');
@@ -2787,8 +2791,9 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	await demo.click();
 	await expect.poll(async() => (await status(page)).mode).toBe('fly');
 
-	await control(page, 'circuit-flooded').click();
+	await press(page, 'circuit-flooded');
 	await expect.poll(async() => (await status(page)).circuit.active).toBe('flooded');
+	await labPage(page, 'Race');
 	await expect(demo).toBeHidden();
 	const flooded = await status(page);
 	expect(flooded.revision).toBe(1);
@@ -2803,6 +2808,7 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 		expect((x-road.x)*Math.sin(yaw)+(z-road.z)*Math.cos(yaw)).toBeCloseTo(0, 8);
 	});
 
+	await labPage(page, 'Circuit');
 	await page.getByLabel('Start elevation').fill('');
 	await expect.poll(async() => (await status(page)).settings.circuitStartHeight).toBeNull();
 
@@ -3346,13 +3352,13 @@ test('the Landscape Lab docks to the right edge at full height, slides away and 
 	};
 
 	// The bar runs the height of the view against its right edge.
-	expect(bar.width).toBe(456);
+	expect(bar.width).toBe(600);
 	expect(Math.round(bar.x + bar.width)).toBe(Math.round(view.x + view.width));
 	expect(Math.round(bar.y)).toBe(Math.round(view.y));
 	expect(Math.round(bar.height)).toBe(Math.round(view.height));
 
 	// Its handle rides just outside the inner edge.
-	expect(await fromRight(handle)).toBe(456 + 12);
+	expect(await fromRight(handle)).toBe(600 + 12);
 
 	// Sliding away leaves the round handle in the corner.
 	await handle.click();
@@ -3370,7 +3376,7 @@ test('the Landscape Lab docks to the right edge at full height, slides away and 
 	await expect(panel).toHaveAttribute('open', '');
 	// The slide takes a fifth of a second of drawn frames, which a slow renderer spreads over several seconds.
 	await expect.poll(() => fromRight(panel), {timeout: slow(15_000)}).toBe(0);
-	await expect.poll(() => fromRight(handle), {timeout: slow(15_000)}).toBe(456 + 12);
+	await expect.poll(() => fromRight(handle), {timeout: slow(15_000)}).toBe(600 + 12);
 	expect(await page.evaluate(() => localStorage.getItem('terrain-sandbox.lab-open'))).toBe('1');
 
 	// Dragging the inner edge widens the bar, the arrow keys nudge it, and a double click returns its own width.
@@ -3380,14 +3386,14 @@ test('the Landscape Lab docks to the right edge at full height, slides away and 
 	await page.mouse.down();
 	await page.mouse.move(grip.x + 4 - 100, view.y + 300, {steps: 4});
 	await page.mouse.up();
-	await expect.poll(async() => (await panel.boundingBox()).width).toBe(556);
-	expect(await page.evaluate(() => localStorage.getItem('terrain-sandbox.lab-width'))).toBe('556');
+	await expect.poll(async() => (await panel.boundingBox()).width).toBe(700);
+	expect(await page.evaluate(() => localStorage.getItem('terrain-sandbox.lab-width'))).toBe('700');
 
 	await edge.focus();
 	await page.keyboard.press('ArrowRight');
-	await expect.poll(async() => (await panel.boundingBox()).width).toBe(532);
+	await expect.poll(async() => (await panel.boundingBox()).width).toBe(676);
 	await edge.dblclick();
-	await expect.poll(async() => (await panel.boundingBox()).width).toBe(456);
+	await expect.poll(async() => (await panel.boundingBox()).width).toBe(600);
 	expect(await page.evaluate(() => localStorage.getItem('terrain-sandbox.lab-width'))).toBeNull();
 
 	// On a narrow view the bar is a sheet across the top with the areas in a row, and its handle hangs below it.
@@ -3698,7 +3704,7 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
 
 	const tab = name => page.locator(`.terrain-sandbox #terrain-tab-${name}`);
-	await expect(page.locator('.terrain-sandbox [role="tab"]')).toHaveCount(12);
+	await expect(page.locator('.terrain-sandbox [role="tab"]')).toHaveCount(13);
 	await expect(tab('landscape')).toHaveAttribute('aria-selected', 'true');
 
 	// The active landscape already has layers. Its unopened editor has no rows to reconcile.

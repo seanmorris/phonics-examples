@@ -39,9 +39,15 @@ function markup()
 		<input type="number" step="any" min="${min}" max="${max}" data-road-field="${name}" data-unit="ft"></label>`;
 
 	return `<style>
-	[data-tab-panel=roads] .road-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-	[data-tab-panel=roads] .road-tools button{min-height:30px;padding:3px 9px}
-	[data-tab-panel=roads] .road-tools button[aria-pressed=true]{color:#183328;background:#e5bf79;border-color:#e5bf79}
+	/* The road editor: a bar of map tools, the map, the list of roads, then the chosen road's point, shape and size,
+	   and last the buttons that keep or drop the work. */
+	[data-tab-panel=roads] .road-bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+	[data-tab-panel=roads] .road-group{display:flex}
+	[data-tab-panel=roads] .road-group button{min-height:32px;padding:3px 10px;border-radius:0;margin-left:-1px;font-size:13px;white-space:nowrap}
+	[data-tab-panel=roads] .road-group button:first-child{margin-left:0;border-radius:6px 0 0 6px}
+	[data-tab-panel=roads] .road-group button:last-child{border-radius:0 6px 6px 0}
+	[data-tab-panel=roads] .road-group button[aria-pressed=true]{position:relative;color:#183328;background:#e5bf79;border-color:#e5bf79;font-weight:650}
+	[data-tab-panel=roads] .road-group :is([data-map=in],[data-map=out]){width:32px;padding-inline:0;font-size:17px;line-height:1}
 	[data-tab-panel=roads] .road-map-wrap{overflow:hidden;border:1px solid #739285;border-radius:7px;background:#142927}
 	[data-tab-panel=roads] .road-map-surface{position:relative;overflow:hidden}
 	[data-tab-panel=roads] .road-camera{position:absolute;top:0;left:0;width:9px;height:9px;box-sizing:border-box;pointer-events:none;
@@ -52,26 +58,36 @@ function markup()
 	[data-tab-panel=roads] .road-map:focus-visible{outline-offset:-3px}
 	[data-tab-panel=roads] .road-readout{display:flex;justify-content:space-between;gap:6px;align-items:center;
 		border-top:1px solid #527368;padding:5px 9px;color:#d6e8de;font:12px/1.4 ui-monospace,monospace}
-	[data-tab-panel=roads] .road-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
-	[data-tab-panel=roads] .road-fields input{padding-inline:5px;font-variant-numeric:tabular-nums}
+	[data-tab-panel=roads] .road-point{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
+	[data-tab-panel=roads] .road-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:end}
+	[data-tab-panel=roads] .road-fields-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+	[data-tab-panel=roads] .road-fields input{padding-inline:6px}
 	[data-tab-panel=roads] .road-fields label{font-size:12px}
-	[data-tab-panel=roads] .road-profile{width:100%;height:64px;display:block;background:#112720;border-radius:5px}
+	[data-tab-panel=roads] .road-profile{width:100%;height:72px;display:block;box-sizing:border-box;background:#112720;border:1px solid #2c483b;border-radius:6px}
 	[data-tab-panel=roads] .road-message:empty{display:none}
-	[data-road-controls]{display:grid;gap:12px;padding:12px}
-	[data-tab-panel=roads] [data-road-apply]{background:#dfbd79;color:#18271e;border-color:#e9cd94;font-weight:700}
+	[data-road-controls]>*{margin-top:var(--gap,14px)}
+	[data-road-controls]>div>h2{margin-bottom:8px}
+	[data-tab-panel=roads] .road-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+	[data-tab-panel=roads] .road-actions :is([data-road-circuit],[data-road-delete]){grid-column:1/-1}
+	@container terrain-lab (max-width:399px){
+		[data-tab-panel=roads] .road-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+		[data-tab-panel=roads] .road-point{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+		[data-tab-panel=roads] .road-point select{grid-column:1/-1}
+	}
 	</style>
-	<div class="road-tools"><button type="button" data-mode="select" aria-pressed="true">Select / pan</button>
-	<button type="button" data-mode="add" aria-pressed="false">Place points</button>
-	<button type="button" data-map="out" aria-label="Zoom out">−</button>
+	<div class="road-bar"><div class="road-group" role="group" aria-label="What a click on the map does"><button type="button" data-mode="select" aria-pressed="true">Select / pan</button>
+	<button type="button" data-mode="add" aria-pressed="false">Place points</button></div>
+	<div class="road-group" role="group" aria-label="Map view"><button type="button" data-map="out" aria-label="Zoom out">−</button>
 	<button type="button" data-map="in" aria-label="Zoom in">+</button>
-	<button type="button" data-map="fit">Fit road</button><button type="button" data-map="circuit" hidden>Fit circuit</button><button type="button" data-map="world">Whole map</button></div>
+	<button type="button" data-map="fit">Fit road</button><button type="button" data-map="circuit" hidden>Fit circuit</button><button type="button" data-map="world">Whole map</button></div></div>
 	<div class="road-map-wrap"><div class="road-map-surface"><canvas class="road-map" data-road-map tabindex="0" aria-label="Road editing map"
 		aria-description="The cyan marker shows the camera and its heading. Drag points or curve handles. Drag empty ground to pan. Use the wheel or plus and minus to zoom."></canvas>
 	<span class="road-camera" data-road-camera hidden aria-hidden="true"></span></div>
 	<div class="road-readout"><span data-map-scale></span><span data-road-length></span></div></div>
 	<p class="terrain-note" data-road-help>Drag a point or its square curve handles. Drag empty ground to pan.</p>
 	<div data-road-layers></div><div data-road-controls>
-	<div class="road-tools"><label>Control point <select data-road-point aria-label="Control point"></select></label>
+	<h2>Control point</h2>
+	<div class="road-point"><select data-road-point aria-label="Control point"></select>
 	<button type="button" data-point-action="insert">Split curve</button>
 	<button type="button" data-point-action="remove">Remove point</button></div>
 	<div class="road-fields">${number(
@@ -89,13 +105,12 @@ function markup()
 		, 'Elevation (ft)'
 		, -1e6
 		, 1e6
-	)}</div>
-	<div class="road-tools"><button type="button" data-point-action="ground">Set to ground</button>
-	<label class="terrain-field">Bank (%) <input style="max-width:7em" data-road-field="bank" type="number" step="any" min="-35" max="35"></label></div>
+	)}<label class="terrain-field">Bank (%) <input data-road-field="bank" type="number" step="any" min="-35" max="35"></label></div>
+	<div class="terrain-row"><button type="button" data-point-action="ground">Set to ground</button></div>
 	<details><summary>Curve handles</summary><div class="terrain-grid">
-	<label class="terrain-field">Handle<select data-road-side><option value="out">Outgoing</option><option value="in">Incoming</option></select></label>
+	<label class="terrain-field terrain-wide">Handle<select data-road-side><option value="out">Outgoing</option><option value="in">Incoming</option></select></label>
 	<p class="terrain-note">Offsets are measured from the selected point. A handle’s height changes the vertical grade.</p>
-	<div class="road-fields">${number(
+	<div class="road-fields road-fields-3">${number(
 		'dx'
 		, 'ΔX (ft)'
 		, -1e6
@@ -111,10 +126,8 @@ function markup()
 		, -1e6
 		, 1e6
 	)}</div>
-	<div class="road-tools"><button type="button" data-point-action="auto">Use automatic handle</button></div></div></details>
-	<div><h2>Elevation profile</h2><canvas class="road-profile" data-road-profile role="img" aria-label="Road elevation profile"></canvas>
-	<p class="terrain-note" data-road-grade></p></div>
-	<details><summary>Road dimensions</summary><div class="terrain-grid"><div class="road-fields">
+	<div class="terrain-row"><button type="button" data-point-action="auto">Use automatic handle</button></div></div></details>
+	<details><summary>Road dimensions</summary><div class="terrain-grid"><div class="road-fields road-fields-3">
 	${number(
 		'width'
 		, 'Width (ft)'
@@ -132,8 +145,11 @@ function markup()
 		, 1024
 	)}
 	</div></div></details>
-	<div class="terrain-row"><button type="button" data-road-circuit>Close loop and create circuit</button><button type="button" data-road-apply>Apply road</button>
+	<div><h2>Elevation profile</h2><canvas class="road-profile" data-road-profile role="img" aria-label="Road elevation profile"></canvas>
+	<p class="terrain-note" data-road-grade></p></div>
+	<div class="road-actions"><button type="button" data-road-apply>Apply road</button>
 	<button type="button" data-road-revert>Discard edits</button>
+	<button type="button" data-road-circuit>Close loop and create circuit</button>
 	<button type="button" data-road-delete hidden>Delete road</button></div></div>
 	<p class="terrain-note road-message" role="status" aria-live="polite" data-road-message></p>`;
 }
