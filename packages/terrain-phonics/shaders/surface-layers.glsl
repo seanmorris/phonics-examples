@@ -314,6 +314,10 @@ float layerPatternWeight(int layer,vec3 pos,vec3 normal,float footprint,float be
 	vec3 weight=abs(normal);
 	weight*=weight;
 	weight/=max(.0001,dot(weight,vec3(1.)));
+	// A projection with under 2% of the weight changes the pattern by at most two levels of eight-bit color, yet costs
+	// as much as the others. Drop it and share its weight, so gentle ground samples the ground projection alone.
+	weight=max(weight-.02,0.);
+	weight/=max(.0001,dot(weight,vec3(1.)));
 	vec2 offset=uPaletteOffset+vec2(73.37,19.81);
 	float amount=projectedPattern(pos,weight,pattern.z,pattern.w,offset,kind);
 	return pattern.y*max(visibility*amount,.52*partings);

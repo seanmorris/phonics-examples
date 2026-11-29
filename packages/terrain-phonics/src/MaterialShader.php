@@ -339,8 +339,9 @@ final class MaterialShader
 				default => '0.',
 			};
 
-			// Hidden pigment has no effect. A relief layer may still need its neighbors' pattern derivatives.
-			if($i && $pattern !== '0.' && $row['channel'] === 'color')
+			// Hidden pigment has no effect, so a layer works out its pattern only where it shows. Pattern relief is the
+			// exception: it differentiates the pattern, and a derivative needs the value in neighboring pixels too.
+			if($i && $pattern !== '0.' && ($row['channel'] === 'color' || $row['relief'] !== 'pattern'))
 			$pattern = ($section ? 'edge' : 'amount') . '>0. ? ' . $pattern . ' : 0.';
 
 			$glsl[] = "float pattern=$pattern;";
