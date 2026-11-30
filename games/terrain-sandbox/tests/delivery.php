@@ -53,7 +53,7 @@ $action('pause');
 
 $from = $to = $s->car->state();
 $from['x'] = $pickup['x']-12; $to['x'] = $pickup['x']+12;
-$from['z'] = $to['z'] = $pickup['z'];
+$from['z'] = $to['z'] = $pickup['z']+6.;
 $cross = static fn($a,$b) => $s->delivery->step($s->landscape,-10,$a,$b,$s->time);
 check($cross(['y'=>20]+$from,['y'=>20]+$to) === null, 'Passing overhead leaves the box');
 check($cross($from,['recoveries'=>1]+$to) === null, 'Vehicle recovery cannot collect a box');
@@ -78,13 +78,13 @@ $air = static fn(array $site, float $x, float $y, float $z) => [
 ] + $to;
 check($cross($air($second,-12,8.01,0),$air($second,12,8.01,0)) === null, 'A jump above the pickup ceiling misses');
 check($cross($air($second,-12,-4,0),$air($second,12,-4,0)) === null, 'Passing under the site cannot collect it');
-check($cross($air($second,-12,7,3.1),$air($second,12,7,3.1)) === null, 'A low jump wide of the box misses');
-check($cross($air($second,-12,16,0),$air($second,12,4,0)) === null, 'Descending to pickup height after leaving the box misses');
-check($cross($air($second,-12,14,0),$air($second,12,4,0)) !== null && $s->delivery->carrying,
+check($cross($air($second,-12,7,6.1),$air($second,12,7,6.1)) === null, 'A low jump just outside the six-meter pickup radius misses');
+check($cross($air($second,-24,16,0),$air($second,24,4,0)) === null, 'Descending to pickup height after leaving the box misses');
+check($cross($air($second,-24,14,0),$air($second,24,4,0)) !== null && $s->delivery->carrying,
 	'Descending through the edge of the pickup collects the box even if the car crossed its center too high');
-check($cross($air($depot,-12,6,6.1),$air($depot,12,6,6.1)) === null, 'A low jump outside the depot misses');
-check($cross($air($depot,5,12,0),$air($depot,5,8.01,0)) === null, 'Crossing above the depot keeps the box on board');
-check($cross($air($depot,5,10,0),$air($depot,5,8,0)) !== null && $s->delivery->delivered === 2 && !$s->delivery->carrying,
+check($cross($air($depot,-24,6,12.1),$air($depot,24,6,12.1)) === null, 'A low jump just outside the twelve-meter depot radius misses');
+check($cross($air($depot,12,12,0),$air($depot,12,8.01,0)) === null, 'Crossing above the depot keeps the box on board');
+check($cross($air($depot,12,10,0),$air($depot,12,8,0)) !== null && $s->delivery->delivered === 2 && !$s->delivery->carrying,
 	'Descending onto the eight-meter ceiling inside the depot completes the delivery');
 $third = $next('pickup');
 $beacons = $s->delivery->beacons($s->time);

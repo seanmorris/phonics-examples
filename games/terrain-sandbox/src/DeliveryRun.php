@@ -13,6 +13,8 @@ final class DeliveryRun
 	public const MIN_LEG = 1609.344; // One statute mile, measured from the depot.
 	public const MAX_LEG = 5600.;
 	public const PUFF_COUNT = 36, PUFFS_PER_SECOND = 4;
+	private const PICKUP_RADIUS = 6.0;
+	private const DROP_RADIUS = 12.0;
 	private const JUMP_CLEARANCE = 8.0;
 	public const COLORS = ['pickup'=>'#caff18', 'drop'=>'#ff3528', 'checkpoint'=>'#ffcc54'];
 
@@ -137,11 +139,11 @@ final class DeliveryRun
 			unset($site['cover'],$site['plumeCover']);
 			$this->planner->placed($site);
 			$this->pickup = $site;
-			return 'Drive into the box under the lime smoke.';
+			return 'Drive close to the box under the lime smoke.';
 		}
 
 		if($from['recoveries'] !== $to['recoveries']
-			|| !self::crossesSite($from,$to,$target,$this->carrying ? 6.0 : 3.0)) return null;
+			|| !self::crossesSite($from,$to,$target,$this->carrying ? self::DROP_RADIUS : self::PICKUP_RADIUS)) return null;
 		if($this->carrying) $this->delivered++;
 		else $this->collectedSmoke[] = [$this->pickup, (int)floor($time * self::PUFFS_PER_SECOND)];
 		$this->carrying = !$this->carrying;
