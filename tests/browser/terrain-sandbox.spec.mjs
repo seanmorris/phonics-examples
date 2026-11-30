@@ -322,6 +322,9 @@ test('standing grass textures the ground near the car, follows its setting and i
 
 	await press(page, 'car');
 	await expect.poll(async() => (await status(page)).mode).toBe('car');
+	// Compare the same patch of ground at the same instant while the car and atmosphere are paused.
+	await press(page, 'pause');
+	await expect.poll(async() => (await status(page)).paused).toBe(true);
 	await page.locator('.terrain-panel > summary').click();
 	await settled(page);
 	expect((await status(page)).grass).toBe(0);
@@ -365,6 +368,8 @@ test('standing grass textures the ground near the car, follows its setting and i
 
 	const bare = await ground();
 	const grassy = await level(2);
+	expect((await status(page)).renderer.grassMaskDraws).toBeGreaterThan(0);
+	expect(await canvas(page).evaluate(element => element.getContext('webgl2').getError())).toBe(0);
 
 	// Strands and the shade between them texture the ground, while the grass keeps the ground's overall light.
 	expect(grassy.texture).toBeGreaterThan(Math.max(3, 3 * bare.texture));
