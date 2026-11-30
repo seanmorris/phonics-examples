@@ -3693,6 +3693,21 @@ test(
 		await labPage(page, 'Grass');
 		await expect(sand).not.toBeChecked();
 
+		// A layer with a pattern color has a second box for that color, and a plain layer has none. The sand's flecks
+		// can grow grass while its base color stays bare.
+		const sandPattern = grass.getByRole('checkbox', {name: 'Sand · pattern color', exact: true});
+		await expect(sandPattern).not.toBeChecked();
+		await expect(grass.getByRole('checkbox', {name: 'Grass · pattern color', exact: true})).toHaveCount(0);
+		await sandPattern.check();
+		await expect.poll(async() => (await layer('sand')).patternGrass).toBe(true);
+		expect((await layer('sand')).grass).toBe(false);
+		await labPage(page, 'Surface');
+		const surfacePattern = page.locator('.terrain-sandbox [data-layer="sand"] [data-layer-key="patternGrass"]');
+		await expect(surfacePattern).toBeVisible();
+		await expect(surfacePattern).toBeChecked();
+		await expect(page.locator('.terrain-sandbox [data-layer="sand"] [data-layer-key="grass"]')).not.toBeChecked();
+		await labPage(page, 'Grass');
+
 		await picker.selectOption('none');
 		await expect.poll(async() => (await setting()).style).toBeNull();
 		await expect(grass.getByLabel('Height · in')).toBeDisabled();

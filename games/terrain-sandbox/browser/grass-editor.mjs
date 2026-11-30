@@ -218,7 +218,7 @@ function mount(page, push, labelOf)
 	layerBox.addEventListener('change', event => {
 		const box = event.target.closest('[data-grass-layer]');
 
-		if(box) push({type: 'surface-edit', id: box.dataset.grassLayer, key: 'grass', value: box.checked});
+		if(box) push({type: 'surface-edit', id: box.dataset.grassLayer, key: box.dataset.grassKey, value: box.checked});
 	});
 
 	picker.addEventListener('change', () => {
@@ -239,7 +239,7 @@ function mount(page, push, labelOf)
 			, setting.surface
 			, setting.style
 			, setting.journey
-			, layers.map(row => [row.id, row.name, row.period > 0, row.grass])
+			, layers.map(row => [row.id, row.name, row.period > 0, row.grass, row.patternGrass, spotted(row)])
 		]);
 
 		if(key === shown) return;
@@ -310,24 +310,44 @@ function mount(page, push, labelOf)
 
 		if(style) topCheck.checked = style.top !== null;
 
-		layerNote.textContent = 'Untick a layer to keep the grass off it. At each spot the grass grows if the layer'
-			+ ' showing there does, judged by the heights and slopes each layer covers rather than its patches, so a'
-			+ ' patchy layer such as scrub counts everywhere it is allowed to appear. A layer that repeats in bands is'
-			+ ' passed over. These boxes are the layers\' own, also on the Surface page.';
+		layerNote.textContent = 'Untick a layer to keep the grass off it. Near the car the grass grows where the'
+			+ ' layer showing at each spot allows it, following its patches and edges. Farther out it goes by the'
+			+ ' heights and slopes each layer covers. A layer with a pattern color has a second box for that color,'
+			+ ' such as bare earth between bushes. A layer that repeats in bands is passed over. These boxes are the'
+			+ ' layers\' own, also on the Surface page.';
 
-		layerBox.replaceChildren(...layers.map(row => {
+		const check = (row, key, text) => {
 			const label = document.createElement('label');
 			const box = Object.assign(document.createElement('input'), {type: 'checkbox'});
 
 			label.className = 'terrain-check';
 			box.dataset.grassLayer = row.id;
-			box.checked = row.grass !== false;
+			box.dataset.grassKey = key;
+			box.checked = row[key] !== false;
 			box.disabled = setting.journey || row.period > 0;
-			label.append(box, row.period > 0 ? `${row.name} · repeats in bands` : row.name);
+			label.append(box, text);
 
 			return label;
-		}));
+		};
+
+		layerBox.replaceChildren(...layers.flatMap(row => row.period > 0
+			? [check(row, 'grass', `${row.name} · repeats in bands`)]
+			: [
+				check(row, 'grass', row.name)
+				, ...spotted(row) ? [check(row, 'patternGrass', `${row.name} · pattern color`)] : []
+			]));
 	};
+}
+
+/**
+ * Whether a layer shows a pattern color of its own, which can keep the grass off apart from its base color.
+ *
+ * @param {object} row Surface layer.
+ * @returns {boolean} True for a color layer with a pattern or shrubs.
+ */
+function spotted(row)
+{
+	return row.channel !== 'relief' && (row.pattern !== 'none' || row.field === 'shrubs');
 }
 
 export function activate({module})

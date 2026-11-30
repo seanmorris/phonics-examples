@@ -740,8 +740,8 @@ final class GrassShells
 	 * @param SurfaceLayers $layers The surface layers the landscape is drawn with.
 	 * @param float $lift Meters a journey raises this landscape to meet the departure's water. It is added to heights
 	 *   measured from sea level or the beds.
-	 * @return ?array The style, with `layers` listing the followed layers from the bottom up as [1 where grass grows on
-	 *   it or 0, lowest height, highest height, height fade, datum, lowest slope, highest slope, slope fade].
+	 * @return ?array The style, with `layers` listing the followed layers from the bottom up as [how fully grass grows
+	 *   on it from 0 to 1, lowest height, highest height, height fade, datum, lowest slope, highest slope, slope fade].
 	 */
 	public static function clear(?array $style, SurfaceLayers $layers, float $lift = 0.): ?array
 	{
@@ -754,7 +754,7 @@ final class GrassShells
 		{
 			if($row['period'] > 0 || $row['channel'] === 'relief') continue;
 
-			if(!$row['grass'] && $lowest === null) $lowest = count($rows);
+			if(self::grows($row) < 1. && $lowest === null) $lowest = count($rows);
 
 			$rows[] = $row;
 		}
@@ -768,7 +768,7 @@ final class GrassShells
 			$shift = $row['datum'] === 'water' ? 0. : $lift;
 
 			$bands[] = [
-				$row['grass'] ? 1. : 0.
+				self::grows($row)
 				, $row['low'] + $shift
 				, $row['high'] + $shift
 				, $row['fade']
@@ -780,6 +780,20 @@ final class GrassShells
 		}
 
 		return $style + ['layers' => array_slice($bands, -self::MOST_LAYERS)];
+	}
+
+	/**
+	 * Work out how fully grass grows on a layer by its limits alone, past the reach of the mask that follows its
+	 * pattern. Its base and pattern colors count equally when only one of them grows grass.
+	 *
+	 * @param array $row The surface layer.
+	 * @return float 1 when grass grows on both colors, 0 when on neither.
+	 */
+	private static function grows(array $row): float
+	{
+		$spotted = $row['pattern'] !== 'none' || $row['field'] === 'shrubs';
+
+		return $spotted ? ($row['grass'] + $row['patternGrass']) / 2 : (float)$row['grass'];
 	}
 
 	/**

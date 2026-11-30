@@ -2742,7 +2742,10 @@ const LAYER_FIELDS = {
 	, strength: ['Relief strength', 'Sets bump intensity. Zero removes these bumps. Negative values invert them.']
 	, flatten: ['Flatten underlying relief · 0–1', 'At 1, full coverage smooths away all bumps from earlier layers.']
 	, grass: ['Grass grows here'
-		, 'Untick to keep standing grass off this layer. Grass follows the layer by the heights and slopes it covers.'
+		, 'Untick to keep standing grass off this layer. Near the car the grass follows the ground the layer shows.'
+	]
+	, patternGrass: ['Grass grows on the pattern color'
+		, 'Untick to keep grass off the pattern color, such as bare earth between bushes, while the base color keeps it.'
 	]
 };
 
@@ -2969,7 +2972,7 @@ function materialEditor(frame, push, status)
 
 				widget = `<select ${attrs}>${options.join('')}</select>`;
 			}
-			else if(key === 'grass')
+			else if(key === 'grass' || key === 'patternGrass')
 				return `<div class="surface-field"><label class="terrain-check"><input ${attrs} type="checkbox"`
 					+ `${row[key] ? ' checked' : ''}>${label}</label><small id="${id}">${help}</small></div>`;
 			else
@@ -3021,7 +3024,7 @@ function materialEditor(frame, push, status)
 			? 'Length of downhill streaks relative to their spacing.'
 			: LAYER_FIELDS.patternStretch[1];
 
-		show(['patternColor'], color && (pattern || field('field').value==='shrubs'));
+		show(['patternColor', 'patternGrass'], color && (pattern || field('field').value==='shrubs'));
 		show(['patternAmount','patternScale','patternStretch'], pattern);
 
 		show(['mask', 'parent', 'datum', 'opacity'], index>0);

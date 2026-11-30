@@ -381,9 +381,18 @@ final class MaterialShader
 
 			// The grass mask follows the ground the layers show, so a layer of relief alone has no say.
 			if($row['channel'] !== 'relief')
-			$glsl[] = "#ifdef WRITE_GRASS_MASK\nmaterialGrass="
-				. ($i === 0 ? 'mix(1.,uLayerGrass[i],visible)' : 'mix(materialGrass,uLayerGrass[i],amount)')
-				. ";\n#endif";
+			{
+				// The base and pattern colors each say whether grass grows, in the share each shows. Shrubs show some
+				// of the pattern color everywhere.
+				$share = $row['field'] === 'shrubs' ? '(.55+.45*pattern)' : 'pattern';
+				$grass = $pattern === '0.' && $row['field'] !== 'shrubs'
+					? 'uLayerGrass[i]'
+					: "mix(uLayerGrass[i],uLayerPatternGrass[i],$share)";
+
+				$glsl[] = "#ifdef WRITE_GRASS_MASK\nmaterialGrass="
+					. ($i === 0 ? "mix(1.,$grass,visible)" : "mix(materialGrass,$grass,amount)")
+					. ";\n#endif";
+			}
 
 			if(!$chart)
 			{
