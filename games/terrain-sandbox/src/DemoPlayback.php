@@ -97,6 +97,7 @@ final class DemoPlayback
 			$s->setStars(new \TerrainPhonics\Starfield(...$stars));
 		$s->mode = $frame['mode'];
 		$s->camera = $frame['camera'];
+		$s->replayJourneyLight($frame);
 		$s->jetView = ($frame['flags'] & 1) ? 'cockpit' : 'chase';
 		$s->jetMap = $s->carMap = (bool)($frame['flags'] & 2);
 		$s->jetWideMap = $s->carWideMap = (bool)($frame['flags'] & 4);

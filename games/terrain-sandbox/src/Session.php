@@ -341,6 +341,69 @@ final class Session
 	/** Optional renderer preparation for an incoming journey window. */
 	public ?\Closure $prepareJourneyFork = null, $prepareJourneyArrival = null, $cancelJourneyArrival = null;
 	private ?Atmosphere $arrivalSky = null;
+	private ?JourneyClimate $climate = null, $buildingClimate = null;
+	private array $journeyArrivals = [];
+	public function journeyArrivals(): array { return $this->journeyArrivals; }
+	private array $climateEntry = [], $climatePosition = [], $climateState = [];
+	public function journeyClimate(): ?JourneyClimate { return $this->climate; }
+
+	private static function climateIds(?JourneyNetwork $network, int $destinations): array
+	{
+		return $network ? $network->order : ['W', ...JourneyClimate::exits($destinations)];
+	}
+
+	private function installClimate(?JourneyClimate $climate): void
+	{
+		$this->climate=$climate;
+		$this->climatePosition=$this->climateState=[];
+		$this->climateEntry=$climate?->entrance($this->square ?? 'W',$this->network,$this->journeyArrivals) ?? [];
+	}
+
+	private function climateAt(float $x,float $z): array
+	{
+		$r=$this->landscape->recipe();
+		$id=$this->square ?? 'W';
+		$exits=$this->network?->nodes[$id]['exits'] ?? JourneyClimate::exits(count($r['join']['destinations'] ?? []));
+		return $this->climate->at($id,$exits,$r,$this->climateEntry,$x,$z);
+	}
+
+	/** These lighting uniforms can follow a recorded position without rebuilding atmospheric scattering tables. */
+	public function replayJourneyLight(array $frame): void
+	{
+		if(!$this->climate) return;
+		[$x,,$z]=$frame['camera']->position;
+		if($frame['mode']==='car') { $x=$frame['vehicle']['x']; $z=$frame['vehicle']['z']; }
+		$this->applyJourneyLight($this->climateAt($x,$z));
+	}
+
+	private function applyJourneyLight(array $state): void
+	{
+		foreach(JourneyClimate::LIGHT as $key=>$_)
+			if($this->settings[$key]!=$state[$key]) $this->setting($key,$state[$key]);
+	}
+
+	private function sampleClimate(): void
+	{
+		if(!$this->climate) return;
+		[$x,,$z]=$this->camera->position;
+		if($this->mode==='car') {
+			$car=$this->car->state(); $x=$car['x']; $z=$car['z'];
+		}
+		if($this->climatePosition===[$x,$z]) return;
+		$this->climatePosition=[$x,$z];
+		$state=$this->climateAt($x,$z);
+		if($state===$this->climateState) return;
+		$this->climateState=$state;
+		$this->applyJourneyLight($state);
+		if($this->settings['azimuth']!=$state['azimuth'] || $this->settings['elevation']!=$state['elevation']) {
+			$this->settings['azimuth']=$state['azimuth']; $this->settings['elevation']=$state['elevation'];
+			$this->sun(); $this->dirty=true;
+		}
+		if($this->settings['starBrightness']!=$state['starBrightness'] || $this->settings['starTwinkle']!=$state['starTwinkle']
+			|| $this->settings['shootingStars']!=$state['shootingStars'])
+			$this->setStars(new Starfield($state['starBrightness'],$state['starTwinkle'],$state['shootingStars']));
+		$this->weather->edit(array_diff_key($state,JourneyClimate::SKY),$this->time);
+	}
 	private int $materialReply = 0;
 	private int $atmosphereReply = 0;
 	private string $atmosphereOrigin = 'preset';
@@ -811,12 +874,16 @@ final class Session
 				$this->buildingNetwork=null;
 				$this->journeyBuildPhase=null; $this->journeyBuildProgress=null;
 				$previous = $this->landscape->recipe()['preset'];
+				$arrivals=$this->boardingStage!==null ? $this->journeyArrivals : [];
 				$this->replace($next,$this->driveHighways);
+				$this->journeyArrivals=$arrivals;
 				$this->network=$network; $this->square=$this->boardingStage ?? $network?->start;
 				$this->journeyViews=$this->preparedViews;
 				$this->course = new Course($this->gateShapes);
 				$this->surfaceLayers = $this->materialPreset = $this->paint = $this->grassSetting = null;
-				$this->switchPresetLook($previous,$next->recipe()['preset']);
+				$this->switchPresetLook($previous,$next->recipe()['preset'],$this->boardingStage!==null && $this->buildingClimate!==null);
+				$this->installClimate($this->buildingClimate);
+				$this->buildingClimate=null;
 				$this->preparing = false;
 				$pose=null;
 				if($this->boardingCheckpoint) [$this->journeySigns,$pose]=$this->boardingCheckpoint;
@@ -1053,7 +1120,8 @@ final class Session
 			$motion = $this->systems->registry->get($this->viewedRacer(), RacerMotion::class);
 			$motion->publish($before, $after);
 		}
-		if($this->settings['clock'])
+		if($this->climate) $this->sampleClimate();
+		elseif($this->settings['clock'])
 		{
 			$this->settings['azimuth'] = fmod($this->settings['azimuth'] + $seconds * .2, 360);
 			$this->settings['elevation'] = sin($this->time / 120) * 55 + 8;
@@ -1922,10 +1990,11 @@ final class Session
 	}
 
 	/** Keep authored colors and lighting when moving between preset defaults. */
-	private function switchPresetLook(string $previous, string $next): void
+	private function switchPresetLook(string $previous, string $next, bool $keepSky=false): void
 	{
-		if($this->atmosphereOrigin === 'preset') $this->usePresetAtmosphere($next);
+		if(!$keepSky && $this->atmosphereOrigin === 'preset') $this->usePresetAtmosphere($next);
 		$changes = $this->presetLookChanges($previous, $next);
+		if($keepSky) $changes=array_diff_key($changes,self::SKY_DEFAULTS);
 		if(!$changes) return;
 		$this->setTerrainAppearance(new TerrainAppearance($changes + $this->settings));
 		$this->setWaterAppearance(new WaterAppearance($changes + $this->settings));
@@ -2160,7 +2229,10 @@ final class Session
 					throw new \InvalidArgumentException('Select a departure and one or two destinations.');
 				$network=isset($action['network']) ? new JourneyNetwork($action['network']) : null;
 				$span=$action['span'] ?? 16384;
+				$climate=isset($action['climate'])
+					? new JourneyClimate($action['climate'],self::climateIds($network,count($east))) : null;
 				$next = new Landscape($network ? $network->recipe($network->start,$span) : JourneyRoad::recipe($west,$east,$span));
+				$this->buildingClimate=$climate;
 				$this->buildingNetwork=$network;
 				$views=null;
 				if($this->surveyedDeparture && $this->surveyedPlan===$network?->plan && $this->surveyedDeparture->recipe() === $next->recipe()) {
@@ -2200,6 +2272,16 @@ final class Session
 					}
 				})();
 				break;
+			case 'journey-climate':
+				$r=$this->landscape->recipe();
+				if(($action['generation'] ?? null)!==$this->generation || $this->preparing || (!$this->network && !isset($r['join']))) break;
+				$climate=isset($action['climate']) ? new JourneyClimate($action['climate'],
+					self::climateIds($this->network,count($r['join']['destinations'] ?? []))) : null;
+				$this->installClimate($climate);
+				$this->sampleClimate();
+				$this->message=$climate ? 'Journey weather applied.' : 'Journey weather boundaries disabled.';
+				$this->dirty=true;
+				break;
 			case 'journey-take-wheel':
 				if($this->journeyDriver) {
 					$this->journeyDriver=null; $this->dirty=true;
@@ -2228,7 +2310,7 @@ final class Session
 				$this->discardOnward();
 				$highways=$this->driveHighways;
 				$next=new Landscape($highways->recipe($stage));
-				$this->buildingNetwork=$this->network;
+				$this->buildingNetwork=$this->network; $this->buildingClimate=$this->climate;
 				$this->boardingStage=$stage; $this->boardingFork=$fork; $this->boardingCPU=$cpu;
 				$this->preparing=true;
 				$this->message="Opening stage {$stage}…";
@@ -2781,7 +2863,7 @@ final class Session
 		yield from ($this->prepareJourneyFork)($recipes);
 		foreach($recipes as $recipe) {
 			$preset = $recipe['preset'];
-			if(!isset($this->forkSkies[$preset]))
+			if(!$this->climate && !$this->buildingClimate && !isset($this->forkSkies[$preset]))
 				$this->forkSkies[$preset] = yield from $this->prepareJourneySky($node['preset'], $preset);
 		}
 	}
@@ -2835,6 +2917,7 @@ final class Session
 			$this->discardOnward();
 			$this->nextSquare=$child;
 			if(!$this->network->nodes[$child]['exits']) {
+				$this->journeyArrivals[$child]=$this->square;
 				$this->message="Reached $child, the final square on this route.";
 				$this->dirty=true;
 				return;
@@ -2858,7 +2941,7 @@ final class Session
 						$camera->position[1] += $shift[1];
 						$camera->position[2] += $carZ - $pose['z'];
 						yield from JourneyRoad::prepareContact($next, $carX, $carZ);
-						$this->arrivalSky = yield from $this->prepareJourneySky($recipe['preset'], $next->recipe()['preset']);
+						if(!$this->climate) $this->arrivalSky = yield from $this->prepareJourneySky($recipe['preset'], $next->recipe()['preset']);
 						yield from ($this->prepareJourneyArrival)($next, $camera);
 						yield from $this->roadEditor->prepareCatalog($next);
 					}
@@ -2900,7 +2983,10 @@ final class Session
 		$clock=$this->journeyClock;
 		$marks=$this->skidMarks;
 		$signs=$this->onwardSigns;
+		$climate=$this->climate;
+		$arrivals=$this->journeyArrivals; $arrivals[$child]=$this->square;
 		$this->replace($next,$this->driveHighways);
+		$this->journeyArrivals=$arrivals;
 		$this->journeySigns=$signs;
 		$this->skidMarks=$marks; $marks->translate($shift);
 		$this->journeyClock=$clock;
@@ -2909,8 +2995,9 @@ final class Session
 		$this->network=$network; $this->square=$child; $this->mode='car';
 		$this->course=new Course($this->gateShapes);
 		$this->surfaceLayers=$this->materialPreset=$this->paint=$this->grassSetting=null;
-		$this->switchPresetLook($before['preset'],$next->recipe()['preset']);
-		if($sky) $this->atmosphere->usePreparedOptics($sky);
+		$this->installClimate($climate);
+		$this->switchPresetLook($before['preset'],$next->recipe()['preset'],$climate!==null);
+		if($sky && !$climate) $this->atmosphere->usePreparedOptics($sky);
 		$this->weather->translate($shift[0],$shift[2],$this->time);
 		$this->car->translate($shift,$next,$this->water->level());
 		foreach($shift as $axis=>$d) $this->camera->position[$axis]+=$d;
@@ -2918,6 +3005,7 @@ final class Session
 		$this->airPatrol = new AirPatrol;
 		$this->tireDust = new TireDust;
 		$this->skidMarks->lift();
+		$this->sampleClimate();
 		$this->message="Driving through $child."; $this->dirty=true;
 		if($this->prepareJourneyFork) $this->forkWork = $this->prepareExits($this->driveHighways, $child);
 		if($cpu) $this->startJourneyDriver();
@@ -3033,6 +3121,7 @@ final class Session
 		$this->lamps->reset();
 		$this->mode = 'car'; $this->paused = false; $this->boarding++;
 		$this->chase->board($this->camera,$this->car->state(),$this->landscape);
+		$this->sampleClimate();
 		$this->message = $checkpoint ? 'Driving from the selected checkpoint.' : ($fork ? 'Choose either branch at the fork.' : ($this->square===null
 			? 'Drive east to the landscape junction.' : "Driving from the west edge of {$this->square}."));
 		if($cpu) $this->startJourneyDriver();
@@ -3299,6 +3388,8 @@ final class Session
 		$this->driveHighways=$highways;
 		$this->journeySigns = new JourneySigns;
 		$this->journeyClock = null;
+		$this->journeyArrivals=[];
+		$this->installClimate(null);
 		$this->discardOnward(); $this->network=null; $this->square=null; $this->journeyViews=[];
 		$this->cancelPick(); $this->carSearch = null;
 		$this->draft?->close(); $this->draft = null;
@@ -3409,7 +3500,7 @@ final class Session
 			$this->roadWork = null;
 			$this->journeyBuildPhase = null; $this->journeyBuildProgress=null;
 			$this->boardingCheckpoint=null; $this->boardingStage=null; $this->boardingFork=$this->boardingCPU=false;
-			$this->buildingNetwork = null;
+			$this->buildingNetwork = null; $this->buildingClimate=null;
 			$this->preparing = false;
 			$this->roadEditor->applyResult($error->getMessage());
 			throw $error;
@@ -3499,8 +3590,10 @@ final class Session
 		if($this->grassSetting) $document['grass']=$this->grassSetting;
 		if($this->journeyViews) $document['journeyViews']=$this->journeyViews;
 		if($balls=$this->balloons->beachBalls->states()) $document['beachBalls']=$balls;
+		if($this->climate) $document['journeyClimate']=$this->climate->plan();
 		if($this->network) {
 			$document['journeyNetwork']=['plan'=>$this->network->plan,'square'=>$this->square];
+			if($this->journeyArrivals) $document['journeyNetwork']['arrivals']=$this->journeyArrivals;
 			if(!isset($this->landscape->recipe()['join']) && $this->driveHighways->version===1)
 				$document['journeyNetwork']['version']=1;
 		}
@@ -3678,7 +3771,7 @@ final class Session
 					|| max(abs($view[0]),abs($view[1]))>$candidate->recipe()['worldSize']/2 || !is_finite((float)$view[2]))
 					throw new \InvalidArgumentException('Invalid saved overlook coordinates.');
 			}
-			$network=null; $square=null;
+			$network=null; $square=null; $climate=null;
 			if(isset($data['journeyNetwork'])) {
 				$network=new JourneyNetwork($data['journeyNetwork']['plan'] ?? '');
 				$square=$data['journeyNetwork']['square'] ?? '';
@@ -3692,6 +3785,12 @@ final class Session
 			if(!is_array($position) || !array_is_list($position) || count($position) !== 3 || count(array_filter($position, 'is_numeric')) !== 3
 				|| count(array_filter(array_map('floatval', $position), 'is_finite')) !== 3)
 			throw new \InvalidArgumentException('Invalid saved camera position.');
+			if(isset($data['journeyClimate'])) {
+				$r=$candidate->recipe();
+				if(!$network && !isset($r['join'])) throw new \InvalidArgumentException('Journey weather requires a journey.');
+				$climate=new JourneyClimate($data['journeyClimate'],self::climateIds($network,count($r['join']['destinations'] ?? [])));
+			}
+			$arrivals=JourneyClimate::checkedArrivals($data['journeyNetwork']['arrivals'] ?? [],$network);
 			$yaw = $data['camera']['yaw'] ?? 0; $pitch = $data['camera']['pitch'] ?? -.25;
 			if(!is_numeric($yaw) || !is_numeric($pitch) || !is_finite((float)$yaw) || !is_finite((float)$pitch))
 			throw new \InvalidArgumentException('Invalid saved camera direction.');
@@ -3714,6 +3813,8 @@ final class Session
 		}
 		$this->replace($candidate,$highways);
 		$this->network=$network; $this->square=$square; $this->journeyViews=$views;
+		$this->journeyArrivals=$arrivals;
+		$this->installClimate($climate);
 		$this->balloons = $balloons;
 		$this->weather->restore($weather,$this->time);
 		$this->atmosphere->setLayers($air->rows);
@@ -3848,6 +3949,7 @@ final class Session
 			$this->race->resume($this->course,$events['race'],$this->time,$this->mode,$this->boarding,$events['raceDistance'] ?? 0.);
 		$source->playhead=null; $source->held=false;
 		$this->alternateTake=$source;
+		$this->replayJourneyLight($frame);
 		$child->continueWorld($this);
 		$this->demo=$child;
 		$this->keys=[]; $this->pad=self::NO_PAD;

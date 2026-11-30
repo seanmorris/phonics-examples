@@ -97,6 +97,7 @@ function markup(options)
 	<button type="button" data-rename-stage disabled>Rename</button></div>
 	<button type="button" data-network-only data-delete-stage hidden>Remove stage</button></div></div>
 	<footer><span data-map-status role="status"></span><button type="button" data-survey-road hidden>Preview roads</button></footer></div>
+	<details data-journey-climate></details>
 	<p class="terrain-note" data-journey-error role="status"></p>
 
 	<details data-network-only hidden><summary>Route text</summary><div class="journey-source"><label class="terrain-field">Squares and exits
@@ -186,7 +187,7 @@ const serialize = nodes => Object.entries(nodes).map(
 	([id,node]) => id + ' ' + node.preset + (node.exits.length ? ' -> ' + node.exits.join(',') : '')
 ).join('\n');
 
-function mount(frame, canvas, signal, roadMap)
+function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, send)
 {
 
 	const tab = frame.querySelector('[data-tab-panel=journey]'), el = s => tab.querySelector(s);
@@ -224,6 +225,56 @@ function mount(frame, canvas, signal, roadMap)
 	const network = () => layout.value==='network';
 
 	const name = id => id + ' · ' + (names.get(nodes[id]?.preset) ?? id);
+
+	let activeClimate = false, arrivals = {};
+
+	function parentStage(id)
+	{
+		if(!network()) return id==='W' ? null : 'W';
+
+		const parent = arrivals[id];
+
+		if(activeNetwork?.plan===source.value && nodes[parent]?.exits.includes(id)) return parent;
+
+		return Object.keys(nodes).find(key => nodes[key].exits.includes(id));
+	}
+
+	const climateIds = () => network() ? Object.keys(nodes) : ['W', ...(layout.value==='divide' ? ['L','R'] : ['E'])];
+
+	const climate = climateModule.mount(el('[data-journey-climate]'), map, signal, () => {
+		const ids = network() ? [stage,...(nodes[stage]?.exits ?? [])].filter(id => nodes[id]) : climateIds();
+		const labels = ['Departure', ids.length===3 ? 'Left fork' : 'Destination', 'Right fork'];
+
+		const boxes = current?.pins.map(([x,y], i) => ({
+			id: [request.params.stage ?? 'W',...request.exits][i]
+			, x
+			, y
+			, width: request.params.span/current.extent
+		})) ?? [];
+
+		return {
+			layout: layout.value
+			, squares: ids.map((id, i) => [id, network() ? name(id) : labels[i]])
+			, parent: parentStage
+			, status: state
+			, schema: climateSchema()
+
+			, matches: Boolean(driveSelection(false))
+			, active: activeClimate
+			, boxes
+			, draw: redrawClimate
+			, apply: () => send(
+				{type: 'journey-climate', generation: state.generation, climate: climate.plan(climateIds())}
+			)
+		};
+	});
+
+	function redrawClimate()
+	{
+		for(const card of thumbnails) card.key = null;
+		draw();
+		queueThumbnails();
+	}
 
 	const show = (selector, yes) => {for(const node of tab.querySelectorAll(selector))node.hidden = !yes;};
 
@@ -412,7 +463,7 @@ function mount(frame, canvas, signal, roadMap)
 
 	function change(edit)
 	{
-		history.push({plan: source.value,stage,nodes: structuredClone(nodes)});
+		history.push({plan: source.value,stage,nodes: structuredClone(nodes),climate: climate.plan(climateIds())});
 
 		if(history.length>30) history.shift();
 
@@ -480,6 +531,7 @@ function mount(frame, canvas, signal, roadMap)
 				, {preset: n.preset,exits: n.exits.map(exit => exit===old ? next : exit)}
 			]));
 
+			climate.rename(old, next);
 			stage = next;
 		});
 	});
@@ -487,6 +539,7 @@ function mount(frame, canvas, signal, roadMap)
 	on(remove, 'click', () => change(() => {
 		const gone = stage;
 		delete nodes[gone];
+		climate.remove(gone);
 
 		for(const n of Object.values(nodes)) n.exits = n.exits.filter(x => x!==gone);
 		stage = Object.keys(nodes)[0];
@@ -500,6 +553,8 @@ function mount(frame, canvas, signal, roadMap)
 		stage = previous.stage;
 		nodes = previous.nodes;
 		publishEdit(previous.plan);
+		climate.restore(previous.climate, layout.value);
+		redrawClimate();
 		undo.disabled = !history.length;
 	});
 
@@ -706,6 +761,24 @@ function mount(frame, canvas, signal, roadMap)
 		}
 
 		if(path)stroke(path);
+
+		const ids = [route.params.stage ?? 'W',...route.exits];
+		ctx.strokeStyle = '#74e8ff';
+		ctx.lineWidth = 1.5/scale;
+		ctx.setLineDash([4/scale,3/scale]);
+
+		entry.pins.forEach(([u,v], i) => {
+			const centerZ = (v-.5)*entry.extent;
+
+			for(const row of climate.markers(ids[i]))
+			{
+				const boundaryX = (u-.5)*entry.extent+(row.at/100-.5)*span;
+				ctx.beginPath();
+				ctx.moveTo(boundaryX, centerZ-span/2);
+				ctx.lineTo(boundaryX, centerZ+span/2);
+				ctx.stroke();
+			}
+		});
 
 		ctx.restore();
 	}
@@ -943,6 +1016,8 @@ function mount(frame, canvas, signal, roadMap)
 
 	function refresh()
 	{
+		climate.sync();
+
 		if(panel.open && !tab.hidden)
 		{
 			if(networkDirty) renderNetwork();
@@ -1125,6 +1200,9 @@ function mount(frame, canvas, signal, roadMap)
 	{
 		const previous = state, oldPlan = activeNetwork, wasBusy = busy;
 		state = next;
+
+		if(next.journeyArrivals) arrivals = next.journeyArrivals;
+
 		activeNetwork = plan;
 		busy = Boolean(building);
 		const roads = roadMap(), roadsChanged = roads!==lastRoadMap;
@@ -1181,6 +1259,9 @@ function mount(frame, canvas, signal, roadMap)
 
 	return {
 		validated
+		, climatePlan: () => climate.plan(climateIds())
+
+		, restoreClimate(plan, mode){activeClimate = Boolean(plan); climate.restore(plan, mode); redrawClimate();}
 		, layoutChanged
 		, sync
 		, receive

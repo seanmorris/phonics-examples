@@ -1,0 +1,69 @@
+<?php
+declare(strict_types=1);
+require dirname(__DIR__).'/autoload.php';
+require dirname(__DIR__,3).'/packages/terrain-phonics/autoload.php';
+use TerrainPhonics\{JoinedTerrain,Landscape,Starfield,Weather};
+use TerrainSandbox\{JourneyClimate,JourneyNetwork,JourneyRoad,Session};
+
+function checkClimate(bool $ok,string $why): void { if(!$ok) throw new RuntimeException($why); }
+function closeClimate(float $a,float $b): bool { return abs($a-$b)<1e-8; }
+$clear=['azimuth'=>350.,'elevation'=>25.,'exposure'=>1.,'skyLight'=>1.,'nightGlow'=>.4]
+	+ Starfield::DEFAULTS + array_intersect_key(Weather::DEFAULTS,JourneyClimate::WEATHER+['kind'=>true]);
+$rain=['azimuth'=>10.,'exposure'=>2.]+Weather::PRESETS['rain']+$clear;
+$snow=Weather::PRESETS['snow']+$rain;
+$row=static fn($at,$state)=>['at'=>$at,'state'=>$state];
+$plan=['initial'=>$clear,'stages'=>['A'=>[$row(50,$rain)],'B'=>[$row(80,$snow)],'C'=>[$row(20,$clear)]]];
+$net=new JourneyNetwork("A rolling-prairie -> B,C\nB canyon -> D\nC mountain -> D\nD coast");
+$climate=new JourneyClimate($plan,$net->order);
+$span=16384;
+$r=(new Landscape($net->recipe('A',$span)))->recipe();
+$west=-$r['worldSize']/2;
+$from=$climate->entrance('A',$net);
+$sample=fn($x,$z=0.)=>$climate->at('A',['B','C'],$r,$from,$x,$z);
+$mid=$sample($west+.25*$span);
+checkClimate(closeClimate($mid['azimuth'],0.) && closeClimate($mid['exposure'],1.5) && closeClimate($mid['intensity'],50.),'Midpoint takes shortest sun arc and fades in rain.');
+checkClimate($sample($west-50)===$from && $sample($west+.7*$span)===$sample($west+.5*$span),'Endpoint conditions hold.');
+checkClimate($sample($west+.25*$span)===$mid,'Driving back reproduces the conditions for that location.');
+[$origin,$left,$right]=JoinedTerrain::origins($span,2);
+$x=$left[0]-.1*$span; // 40% along B, halfway through rain to snow.
+$faded=$sample($x,$left[1]);
+checkClimate(closeClimate($faded['intensity'],0.),'Particle type changes with precipitation faded out.');
+checkClimate($sample($x,$right[1])['kind']==='none','Forks have independent weather.');
+$arrivals=['B'=>'A'];
+$shift=$net->translation('A','B',$r);
+$br=(new Landscape($net->recipe('B',$span)))->recipe();
+checkClimate($climate->at('B',['D'],$br,$climate->entrance('B',$net,$arrivals),$x+$shift[0],$left[1]+$shift[2])===$faded,'Rebasing the same physical point leaves the sky and weather unchanged.');
+$arrivals['D']='B';
+checkClimate($climate->entrance('D',$net,$arrivals)['kind']==='snow','Rejoin inherits the traveled arm.');
+$arrivals['C']='A';
+$arrivals['D']='C';
+$copy=new JourneyClimate($climate->plan(),$net->order);
+$arrivals=JourneyClimate::checkedArrivals($arrivals,$net);
+checkClimate($copy->entrance('D',$net,$arrivals)['kind']==='none','Saved rejoin remembers the other arm.');
+$session=new Session(JourneyRoad::recipe('coast',['canyon'],$span));
+$direct=['initial'=>$clear,'stages'=>['W'=>[$row(50,$rain)]]];
+$action=['type'=>'journey-climate','generation'=>$session->generation,'climate'=>$direct];
+$session->camera->position=[$west+.25*$span,40.,0.];
+$session->input(['actions'=>[$action]],0.,1.);
+checkClimate(closeClimate($session->settings['exposure'],1.5) && closeClimate($session->weather->controls()['coverage'],44.),'Applying a plan updates the running renderer and weather.');
+$invalid=$action; $invalid['climate']['stages']['W'][]=$row(50,$snow);
+$session->input(['actions'=>[$invalid]],0.,1.);
+checkClimate(count($session->journeyClimate()->stages['W'])===1,'Invalid edit leaves the active journey intact.');
+$doc=$session->save();
+$loaded=new Session;
+$loaded->load($doc);
+checkClimate($loaded->journeyClimate()->plan()===$session->journeyClimate()->plan(),'Save and load round trip.');
+$tape=$session->demo;
+$tape->start($session);
+$session->camera->position[0]=$west+.45*$span;
+$session->step(.04);
+$tape->capture($session,true);
+$tape->finish();
+$recorded=json_decode($tape->export(),true,flags:JSON_THROW_ON_ERROR);
+checkClimate(count($recorded['worlds'])===1,'Continuous lighting must not serialize a new world per frame.');
+$loaded->replayJourneyLight($tape->frame($tape->duration()));
+checkClimate(abs($loaded->settings['exposure']-$session->settings['exposure'])<1e-6
+	&& $loaded->settings['exposure']>1.9,'Seeking a demo restores the light for the recorded position.');
+$session->input(['actions'=>[['climate'=>null]+$action]],0.,1.);
+checkClimate(!isset(json_decode($session->save(),true)['journeyClimate']),'Disabling restores the ordinary save format.');
+echo "Journey climate passed.\n";

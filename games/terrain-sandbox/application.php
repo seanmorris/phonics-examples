@@ -42,6 +42,7 @@ use TerrainSandbox\SpeedSeeker;
 
 $app = new Context;
 $music = new BackgroundMusic($app);
+$app->browser(__DIR__ . '/browser/journey-climate.mjs');
 $app->browser(__DIR__ . '/browser/journey-editor.mjs');
 $app->browser(__DIR__ . '/browser/grass-editor.mjs');
 $app->browser(__DIR__ . '/browser/game.mjs');
@@ -104,6 +105,8 @@ $hiddenGates = [];
 $pendingEdit = null;
 $lastStatus = 0.0;
 $lastJourneyPlan = null;
+$lastClimate = null;
+$lastArrivals = [];
 $lastRender = null;
 $drawIntervalMs = null;
 $lastRenderedTime = -1.0;
@@ -143,6 +146,7 @@ $reducedMotion = false;
 (vrzno_env('terrainSurface'))(json_encode(['masks'=>TerrainPhonics\SurfaceLayers::MASKS,'fields'=>TerrainPhonics\SurfaceLayers::FIELDS,
 	'relief'=>TerrainPhonics\SurfaceLayers::RELIEF,'channels'=>TerrainPhonics\SurfaceLayers::CHANNELS,
 	'patterns'=>TerrainPhonics\SurfaceLayers::PATTERNS,'limit'=>TerrainPhonics\SurfaceLayers::LIMIT,
+	'journeyClimate'=>['ranges'=>TerrainSandbox\JourneyClimate::SKY + TerrainSandbox\JourneyClimate::WEATHER,'presets'=>TerrainPhonics\Weather::PRESETS],
 	'air'=>['defaults'=>['top'=>3000 * DisplayUnits::FOOT,'density'=>.3 / DisplayUnits::KM_PER_MILE] + AtmosphereLayers::DEFAULTS,'limit'=>AtmosphereLayers::LIMIT,'maxDensity'=>AtmosphereLayers::MAX_DENSITY,
 		'ceiling'=>$session->atmosphere->uniforms()['atmosphereHeight']],
 	'layerDefaults'=>TerrainPhonics\SurfaceLayers::DEFAULTS,'ranges'=>TerrainPhonics\TerrainAppearance::RANGES
@@ -481,7 +485,7 @@ $liveScene = $scene;
 $playback = null;
 $engine->start(
 	static function(Engine $engine, float $alpha) use (
-		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
+		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastClimate, &$lastArrivals, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
 		&$carLamps, &$carModel, &$spotLights, &$shotAlpha, &$trailRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
 		$pauseMenu, &$displayTerrain, $journeyAtlas, $atlasResult
@@ -728,6 +732,14 @@ $engine->start(
 				if($vehiclePose !== null) $status[$sample['mode']] = $vehiclePose;
 			}
 			// A large route graph crosses the UI bridge only when the active plan changes.
+			if($session->journeyArrivals() !== $lastArrivals) {
+				$lastArrivals = $session->journeyArrivals();
+				$status['journeyArrivals'] = $lastArrivals;
+			}
+			if($session->journeyClimate() !== $lastClimate) {
+				$lastClimate = $session->journeyClimate();
+				$status['journeyClimate'] = $lastClimate?->plan();
+			}
 			if($session->journeyPlan() !== $lastJourneyPlan) {
 				$lastJourneyPlan = $session->journeyPlan();
 				$status['journeyNetwork'] = $lastJourneyPlan === null ? null

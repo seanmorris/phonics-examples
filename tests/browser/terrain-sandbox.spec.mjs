@@ -5781,3 +5781,56 @@ test('a Journey layer plots its own square and jumps to its surveyed checkpoints
 
 	await expect.poll(() => page.evaluate(wiped)).toBe(true);
 });
+
+test('journey weather boundaries can be plotted, applied and restored', async({page}) => {
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	const doc = fixture();
+	const r = doc.landscape.recipe;
+	r.worldSize = 16384;
+	r.join = {version: 2, span: 16384, destinations: [{...r,preset: 'canyon'}]};
+	doc.camera.position = [-14336,200,0];
+	await load(page, doc);
+	await labPage(page, 'Journey');
+
+	const editor = page.locator('[data-journey-climate]');
+	await editor.locator('summary').click();
+	await editor.locator('[data-enable]').check();
+	const elevation = editor.locator('[data-field=elevation]');
+	await elevation.fill('10');
+	await elevation.press('Tab');
+
+	await editor.locator('[data-add]').click();
+	await editor.locator('[data-position]').fill('50');
+	await editor.locator('[data-position]').press('Tab');
+	await elevation.fill('30');
+	await elevation.press('Tab');
+	await editor.locator('[data-preset]').selectOption('rain');
+	await editor.locator('[data-apply]').click();
+	await expect.poll(async() => (await status(page)).settings.elevation).toBeCloseTo(20);
+	await expect.poll(async() => (await status(page)).weather.controls.coverage).toBeCloseTo(44);
+	const generation = (await status(page)).generation;
+
+	await expect(page.locator('[data-pins] button')).toHaveCount(2);
+	await editor.locator('[data-plot]').click();
+	const map = page.locator('[data-journey-map]');
+	const rect = await map.boundingBox();
+	await map.click({position: {x: rect.width*.83, y: rect.height*.52}});
+	await expect(editor.locator('[data-square]')).toHaveValue('E');
+	await expect(editor.locator('[data-position]')).toBeVisible();
+	await editor.locator('[data-preset]').selectOption('snow');
+	await editor.locator('[data-apply]').click();
+	await expect.poll(async() => (await status(page)).message).toBe('Journey weather applied.');
+
+	const saved = await save(page);
+	expect(saved.journeyClimate.stages.E[0].state.kind).toBe('snow');
+	expect(saved.journeyClimate.stages.W[0].state.elevation).toBe(30);
+	expect((await status(page)).generation).toBe(generation);
+
+	await load(page, saved);
+	await labPage(page, 'Journey');
+	await expect(editor.locator('[data-enable]')).toBeChecked();
+	await editor.locator('[data-square]').selectOption('E');
+	await editor.locator('[data-stop]').selectOption('0');
+	await expect(editor.locator('[data-preset]')).toHaveValue('snow');
+});

@@ -1009,7 +1009,17 @@ export function activate({module, canvas, session, services})
 				journeyMeter.removeAttribute('value');
 				journeyProgress.textContent = 'Preparing the route before the drive…';
 
-				push({type, west: value('west'), destinations, span: Number(value('span')), ...network});
+				push(
+					{
+						type
+						, west: value('west')
+						, destinations
+						, span: Number(value('span'))
+
+						, climate: planner.climatePlan()
+						, ...network
+					}
+				);
 			}
 			else if(type === 'journey-checkpoint')
 			{
@@ -1058,7 +1068,15 @@ export function activate({module, canvas, session, services})
 	const journeyProgress = frame.querySelector('[data-journey-progress]');
 	const journeyMeter = frame.querySelector('[data-journey-meter]');
 
-	const planner = module.terrainJourneyEditor.mount(frame, canvas, signal, () => module.journeyMap);
+	const planner = module.terrainJourneyEditor.mount(
+		frame
+		, canvas
+		, signal
+		, () => module.journeyMap
+		, module.terrainJourneyClimate
+		, () => surface?.journeyClimate
+		, push
+	);
 
 	// The Grass page names its presets as the Landscape page names the landforms they come from.
 	const presetNames = new Map(
@@ -2048,6 +2066,19 @@ export function activate({module, canvas, session, services})
 				updateJunction();
 			}
 
+			if(loaded && !state.journeySquare && state.recipe.join)
+			{
+				const join = state.recipe.join;
+				junction.value = join.destinations.length===2 ? 'divide' : 'direct';
+				journeyField('span').value = String(join.span);
+				journeyField('west').value = state.recipe.preset;
+				journeyField('east').value = join.destinations[0].preset;
+
+				if(join.destinations[1]) journeyField('south').value = join.destinations[1].preset;
+
+				updateJunction();
+			}
+
 			const demo = state.demo, playing = demo.playhead !== null;
 			const demoStatus = frame.querySelector('[data-demo-status]');
 			demoStatus.hidden = !demo.recording && !playing;
@@ -2199,6 +2230,12 @@ export function activate({module, canvas, session, services})
 			lastGeneration = state.generation;
 			queueLab();
 			planner.sync(state, activeNetwork, journeyRequest);
+
+			if('journeyClimate' in state || loaded)
+				planner.restoreClimate(
+					state.journeyClimate
+					, state.journeySquare ? 'network' : state.recipe.join?.destinations.length===2 ? 'divide' : 'direct'
+				);
 
 			frame.classList.toggle('has-race-clock', Boolean(state.showRaceClock));
 			updateRace(race, state, finishTimer !== null);

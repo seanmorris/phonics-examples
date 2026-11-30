@@ -232,8 +232,14 @@ $s->close();
 // advance, then let the regular input clock finish it without a further driving tick.
 $plan="A karst-bay -> B,C\nB autumn-folds -> E,F\nC yardang-desert -> F,G\nE tepui-highlands\nF chalk-headlands\nG salt-pans";
 $s=new Session;
-$s->input(['actions'=>[['type'=>'journey-build','network'=>$plan]]],0.,1.);
+$sky=array_intersect_key($s->settings,\TerrainSandbox\JourneyClimate::SKY);
+$weather=array_intersect_key($s->weather->controls(),\TerrainSandbox\JourneyClimate::WEATHER+['kind'=>true]);
+$departure=['elevation'=>14.]+$sky+$weather;
+$snow=['elevation'=>-4.]+\TerrainPhonics\Weather::PRESETS['snow']+$departure;
+$climate=['initial'=>$departure,'stages'=>['C'=>[['at'=>20.,'state'=>$snow]]]];
+$s->input(['actions'=>[['type'=>'journey-build','network'=>$plan,'climate'=>$climate]]],0.,1.);
 settleNetwork($s);
+networkCheck($s->settings['elevation']===14.,'Build and drive boards the car under the authored departure sky.');
 $land=$s->landscape;
 $half=$land->recipe()['worldSize']/2;
 [$forkX,$forkZ]=JourneyRoad::entrances($land)['junction'];
@@ -275,6 +281,8 @@ $s->input(['actions'=>['journey-cpu']],0.,1.,0.);
 settleNetwork($s);
 $after=$s->car->state();
 networkCheck($s->landscape === $staged, 'The completed arrival candidate becomes the active stage.');
+networkCheck($s->journeyArrivals()['C']==='A' && $s->settings['elevation']===-4.
+	&& $s->weather->controls()['kind']==='snow','The right fork keeps its authored sky and snow across the handoff.');
 $editor = clone $s->roadEditor;
 $expected = $editor->packet($s);
 $encoded = json_decode($s->roadEditor->encodedPacket($s), true, flags: JSON_THROW_ON_ERROR);
