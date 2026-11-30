@@ -47,14 +47,14 @@ final class SandboxMenu
 	private $audioGet;
 	/** @var callable(string, mixed): bool Sets an audio level or the music track in the page. */
 	private $audioSet;
-	/** @var callable(string): mixed Asks the page to open the Landscape Lab or leave for the examples. */
+	/** @var callable(string): mixed Controls the browser's display and navigation. */
 	private $page;
 
 	/**
 	 * Make a closed menu. Graphics are created on the first draw.
 	 * @param callable(string): mixed $audioGet Page bridge that reads master, music, engine, tires, track or tracks.
 	 * @param callable(string, mixed): bool $audioSet Page bridge that sets one of those.
-	 * @param callable(string): mixed $page Page bridge for lab and quit.
+	 * @param callable(string): mixed $page Page bridge for fullscreen, the Lab and navigation.
 	 */
 	public function __construct(mixed $audioGet, mixed $audioSet, mixed $page)
 	{
@@ -98,6 +98,8 @@ final class SandboxMenu
 		$session->menuRow = $this->menu->isOpen && $id !== null
 			? ['page' => $this->menu->title, 'id' => $id, 'label' => (string)($rows[$id]['label'] ?? $id)]
 			: null;
+		if($session->menuRow !== null && $id === 'fullscreen')
+			$session->menuRow['label'] .= ', ' . $rows[$id]['value'];
 	}
 
 	/**
@@ -113,6 +115,13 @@ final class SandboxMenu
 				'label' => self::SCREENSHOT,
 				'subtext' => 'Hide this menu and the Lab. Esc, B or a tap returns here.',
 				'children' => [],
+			],
+			'fullscreen' => [
+				'label' => 'Fullscreen',
+				'input' => 'output',
+				'disabled' => ($this->page)('fullscreen-state') === 'Unavailable',
+				'get' => fn(): string => (string)($this->page)('fullscreen-state'),
+				'callback' => fn() => ($this->page)('fullscreen'),
 			],
 		];
 		$act = fn(string $label, string $action): array => [

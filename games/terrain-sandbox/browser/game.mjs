@@ -227,7 +227,16 @@ export function activate({module, canvas, session, services})
 
 	const view = shell.measure({observe: stage, dprCap: 1, skipEmpty: true, initial: '[1280,720,1]'});
 	shell.suppressContextMenu();
-	const fullscreen = shell.fullscreen({target: frame});
+	const fullscreenButton = frame.querySelector('[data-action="fullscreen"]');
+
+	const fullscreen = shell.fullscreen({
+		target: frame
+
+		, onChange() {
+			fullscreenButton.disabled = !document.fullscreenEnabled;
+			fullscreenButton.setAttribute('aria-pressed', String(document.fullscreenElement === frame));
+		}
+	});
 
 	let latest = null, keys = {}, values = {}, actions = [], clicks = [], look = [0,0], dragging = null;
 	let lastPointer = null, lastGeneration = -1, lastRoadProjection = '';
@@ -1041,10 +1050,7 @@ export function activate({module, canvas, session, services})
 			}
 			else if(type === 'load') frame.querySelector('[data-file]').click();
 			else if(type === 'demo-file') frame.querySelector('[data-demo-file]').click();
-			else if(type === 'fullscreen')
-			void fullscreen.toggle().catch(error => {
-				status.textContent = error.message;
-			});
+			else if(type === 'fullscreen') void toggleFullscreen();
 			else push(type);
 
 			if(type !== 'load' && type !== 'demo-file') focus();
@@ -1404,7 +1410,8 @@ export function activate({module, canvas, session, services})
 	for(const type of ['click', 'input'])
 	panel.addEventListener(type, ({target}) => {
 		if(latest?.menu && !latest.screenshotView && target.closest('.terrain-section, .lab-foot')
-			&& target.closest('button, input, select, textarea') && !target.closest('[data-action="menu"]')
+			&& target.closest('button, input, select, textarea')
+			&& !target.closest('[data-action="menu"], [data-action="fullscreen"]')
 		) editLab = true;
 	}, {capture: true, signal});
 
@@ -1698,9 +1705,26 @@ export function activate({module, canvas, session, services})
 		return JSON.stringify(packet);
 	});
 
-	// The pause menu's Landscape Lab row opens the panel; Quit leaves for the examples index the header links to.
+	async function toggleFullscreen()
+	{
+		await fullscreen.toggle();
+
+		if(fullscreen.error) status.textContent = fullscreen.error;
+	}
+
+	// The Lab and the in-engine pause menu share the browser's fullscreen state.
 	shell.bridge('terrainPage', command => {
-		if(command === 'lab') panel.open = true;
+		if(command === 'fullscreen-state')
+		{
+			if(fullscreen.active) return 'On';
+
+			if(!document.fullscreenEnabled) return 'Unavailable';
+
+			return fullscreen.error ? 'Press Enter or tap' : 'Off';
+		}
+
+		if(command === 'fullscreen') void toggleFullscreen();
+		else if(command === 'lab') panel.open = true;
 		else if(command === 'online') void module.terrainRaceLobby?.();
 		else if(command === 'quit') location.assign(new URL('../../', location.href));
 	});

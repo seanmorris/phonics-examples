@@ -5324,6 +5324,53 @@ test('the paused Lab keeps its drawer state and leaves room for the menu below a
 	await expect(panel).not.toHaveAttribute('open', '');
 });
 
+test('fullscreen toggles the entire sandbox from the pause menu and keeps play paused', async({page}) => {
+	await page.setViewportSize({width: 960, height: 540});
+	await page.goto('/games/terrain-sandbox/');
+	const view = canvas(page);
+	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	await view.focus();
+	await page.keyboard.press('Escape');
+
+	const row = async() => (await status(page)).menuRow?.id;
+	await expect.poll(row).toBe('resume');
+
+	for(const id of ['screenshot', 'fullscreen'])
+	{
+		await page.keyboard.down('ArrowDown');
+
+		await page.waitForFunction(selected => {
+			const view = document.querySelector('canvas[data-terrain-sandbox]');
+
+			return JSON.parse(view.dataset.terrainSandbox).menuRow?.id === selected;
+		}, id
+		);
+
+		await page.keyboard.up('ArrowDown');
+		// SDL polls held buttons each frame. Let it observe the release before pressing Down again.
+		await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+	}
+
+	const frozen = (await status(page)).time;
+	const labButton = control(page, 'fullscreen');
+
+	const inFullscreen = () => page.locator('.terrain-sandbox').evaluate(frame => document.fullscreenElement === frame);
+
+	for(const active of [true, false])
+	{
+		await page.keyboard.press('Enter', {delay: 100});
+		await expect.poll(inFullscreen).toBe(active);
+		await expect(page.locator('[data-menu-live]')).toHaveText('PAUSED: Fullscreen, ' + (active ? 'On' : 'Off'));
+		await expect(labButton).toHaveAttribute('aria-pressed', String(active));
+
+		expect(await row()).toBe('fullscreen');
+		expect((await status(page)).time).toBe(frozen);
+	}
+
+	await page.keyboard.press('Escape');
+	await expect.poll(async() => (await status(page)).paused).toBe(false);
+});
+
 test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts through the session', async({page}) => {
 	test.setTimeout(slow(360_000));
 	const errors = [];

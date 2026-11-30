@@ -2579,11 +2579,17 @@ expect(in_array('❸ ❶ Speed', TerrainSandbox\ControlHints::entries('jet', 'xb
 // The pause menu offers what suits the mode, sends choices through the session's checks, and hands the world back.
 $audio = ['master' => 80, 'music' => 40, 'engine' => 100, 'tires' => 100, 'track' => 'Off'];
 $pageCommands = [];
+$fullscreen = 'Off';
 $paused = new Session(['worldSize'=>256,'heightScale'=>0,'detailAmplitude'=>0]);
 $pauseMenu = new TerrainSandbox\SandboxMenu(
 	static function(string $name) use (&$audio): mixed { return $name === 'tracks' ? json_encode(['Off', 'Drive']) : $audio[$name]; },
 	static function(string $name, mixed $value) use (&$audio): bool { $audio[$name] = $value; return true; },
-	static function(string $command) use (&$pageCommands): void { $pageCommands[] = $command; }
+	static function(string $command) use (&$pageCommands, &$fullscreen): ?string {
+		if($command === 'fullscreen-state') return $fullscreen;
+		$pageCommands[] = $command;
+		if($command === 'fullscreen') $fullscreen = $fullscreen === 'On' ? 'Off' : 'On';
+		return null;
+	}
 );
 input($paused, ['actions' => ['menu']]);
 expect($paused->menuRequested && !$paused->menu && !$paused->paused, 'Escape or Start asks for the menu');
@@ -2593,6 +2599,18 @@ expect($paused->menu && $paused->paused && $paused->status()['menu'] === true &&
 	&& array_intersect(['car', 'craft', 'jet', 'delivery'], $rows) === ['car', 'craft', 'jet', 'delivery']
 	&& !in_array('fly', $rows, true) && !in_array('race', $rows, true) && array_slice($rows, -6) === ['controls', 'audio', 'settings', 'online', 'lab', 'quit'],
 	'In free flight the menu offers the vehicles and a package run, then controls, audio, settings, online racing, the Lab and Quit');
+$pauseMenu->menu->press('fullscreen');
+$pauseMenu->menu->refresh();
+expect($pauseMenu->menu->value('fullscreen') === 'On' && $pauseMenu->menu->isOpen && $paused->paused,
+	'Fullscreen follows the browser and keeps the game paused');
+$fullscreen = 'Off';
+$pauseMenu->menu->refresh();
+expect($pauseMenu->menu->value('fullscreen') === 'Off', 'A browser exit updates the open menu');
+$paused->demo->playhead = 0.;
+$fullscreen = 'Unavailable';
+expect($pauseMenu->items($paused)['fullscreen']['disabled'], 'The playback menu disables fullscreen when the browser disallows it');
+$fullscreen = 'Off';
+$paused->demo->playhead = null;
 $pauseMenu->menu->press('screenshot');
 $photoTime = $paused->time;
 $paused->step(.25);
@@ -2638,7 +2656,7 @@ expect($audio['track'] === 'Drive' && $audio['engine'] == 55 && $pauseMenu->menu
 $pauseMenu->menu->back();
 $pauseMenu->menu->select('lab');
 $pauseMenu->menu->activate();
-expect($pageCommands === ['lab'] && $pauseMenu->finish($paused) && !$paused->menu && $paused->paused,
+expect($pageCommands === ['fullscreen', 'lab'] && $pauseMenu->finish($paused) && !$paused->menu && $paused->paused,
 	'The Landscape Lab row opens the editor and leaves the world frozen');
 $pauseMenu->open($paused);
 expect($pauseMenu->menu->selected === 'resume', 'Opening the menu again starts on Resume');
@@ -2653,7 +2671,7 @@ expect(array_keys($pauseMenu->menu->rows()) === ['leave', '@back'] && $pauseMenu
 	'Quit asks first, with Quit selected and Back below');
 $pauseMenu->menu->select('leave');
 $pauseMenu->menu->activate();
-expect($pageCommands === ['lab', 'quit'], 'Quit leaves for the examples');
+expect($pageCommands === ['fullscreen', 'lab', 'quit'], 'Quit leaves for the examples');
 $pauseMenu->menu->back();
 $pauseMenu->menu->back();
 expect($pauseMenu->finish($paused) && !$paused->menu && !$paused->paused, 'Back from the top page resumes');
