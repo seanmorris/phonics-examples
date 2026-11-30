@@ -57,6 +57,8 @@ final class GrassShells
 	 * - above: meters above the water at which grass starts and is full.
 	 * - top: absolute heights in meters at which it starts to thin and ends, or null.
 	 * - wind: sway of the tips in meters.
+	 * - cutoff: the share of grass the surface layers must allow for it to grow. Where they allow at least this
+	 *   share, the blades grow full, and where they allow less, none grow. At 0 the blades shorten in proportion.
 	 */
 	public const PRESETS = [
 		'coast' => [
@@ -177,6 +179,7 @@ final class GrassShells
 		, 'above' => [-50., 500.]
 		, 'top' => [-1000., 9000.]
 		, 'wind' => [0., .5]
+		, 'cutoff' => [0., .95]
 	];
 	/** Widest a blade may be as a share of its cell. A wider blade would be cut off at the cell's edge. */
 	public const FILL = .75;
@@ -197,6 +200,7 @@ final class GrassShells
 		, 'above' => [.5, 2.]
 		, 'top' => null
 		, 'wind' => .08
+		, 'cutoff' => 0.
 	];
 	private const VERTEX = <<<'GLSL'
 		#version 300 es
@@ -397,7 +401,7 @@ final class GrassShells
 				tip = uTips[0];
 				grass = uGrass[0];
 				grows = heightBand(0, vGround)*(1. - smoothstep(shade.y, shade.z, steep))
-					*surfaceShare(vec3(vWorld.x, vGround, vWorld.z), steep);
+					*layerCut(0, surfaceShare(vec3(vWorld.x, vGround, vWorld.z), steep));
 				cover = open*grows;
 			} else {
 				// Where landscapes meet, their grasses merge. Each gives its height, shape and color in proportion to
@@ -411,7 +415,7 @@ final class GrassShells
 				for(int r = 0; r < uRegions; r++) {
 					vec4 blades = uBlades[r], tones = uShades[r];
 					float share = weight[r]*blades.w*heightBand(r, vGround)*(1. - smoothstep(tones.y, tones.z, steep))
-						*layerShare(r, vec3(vWorld.x, vGround, vWorld.z), steep);
+						*layerCut(r, layerShare(r, vec3(vWorld.x, vGround, vWorld.z), steep));
 					total += share;
 					kind.yzw += share*blades.yzw;
 					shade.xw += share*tones.xw;
@@ -584,6 +588,13 @@ final class GrassShells
 		uniform vec4 uShades[3]; // light left between the blades, slope where grass thins and ends, tip sway in meters
 		uniform vec3 uTips[3]; // brightness of a full-height blade's tip against the bare ground, per channel
 		uniform vec3 uGrass[3]; // the scene's grass color, which a blade keeps above the snow
+		uniform float uCutoffs[3]; // share of grass the surface layers must allow for it to grow, or 0 to shorten it
+		// Turn the share of grass the surface layers allow into how fully it grows. Past a cutoff the grass grows full
+		// or not at all, with a narrow soft edge between.
+		float layerCut(int region, float share) {
+			float cutoff = uCutoffs[region];
+			return cutoff > 0. ? smoothstep(cutoff - .03, cutoff + .03, share) : share;
+		}
 		// Each landscape's share of a point, as the terrain blends them: west, then northeast, then southeast.
 		vec3 regionWeights(vec2 world) {
 			if(uRegions < 2) return vec3(1., 0., 0.);
@@ -672,7 +683,7 @@ final class GrassShells
 
 		$style += self::DEFAULTS;
 
-		foreach(['height', 'density', 'width', 'root', 'lean', 'wind'] as $key)
+		foreach(['height', 'density', 'width', 'root', 'lean', 'wind', 'cutoff'] as $key)
 		$style[$key] = self::number($style[$key], $key);
 
 		if(!is_array($style['tip']) || !array_is_list($style['tip']) || count($style['tip']) !== 3)
@@ -1021,6 +1032,7 @@ final class GrassShells
 			);
 
 			glUniform3f($p->location("uTips[$index]"), ...$style['tip']);
+			glUniform1f($p->location("uCutoffs[$index]"), $style['cutoff']);
 
 			// The surface layers this landscape's grass grows on or keeps off.
 			$bands = array_slice($style['layers'] ?? [], 0, self::MOST_LAYERS);

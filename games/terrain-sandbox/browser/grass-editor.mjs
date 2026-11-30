@@ -17,6 +17,7 @@ const CONTROLS = [
 	, {key: 'tip', end: 1, label: 'Tip green · %', kind: 'range', step: 1, to: s => 100*s, from: v => v/100}
 	, {key: 'tip', end: 2, label: 'Tip blue · %', kind: 'range', step: 1, to: s => 100*s, from: v => v/100}
 	, {key: 'root', label: 'Light at the roots · %', kind: 'range', step: 1, to: s => 100*s, from: v => v/100}
+	, {key: 'cutoff', label: 'Grass cutoff · %', kind: 'range', step: 1, to: s => 100*s, from: v => v/100}
 	, {
 		key: 'slope'
 		, end: 0
@@ -129,6 +130,10 @@ function markup()
 	<label class="terrain-check terrain-wide"><input type="checkbox" data-grass-top>Thins out high up</label>
 	${control('top')}
 	<h2>Surface layers</h2>
+	<div class="terrain-wide">${control('cutoff')}</div>
+	<p class="terrain-note">Where the layers allow only part of the grass, as on a half-opaque layer or between a
+	pattern's colors, it shortens at 0%. Above 0%, it grows full where they allow at least this share and not at all
+	below it, so its edge follows the layers' patches.</p>
 	<p class="terrain-note" data-grass-layers-note></p>
 	<div class="grass-layers" data-grass-layers></div>`;
 }
@@ -312,7 +317,7 @@ function mount(page, push, labelOf)
 
 		layerNote.textContent = 'Untick a layer to keep the grass off it. Near the car the grass grows where the'
 			+ ' layer showing at each spot allows it, following its patches and edges. Farther out it goes by the'
-			+ ' heights and slopes each layer covers. A layer with a pattern color has a second box for that color,'
+			+ ' heights and slopes each layer covers. A layer with a pattern has a box for each of its two colors,'
 			+ ' such as bare earth between bushes. A layer that repeats in bands is passed over. These boxes are the'
 			+ ' layers\' own, also on the Surface page.';
 
@@ -330,12 +335,18 @@ function mount(page, push, labelOf)
 			return label;
 		};
 
-		layerBox.replaceChildren(...layers.flatMap(row => row.period > 0
-			? [check(row, 'grass', `${row.name} · repeats in bands`)]
-			: [
-				check(row, 'grass', row.name)
-				, ...spotted(row) ? [check(row, 'patternGrass', `${row.name} · pattern color`)] : []
-			]));
+		const boxes = row => {
+			if(row.period > 0) return [check(row, 'grass', `${row.name} · repeats in bands`)];
+
+			if(!spotted(row)) return [check(row, 'grass', row.name)];
+
+			const base = check(row, 'grass', `${row.name} · base color`);
+			const spots = check(row, 'patternGrass', `${row.name} · pattern color`);
+
+			return [base, spots];
+		};
+
+		layerBox.replaceChildren(...layers.flatMap(boxes));
 	};
 }
 

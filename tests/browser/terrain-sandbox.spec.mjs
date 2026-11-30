@@ -3649,7 +3649,7 @@ test(
 		await expect(grass.getByLabel('Height · in')).toHaveValue(String(Number((.3/.0254).toFixed(1))));
 
 		// No grass grows on the coast's sand or snow. A layer that repeats in bands cannot be followed.
-		const sand = grass.getByRole('checkbox', {name: 'Sand', exact: true});
+		const sand = grass.getByRole('checkbox', {name: 'Sand · base color', exact: true});
 		await expect(sand).not.toBeChecked();
 		await expect(grass.getByRole('checkbox', {name: 'Snow', exact: true})).not.toBeChecked();
 		await expect(grass.getByRole('checkbox', {name: 'Grass', exact: true})).toBeChecked();
@@ -3698,15 +3698,26 @@ test(
 		const sandPattern = grass.getByRole('checkbox', {name: 'Sand · pattern color', exact: true});
 		await expect(sandPattern).not.toBeChecked();
 		await expect(grass.getByRole('checkbox', {name: 'Grass · pattern color', exact: true})).toHaveCount(0);
+
 		await sandPattern.check();
 		await expect.poll(async() => (await layer('sand')).patternGrass).toBe(true);
 		expect((await layer('sand')).grass).toBe(false);
+
+		// The Surface page shows both boxes, and names the first for its color.
 		await labPage(page, 'Surface');
-		const surfacePattern = page.locator('.terrain-sandbox [data-layer="sand"] [data-layer-key="patternGrass"]');
+		const sandForm = page.locator('.terrain-sandbox [data-layer="sand"]');
+		const surfacePattern = sandForm.locator('[data-layer-key="patternGrass"]');
 		await expect(surfacePattern).toBeVisible();
 		await expect(surfacePattern).toBeChecked();
-		await expect(page.locator('.terrain-sandbox [data-layer="sand"] [data-layer-key="grass"]')).not.toBeChecked();
+		await expect(sandForm.locator('[data-layer-key="grass"]')).not.toBeChecked();
+		await expect(sandForm.getByRole('checkbox', {name: 'Grass on the base color', exact: true})).toBeVisible();
 		await labPage(page, 'Grass');
+
+		// The cutoff is a grass setting: past it the grass grows full or not at all.
+		const cutoff = grass.getByLabel('Grass cutoff · %');
+		await expect(cutoff).toHaveValue('0');
+		await cutoff.fill('70');
+		await expect.poll(async() => (await setting()).style.cutoff).toBeCloseTo(.7, 6);
 
 		await picker.selectOption('none');
 		await expect.poll(async() => (await setting()).style).toBeNull();
