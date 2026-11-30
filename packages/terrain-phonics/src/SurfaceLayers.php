@@ -20,7 +20,15 @@ final class SurfaceLayers
 		, 'stains'
 		, 'lichen'
 		, 'joints'
-		, 'gullies','crowns','facet-cover','block-cover','crown-cover','shore','snow'
+		, 'gullies'
+		, 'crowns'
+		, 'facet-cover'
+		, 'block-cover'
+		, 'crown-cover'
+		, 'shore'
+		, 'snow'
+		, 'washes'
+		, 'wash-banks'
 	];
 	public const FIELDS = [
 		'plain'
@@ -82,17 +90,24 @@ final class SurfaceLayers
 		, 'patternGrass' => true
 	];
 	/**
-	 * Layers on which the presets let no standing grass grow: beaches, gravel, wet ground, snowfields and bare rock
-	 * knobs. Only a layer that covers its whole height and slope band is listed, since grass follows a layer by those
-	 * limits and a patchy layer, such as Mountain's snow, would take the grass from everywhere its band allows.
+	 * Layers on which the presets let no standing grass grow: beaches and shores, gravel and scree, wet ground,
+	 * snowfields and bare rock. A row that does not say whether grass grows on it takes this answer for its name, on
+	 * every mask, since the grass follows the patches a layer shows.
 	 */
 	private const NO_GRASS = [
 		'sand'
 		, 'black-sand'
 		, 'cove-sand'
 		, 'quartz-sand'
+		, 'shell-beach'
+		, 'shore'
 		, 'shingle-beach'
 		, 'gravel-bars'
+		, 'outwash-gravel'
+		, 'dry-washes'
+		, 'talus-fans'
+		, 'block-fields'
+		, 'moraine-talus'
 		, 'wet-silt'
 		, 'wet-chalk'
 		, 'peat-banks'
@@ -100,6 +115,10 @@ final class SurfaceLayers
 		, 'firn-snowfields'
 		, 'gully-snow'
 		, 'bare-knobs'
+		, 'granite-slabs'
+		, 'iron-stains'
+		, 'granite-tors'
+		, 'butte-outcrops'
 	];
 	public readonly array $layers;
 	private array $colors = [], $ranges = [], $blends = [], $modes = [], $grassFlags = [], $patternGrassFlags = [];
@@ -203,7 +222,7 @@ final class SurfaceLayers
 
 			// A row that does not say whether grass grows on it, as in a surface saved before it could, takes the
 			// presets' answer for its name.
-			$bare = in_array($row['id'] ?? '', self::NO_GRASS, true) && ($row['mask'] ?? 'all') === 'all';
+			$bare = in_array($row['id'] ?? '', self::NO_GRASS, true);
 			$row += ['patternColor' => $row['color'] ?? self::DEFAULTS['color'], 'grass' => !$bare];
 			// The pattern color grows grass as the base color does unless the row says otherwise.
 			$row += ['patternGrass' => $row['grass']] + self::DEFAULTS;
@@ -565,7 +584,7 @@ final class SurfaceLayers
 			'rolling-prairie' => ['Tallgrass','Green swales','Cured grass','Butte outcrops'],
 			'river-valley' => ['Flood meadow','Alluvial terraces','Wet silt','Gravel bars'],
 			'wooded-foothills' => ['Glades','Fern slopes','Woodland canopy','Spur outcrops'],
-			'high-desert-steppe' => ['Gravel apron','Sagebrush','Dry washes','Rim rock'],
+			'high-desert-steppe' => ['Gravel apron','Sagebrush','Basin flats','Wash banks','Dry washes','Rim rock'],
 			'alaska-range' => ['Tussock tundra','Outwash gravel','Moraine talus','Schist headwalls','Firn snowfields'],
 			'chalk-headlands' => ['Downland turf','Chalk faces','Flint nodules','Wet chalk','Shingle beach'],
 			'karst-bay' => [
@@ -1035,7 +1054,7 @@ final class SurfaceLayers
 				'color' => $s['rockColor']
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['rockBandColor']
-				, 'patternScale' => 3.
+				, 'patternScale' => .25
 				, 'patternAmount' => .52
 			]
 			, [
@@ -1105,7 +1124,7 @@ final class SurfaceLayers
 				'color' => $s['rockColor']
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['rockBandColor']
-				, 'patternScale' => 1.4
+				, 'patternScale' => .18
 				, 'patternStretch' => 1.
 				, 'patternAmount' => .90
 			]
@@ -1260,7 +1279,7 @@ final class SurfaceLayers
 				, 'slopeFade' => .02
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['rockColor']
-				, 'patternScale' => 1.2
+				, 'patternScale' => .2
 				, 'patternAmount' => .82
 			]
 		];
@@ -1324,7 +1343,7 @@ final class SurfaceLayers
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['rockBandColor']
 				, 'patternAmount' => .65
-				, 'patternScale' => 1.7
+				, 'patternScale' => .2
 			]
 			, [
 				'color' => $s['grassColor']
@@ -1333,8 +1352,11 @@ final class SurfaceLayers
 				, 'patternColor' => $s['soilColor']
 				, 'slopeHigh' => .038
 				, 'slopeFade' => .045
+				// Bare soil between the bushes.
+				, 'patternGrass' => false
 			]
 			, [
+				// The basin floor: bunchgrass in clumps on pale sand, with bare soil between.
 				'color' => $s['sandColor']
 				, 'high' => $apron + 10.
 				, 'fade' => 32.
@@ -1342,10 +1364,35 @@ final class SurfaceLayers
 				, 'slopeFade' => .009
 				, 'noise' => 16.
 				, 'scale' => 180.
+				, 'pattern' => 'fractal'
+				, 'patternColor' => $s['soilColor']
+				, 'patternAmount' => .8
+				, 'patternScale' => 2.5
+				, 'patternGrass' => false
+			]
+			, [
+				// Shrubs and grass crowd the banks of the washes, where the floods leave water.
+				'color' => self::tint($s['grassColor'], .9, 1., .85)
+				, 'mask' => 'wash-banks'
+				, 'field' => 'shrubs'
+				, 'patternColor' => $s['grassColor']
+				, 'high' => $apron + 25.
+				, 'fade' => 20.
+				, 'slopeHigh' => .05
+				, 'slopeFade' => .04
+			]
+			, [
+				// Dry washes: bare channels of sand and fine gravel, scoured by flash floods.
+				'color' => self::tint($s['sandColor'], 1.04, 1.03, 1.)
+				, 'mask' => 'washes'
+				, 'high' => $apron + 25.
+				, 'fade' => 20.
+				, 'slopeHigh' => .05
+				, 'slopeFade' => .04
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['rockBandColor']
-				, 'patternAmount' => .59
-				, 'patternScale' => 1.2
+				, 'patternAmount' => .5
+				, 'patternScale' => .15
 			]
 			, self::exposedRock($s) + [
 				'color' => $s['rockColor']
@@ -1386,7 +1433,7 @@ final class SurfaceLayers
 				, 'slopeFade' => .028
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['talusColor']
-				, 'patternScale' => 1.4
+				, 'patternScale' => .2
 				, 'patternAmount' => .8
 			]
 			, [
@@ -1397,7 +1444,7 @@ final class SurfaceLayers
 				, 'scale' => 210.
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['rockColor']
-				, 'patternScale' => 3.
+				, 'patternScale' => .25
 				, 'patternAmount' => .64
 			]
 			, self::exposedRock($s) + [
@@ -1463,7 +1510,7 @@ final class SurfaceLayers
 				, 'opacity' => .5
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['rockBandColor']
-				, 'patternScale' => .85
+				, 'patternScale' => .4
 				, 'patternAmount' => 1.
 			]
 			, [
@@ -1488,7 +1535,7 @@ final class SurfaceLayers
 				, 'slopeFade' => .034
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['rockBandColor']
-				, 'patternScale' => .70
+				, 'patternScale' => .3
 				, 'patternAmount' => .9
 			]
 		];
@@ -1574,7 +1621,7 @@ final class SurfaceLayers
 				, 'slopeFade' => .05
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['soilColor']
-				, 'patternScale' => .8
+				, 'patternScale' => .3
 				, 'patternAmount' => .5
 			]
 		];
@@ -1660,7 +1707,7 @@ final class SurfaceLayers
 				, 'slopeFade' => .04
 				, 'pattern' => 'gravel'
 				, 'patternColor' => self::tint($sand, .80, .78, .72)
-				, 'patternScale' => .8
+				, 'patternScale' => .3
 				, 'patternAmount' => .6
 			]
 		];
@@ -1735,7 +1782,7 @@ final class SurfaceLayers
 				, 'reflectivity' => .1
 				, 'pattern' => 'gravel'
 				, 'patternColor' => self::tint($s['sandColor'], 1.6, 1.6, 1.6)
-				, 'patternScale' => .8
+				, 'patternScale' => .3
 				, 'patternAmount' => .5
 			]
 
@@ -1854,7 +1901,7 @@ final class SurfaceLayers
 				, 'reflectivity' => .08
 				, 'pattern' => 'gravel'
 				, 'patternColor' => self::tint($s['sandColor'], 1.7, 1.7, 1.7)
-				, 'patternScale' => .8
+				, 'patternScale' => .3
 				, 'patternAmount' => .4
 			]
 
@@ -1867,6 +1914,8 @@ final class SurfaceLayers
 				, 'slopeHigh' => .05
 				, 'slopeFade' => .05
 				, 'opacity' => .6
+				// Black sand between the tufts.
+				, 'patternGrass' => false
 			] + self::stipple($s['sandColor'], 1., .7, 1.4)
 
 			, [
@@ -1928,6 +1977,9 @@ final class SurfaceLayers
 				, 'patternColor' => $s['grassColor']
 				, 'patternScale' => 140.
 				, 'patternAmount' => .8
+				// Bare red patches through the dry grass: no grass on the red, grass on the grass-colored mottle.
+				, 'grass' => false
+				, 'patternGrass' => true
 			]
 
 			, [
@@ -1985,7 +2037,7 @@ final class SurfaceLayers
 				, 'reflectivity' => .05
 				, 'pattern' => 'gravel'
 				, 'patternColor' => self::tint($s['sandColor'], .85, .82, .78)
-				, 'patternScale' => .6
+				, 'patternScale' => .25
 				, 'patternAmount' => .3
 			]
 		];
@@ -2275,7 +2327,7 @@ final class SurfaceLayers
 				'color' => $s['soilColor']
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['sandColor']
-				, 'patternScale' => 1.3
+				, 'patternScale' => .2
 				, 'patternStretch' => 1.
 				, 'patternAmount' => .85
 			]
@@ -2344,7 +2396,7 @@ final class SurfaceLayers
 				'color' => $s['rockColor']
 				, 'pattern' => 'gravel'
 				, 'patternColor' => $s['rockBandColor']
-				, 'patternScale' => 4.5
+				, 'patternScale' => .5
 				, 'patternStretch' => 1.
 				, 'patternAmount' => .82
 			]

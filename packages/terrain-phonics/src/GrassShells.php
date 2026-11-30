@@ -57,6 +57,8 @@ final class GrassShells
 	 * - above: meters above the water at which grass starts and is full.
 	 * - top: absolute heights in meters at which it starts to thin and ends, or null.
 	 * - wind: sway of the tips in meters.
+	 * - cutoff: the share of grass the surface layers must allow for it to grow. Where they allow at least this
+	 *   share, the blades grow full, and where they allow less, none grow. At 0 the blades shorten in proportion.
 	 */
 	public const PRESETS = [
 		'coast' => [
@@ -108,6 +110,8 @@ final class GrassShells
 			, 'root' => .96
 			, 'tip' => [1.15, 1.2, 1.05]
 			, 'slope' => [.03, .08]
+			// Full or none, so the basin flats grow bunchgrass in clumps with bare soil between.
+			, 'cutoff' => .6
 		]
 
 		, 'alaska-range' => ['height' => .25, 'density' => 13., 'tip' => [1.3, 1.25, .95], 'slope' => [.08, .2]]
@@ -139,6 +143,9 @@ final class GrassShells
 			, 'tip' => [1.3, 1.3, .95]
 			, 'slope' => [.05, .12]
 			, 'above' => [2., 5.]
+			// Full or none, so the black sand between the lyme grass's tufts stays bare. The lyme grass covers 60% of
+			// the black sand it grows on, so the cutoff stays below that.
+			, 'cutoff' => .5
 		]
 
 		, 'rice-terraces' => [
@@ -151,16 +158,25 @@ final class GrassShells
 			, 'wind' => .10
 		]
 
-		// Summer-dry grass, short and golden, that keeps off the beach.
+		// Summer-dry grass, short and golden, that keeps off the beach. It grows full or not at all, so it stops at the
+		// edges of the red earth's patches.
 		, 'paamayim-nekudotayim' => [
 			'height' => .35
 			, 'density' => 13.
 			, 'tip' => [1.4, 1.28, .95]
 			, 'slope' => [.12, .3]
 			, 'wind' => .1
+			, 'cutoff' => .6
 		]
 
-		, 'boreal-lakes' => ['height' => .20, 'density' => 19., 'tip' => [1.25, 1.3, 1.05], 'slope' => [.08, .2]]
+		// Full or none, so the half-covering bare knobs stay bare.
+		, 'boreal-lakes' => [
+			'height' => .20
+			, 'density' => 19.
+			, 'tip' => [1.25, 1.3, 1.05]
+			, 'slope' => [.08, .2]
+			, 'cutoff' => .5
+		]
 	];
 	/**
 	 * The lowest and highest value of each setting. check() refuses a value outside its range rather than moving it
@@ -177,6 +193,7 @@ final class GrassShells
 		, 'above' => [-50., 500.]
 		, 'top' => [-1000., 9000.]
 		, 'wind' => [0., .5]
+		, 'cutoff' => [0., .95]
 	];
 	/** Widest a blade may be as a share of its cell. A wider blade would be cut off at the cell's edge. */
 	public const FILL = .75;
@@ -197,6 +214,7 @@ final class GrassShells
 		, 'above' => [.5, 2.]
 		, 'top' => null
 		, 'wind' => .08
+		, 'cutoff' => 0.
 	];
 	private const VERTEX = <<<'GLSL'
 		#version 300 es
@@ -305,6 +323,11 @@ final class GrassShells
 			h ^= h>>15; h *= 0x2C1B3C6Du; h ^= h>>12;
 			return h;
 		}
+		// Bend the blade grid, in cells. Its spacing and direction drift by up to about a quarter of a cell for each cell
+		// across the field, so the blades stand in no rows and the grass looks sown by nature rather than planted.
+		vec2 bladeWarp(vec2 g) {
+			return 1.4*vec2(sin(.137*g.y + 1.3*sin(.091*g.x)), sin(.121*g.x + 1.1*sin(.103*g.y)));
+		}
 		// Whether this pixel holds a dot. Past the blades, grass standing in snow is marked by one dot for each block of
 		// cells, a single pixel at a fixed place in the block. It does not move. The blocks grow with distance so that
 		// about one pixel in fourteen holds a dot, as many as the blades mark where they end. Each block's dot is also
@@ -391,13 +414,17 @@ final class GrassShells
 			vec4 shade; // light left between the blades, slope where grass thins and ends, tip sway
 			vec3 tip, grass;
 			float cover, grows; // how fully grass grows here, with and without the taper toward the blades' radius
+			// On a single landscape, how fully the surface layers let grass grow where the ray enters, and the most they
+			// let it grow along the ray's way down. Each blade then takes its own spot's share of the most.
+			float site = 1., siteMost = 1., bandSlope = 1.;
 			if(uRegions < 2) {
 				kind = uBlades[0];
 				shade = uShades[0];
 				tip = uTips[0];
 				grass = uGrass[0];
-				grows = heightBand(0, vGround)*(1. - smoothstep(shade.y, shade.z, steep))
-					*surfaceShare(vec3(vWorld.x, vGround, vWorld.z), steep);
+				bandSlope = heightBand(0, vGround)*(1. - smoothstep(shade.y, shade.z, steep));
+				site = siteMost = layerCut(0, surfaceShare(vec3(vWorld.x, vGround, vWorld.z), steep));
+				grows = bandSlope*site;
 				cover = open*grows;
 			} else {
 				// Where landscapes meet, their grasses merge. Each gives its height, shape and color in proportion to
@@ -411,7 +438,7 @@ final class GrassShells
 				for(int r = 0; r < uRegions; r++) {
 					vec4 blades = uBlades[r], tones = uShades[r];
 					float share = weight[r]*blades.w*heightBand(r, vGround)*(1. - smoothstep(tones.y, tones.z, steep))
-						*layerShare(r, vec3(vWorld.x, vGround, vWorld.z), steep);
+						*layerCut(r, layerShare(r, vec3(vWorld.x, vGround, vWorld.z), steep));
 					total += share;
 					kind.yzw += share*blades.yzw;
 					shade.xw += share*tones.xw;
@@ -446,6 +473,14 @@ final class GrassShells
 			float snowy = smoothstep(.15, .5, snowed);
 			float marked = tallest <= 0. ? 0. : uDots.y*mix(uDots.z, 1., snowy)*min(1., grows*4.)
 				*smoothstep(.5*(uReach.x + uReach.y), uReach.x, outward)*(1. - smoothstep(uReach.x, uDots.x, outward));
+			// A ray that enters over bare ground may still come down among the blades at a patch's edge, so on a single
+			// landscape the ground it reaches has a say too. Without it, those blades lose their tops as the eye moves.
+			if(uRegions < 2) {
+				vec2 reached = vWorld.xz + ray.xz*(max(vTop, .01)*normal.y/max(-dot(ray, normal), .05));
+				siteMost = max(site, layerCut(0, surfaceShare(vec3(reached.x, vGround, reached.y), steep)));
+				grows = bandSlope*siteMost;
+				cover = open*grows;
+			}
 			float slope = max(-dot(ray, normal), .01); // sine of the angle between the line of sight and the ground
 			vec2 under = vWorld.xz + ray.xz*(max(vTop, 0.)*normal.y/max(slope, .05)); // the ground this pixel shows
 			vec2 spot = marked > .004 ? dotAt(under, normalize(ray.xz + vec2(1e-6, 0.)), range*uView.x, slope, kind.x) : vec2(0.);
@@ -527,6 +562,7 @@ final class GrassShells
 				// The lattice is turned by an exact rotation, so turning back finds the same point.
 				vec2 middle = .5*(at0+at1);
 				vec2 grid = mat2(.8,.6,-.6,.8)*(middle - sag)*kind.x;
+				grid += bladeWarp(grid);
 				vec2 base = floor(grid);
 				uint h = bladeHash(ivec2(base));
 				// Grass starts just past the pavement's edge and reaches its height a little further out.
@@ -535,6 +571,11 @@ final class GrassShells
 				if(float((h*0x9E3779B1u)>>22)/1023. < uBuried) tall = 0.;
 				if(roadside) tall *= smoothstep(1.03, 1.14, roadAt(middle - vWorld.xz));
 				tall *= 1. - smoothstep(.05, .3, s < .5 ? mix(dressedIn, dressedMid, 2.*s) : mix(dressedMid, dressed, 2.*s - 1.));
+				// A blade stands only as tall as its own spot lets grass grow, so none stands past a patch's edge.
+				if(h1 < tall && uRegions < 2) {
+					vec2 foot = middle - sag;
+					tall *= layerCut(0, surfaceShare(vec3(foot.x, vGround, foot.y), steep))/max(siteMost, .001);
+				}
 				if(h1 < tall) {
 					vec2 jitter = vec2(float((h>>10) & 1023u), float((h>>20) & 1023u))/1023. - .5;
 					// From the blade's foot to the middle of the segment, worked out inside the cell: world coordinates are
@@ -584,6 +625,13 @@ final class GrassShells
 		uniform vec4 uShades[3]; // light left between the blades, slope where grass thins and ends, tip sway in meters
 		uniform vec3 uTips[3]; // brightness of a full-height blade's tip against the bare ground, per channel
 		uniform vec3 uGrass[3]; // the scene's grass color, which a blade keeps above the snow
+		uniform float uCutoffs[3]; // share of grass the surface layers must allow for it to grow, or 0 to shorten it
+		// Turn the share of grass the surface layers allow into how fully it grows. Past a cutoff the grass grows full
+		// or not at all, with a narrow soft edge between.
+		float layerCut(int region, float share) {
+			float cutoff = uCutoffs[region];
+			return cutoff > 0. ? smoothstep(cutoff - .03, cutoff + .03, share) : share;
+		}
 		// Each landscape's share of a point, as the terrain blends them: west, then northeast, then southeast.
 		vec3 regionWeights(vec2 world) {
 			if(uRegions < 2) return vec3(1., 0., 0.);
@@ -672,7 +720,7 @@ final class GrassShells
 
 		$style += self::DEFAULTS;
 
-		foreach(['height', 'density', 'width', 'root', 'lean', 'wind'] as $key)
+		foreach(['height', 'density', 'width', 'root', 'lean', 'wind', 'cutoff'] as $key)
 		$style[$key] = self::number($style[$key], $key);
 
 		if(!is_array($style['tip']) || !array_is_list($style['tip']) || count($style['tip']) !== 3)
@@ -1021,6 +1069,7 @@ final class GrassShells
 			);
 
 			glUniform3f($p->location("uTips[$index]"), ...$style['tip']);
+			glUniform1f($p->location("uCutoffs[$index]"), $style['cutoff']);
 
 			// The surface layers this landscape's grass grows on or keeps off.
 			$bands = array_slice($style['layers'] ?? [], 0, self::MOST_LAYERS);

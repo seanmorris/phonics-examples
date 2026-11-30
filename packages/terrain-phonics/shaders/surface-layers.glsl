@@ -226,11 +226,22 @@ float contactPigment(vec3 pos,float footprint,vec4 pattern) {
 
 float patternMask(vec2 uv, int kind) {
 	if(kind==3) {
-		ivec2 cell=ivec2(floor(uv));
-		float grit=.5+.5*layerCorner(cell);
-		vec2 center=vec2(.5)+.12*vec2(grit-.5,layerCorner(cell+ivec2(31,17)));
-		float radius=mix(.12,.29,grit);
-		return grit*(1.-smoothstep(radius-.04,radius+.04,length(fract(uv)-center)));
+		// Pebbles in two grids, the second turned and finer, so they stand in no rows. Each sits anywhere in its cell,
+		// is its own size and is stretched along its own axis, and about a third of the cells hold none.
+		float pebbles=0.;
+		for(int grid=0;grid<2;grid++) {
+			vec2 q=grid==0 ? uv : mat2(.8,.6,-.6,.8)*uv*1.37+vec2(.31,.67);
+			ivec2 cell=ivec2(floor(q))+ivec2(97,43)*grid;
+			if(layerCorner(cell+ivec2(7,-29))<-.3) continue;
+			float grit=.5+.5*layerCorner(cell);
+			float radius=mix(.10,.27,grit);
+			vec2 center=vec2(.5)+(.46-radius)*vec2(layerCorner(cell+ivec2(31,17)),layerCorner(cell+ivec2(-13,53)));
+			float turn=3.14159*layerCorner(cell+ivec2(61,-7));
+			vec2 d=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*(fract(q)-center);
+			d.x*=1.+.5*(.5+.5*layerCorner(cell+ivec2(-41,23)));
+			pebbles=max(pebbles,grit*(1.-smoothstep(radius-.04,radius+.04,length(d))));
+		}
+		return pebbles;
 	}
 	if(kind==8) return .5+.5*sin(6.28318*(uv.x+.23*layerValueNoise(uv*.42)));
 	float noise=layerValueNoise(uv);

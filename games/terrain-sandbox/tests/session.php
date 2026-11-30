@@ -388,7 +388,8 @@ $joined = $grassy->landscape->recipe();
 $lift = $joined['waterLevel']-$joined['join']['destinations'][0]['waterLevel'];
 $rice = $grown('rice-terraces');
 $rice['top'] = [$rice['top'][0]+$lift, $rice['top'][1]+$lift];
-expect(isset($joined['join']) && abs($lift) > 1. && $grassy->grassStyles() === [$grown('rolling-prairie'), $rice, null],
+$prairie = TerrainPhonics\GrassShells::clear($grown('rolling-prairie'), $grassy->displayedLayers());
+expect(isset($joined['join']) && abs($lift) > 1. && $grassy->grassStyles() === [$prairie, $rice, null],
 	'A journey lists the grass of its departure and both destinations.');
 $grassy->close();
 
