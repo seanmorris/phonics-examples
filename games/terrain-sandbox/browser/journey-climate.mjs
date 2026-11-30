@@ -23,7 +23,7 @@ function mount(root, map, signal, context)
 {
 	root.innerHTML = `<summary>Sky and weather boundaries</summary>
 	<label class="terrain-check"><input type="checkbox" data-enable> Set journey conditions</label>
-	<div data-controls hidden><p class="terrain-note">Set the departure conditions, then add boundaries. The sky and weather ease toward each boundary as you drive east. After the last one, conditions hold.</p>
+	<div data-controls hidden><p class="terrain-note">Set the departure conditions, then add boundaries. The sky and weather ease toward each boundary as you drive east. Drag a dashed line to move a boundary.</p>
 	<label class="terrain-field">Landscape<select data-square></select></label>
 	<label class="terrain-field">Edit conditions<select data-stop></select></label>
 	<div class="journey-actions"><button type="button" data-add>Add boundary</button><button type="button" data-plot aria-pressed="false">Place on map</button><button type="button" data-remove>Remove boundary</button></div>
@@ -42,13 +42,37 @@ function mount(root, map, signal, context)
 	const position = el('position'), preset = el('preset');
 
 	const drafts = new Map(), disabled = new Map();
-	let selected = null, plotting = false, last = '', built = false, layout;
+	let selected = null, drag = null, plotting = false, last = '', built = false, layout;
 
 	const draft = () => drafts.get(layout);
 
 	const rows = () => draft()?.stages[square.value] ?? [];
 
-	const state = () => selected?.state ?? draft()?.initial;
+	// Match the runtime's entrance rule, including the recorded incoming arm at a rejoin.
+
+	function entrance(id, parent)
+	{
+		const seen = new Set([id]);
+
+		for(let key = parent(id); key && !seen.has(key); key = parent(key))
+		{
+			const boundary = draft().stages[key]?.at(-1);
+
+			if(boundary) return boundary.state;
+
+			seen.add(key);
+		}
+
+		return draft().initial;
+	}
+
+	function edit(values)
+	{
+		if(selected) Object.assign(selected.state, values);
+		else if(!context().parent(square.value)) Object.assign(draft().initial, values);
+
+		render();
+	}
 
 	function makeFields(schema)
 	{
@@ -75,8 +99,7 @@ function mount(root, map, signal, context)
 			on(input, 'change', () => {
 				if(!input.reportValidity() || !Number.isFinite(input.valueAsNumber)) return render();
 
-				state()[key] = input.valueAsNumber;
-				render();
+				edit({[key]: input.valueAsNumber});
 			});
 		}
 	}
@@ -85,14 +108,14 @@ function mount(root, map, signal, context)
 	{
 		const ctx = context();
 		makeFields(ctx.schema);
-		const list = rows(), current = state();
+		const list = rows();
 		enable.disabled = !ctx.schema || !ctx.status;
 		enable.checked = Boolean(draft());
 		el('controls').hidden = !enable.checked;
 		el('apply').hidden = !ctx.matches;
 		el('apply').disabled = !enable.checked && !ctx.active;
 
-		if(!current || !ctx.schema)
+		if(!draft() || !ctx.schema)
 		{
 			plotting = false;
 
@@ -101,7 +124,12 @@ function mount(root, map, signal, context)
 
 		if(selected && !list.includes(selected)) selected = null;
 
-		stop.replaceChildren(new Option('Initial journey conditions', ''));
+		const parent = ctx.parent(square.value);
+		const current = selected?.state ?? entrance(square.value, ctx.parent);
+		const inherited = Boolean(parent && !selected);
+		const parentLabel = ctx.squares.find(([id]) => id===parent)?.[1] ?? parent;
+		const entryLabel = parent ? 'Entry conditions from ' + parentLabel : 'Initial journey conditions';
+		stop.replaceChildren(new Option(entryLabel, ''));
 
 		for(const [i,row] of list.entries()) stop.add(new Option('Boundary · ' + row.at + '%', String(i)));
 		stop.value = selected ? String(list.indexOf(selected)) : '';
@@ -113,10 +141,16 @@ function mount(root, map, signal, context)
 		el('plot').setAttribute('aria-pressed', String(plotting));
 		el('note').textContent = plotting ? 'Click inside a landscape on the map to place a boundary.' : '';
 
-		for(const input of el('fields').querySelectorAll('input')) input.value = state()[input.dataset.field];
-		el('kind').value = state().kind;
+		for(const input of el('fields').querySelectorAll('input'))
+		{
+			input.value = current[input.dataset.field];
+			input.disabled = inherited;
+		}
 
-		const matches = ([,values]) => Object.entries(values).every(([k,v]) => state()[k]===v);
+		preset.disabled = el('kind').disabled = inherited;
+		el('kind').value = current.kind;
+
+		const matches = ([,values]) => Object.entries(values).every(([k,v]) => current[k]===v);
 		preset.value = Object.entries(ctx.schema.presets).find(matches)?.[0] ?? '';
 	}
 
@@ -124,8 +158,10 @@ function mount(root, map, signal, context)
 	{
 		const ctx = context();
 
+		const parents = ctx.squares.map(([id]) => ctx.parent(id));
+
 		const key = JSON.stringify(
-			[ctx.layout,ctx.squares,ctx.matches,ctx.active,Boolean(ctx.schema),Boolean(ctx.status)]
+			[ctx.layout,ctx.squares,ctx.matches,ctx.active,parents,Boolean(ctx.schema),Boolean(ctx.status)]
 		);
 
 		if(key===last) return;
@@ -139,12 +175,14 @@ function mount(root, map, signal, context)
 		}
 
 		layout = ctx.layout;
-		const previous = square.value;
+		const previous = square.value, sameStage = square.options[0]?.value===ctx.squares[0]?.[0];
 		square.replaceChildren(...ctx.squares.map(([id,title]) => new Option(title, id)));
 
-		if(ctx.squares.some(([id]) => id===previous)) square.value = previous;
+		if(sameStage && ctx.squares.some(([id]) => id===previous)) square.value = previous;
 
-		if(previous!==square.value) selected = null;
+		if(previous!==square.value || !sameStage) selected = null;
+
+		if(drag && (!sameStage || !rows().includes(drag.row))) endDrag();
 
 		render();
 	}
@@ -161,16 +199,7 @@ function mount(root, map, signal, context)
 		}
 
 		square.value = id;
-		let before = list.filter(row => row.at<at).at(-1)?.state;
-		const {parent} = context(), seen = new Set([id]);
-
-		for(let key = parent(id); !before && key && !seen.has(key); key = parent(key))
-		{
-			seen.add(key);
-			before = draft().stages[key]?.at(-1)?.state;
-		}
-
-		before ??= draft().initial;
+		const before = list.filter(row => row.at<at).at(-1)?.state ?? entrance(id, context().parent);
 		selected = {at,state: {...before}};
 		list.push(selected);
 		list.sort((a, b) => a.at-b.at);
@@ -248,11 +277,98 @@ function mount(root, map, signal, context)
 		context().draw();
 	});
 
-	on(preset, 'change', () => {Object.assign(state(), context().schema.presets[preset.value]); render();});
+	on(preset, 'change', () => edit(context().schema.presets[preset.value]));
 
-	on(el('kind'), 'change', () => {state().kind = el('kind').value; render();});
+	on(el('kind'), 'change', () => edit({kind: el('kind').value}));
 
 	on(el('apply'), 'click', () => context().apply());
+
+	// Hit-test the same landscape boxes and west-edge percentages used to draw the lines.
+
+	function hit(event)
+	{
+		if(!draft() || plotting) return null;
+
+		const ctx = context(), rect = map.getBoundingClientRect();
+		const u = (event.clientX-rect.left)/rect.width, v = (event.clientY-rect.top)/rect.height;
+		let nearest = null, distance = event.pointerType==='touch' ? 12 : 7;
+
+		for(const box of ctx.layout==='network' ? ctx.boxes.slice(0, 1) : ctx.boxes)
+		{
+			if(Math.abs(v-box.y)>box.width/2 || Math.abs(u-box.x)>box.width/2) continue;
+
+			for(const row of draft().stages[box.id] ?? [])
+			{
+				const dx = Math.abs(u-box.x-(row.at/100-.5)*box.width)*rect.width;
+
+				if(dx>distance) continue;
+
+				nearest = {id: box.id, row, width: rect.width*box.width};
+				distance = dx;
+			}
+		}
+
+		return nearest;
+	}
+
+	function moveDrag(event)
+	{
+		const shift = (event.clientX-drag.x)*100/drag.width;
+		const at = shift===0 ? drag.row.at : Math.max(.01, Math.min(100, Math.round((drag.row.at+shift)*100)/100));
+
+		if(at===drag.at || rows().some(row => row!==drag.row && row.at===at)) return;
+
+		drag.at = at;
+		position.value = at;
+		context().drawMap();
+	}
+
+	function endDrag()
+	{
+		const {pointer} = drag;
+		drag = null;
+
+		if(map.hasPointerCapture(pointer)) map.releasePointerCapture(pointer);
+
+		map.style.cursor = '';
+		render();
+		context().draw();
+	}
+
+	on(map, 'pointerdown', event => {
+		if(drag || event.button!==0 || !event.isPrimary) return;
+
+		const match = hit(event);
+
+		if(!match) return;
+
+		square.value = match.id;
+		selected = match.row;
+		drag = {...match, pointer: event.pointerId, x: event.clientX, at: selected.at};
+		map.setPointerCapture(event.pointerId);
+		map.style.cursor = 'ew-resize';
+		render();
+	});
+
+	on(map, 'pointermove', event => {
+		if(!drag) map.style.cursor = hit(event) ? 'ew-resize' : '';
+		else if(event.pointerId===drag.pointer) moveDrag(event);
+	});
+
+	on(map, 'pointerleave', () => {if(!drag) map.style.cursor = '';});
+
+	on(map, 'pointerup', event => {
+		if(event.pointerId!==drag?.pointer) return;
+
+		moveDrag(event);
+		drag.row.at = drag.at;
+		rows().sort((a, b) => a.at-b.at);
+		endDrag();
+	});
+
+	on(map, 'lostpointercapture', event => {if(event.pointerId===drag?.pointer) endDrag();});
+
+	on(map, 'pointercancel', event => {if(event.pointerId===drag?.pointer) endDrag();});
 
 	on(map, 'click', event => {
 		if(!plotting || !draft()) return;
@@ -313,7 +429,11 @@ function mount(root, map, signal, context)
 		, remove(id){if(draft()) delete draft().stages[id];}
 
 
-		, markers(id){return draft()?.stages[id] ?? [];}
+		, markers(id){
+			const list = draft()?.stages[id] ?? [];
+
+			return drag?.id===id ? list.map(row => row===drag.row ? {...row,at: drag.at} : row) : list;
+		}
 	};
 }
 

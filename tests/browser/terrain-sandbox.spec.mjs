@@ -5862,6 +5862,30 @@ test('a Journey layer plots its own square and jumps to its surveyed checkpoints
 	await expect.poll(() => page.evaluate(wiped)).toBe(true);
 });
 
+// Locate a boundary on the chart using the surveyed pin centers, independently of the hit test.
+
+async function dragWeatherLine(page, index, from, to, editable = true)
+{
+	const map = page.locator('[data-journey-map]'), pins = page.locator('[data-pins] button');
+	await map.scrollIntoViewIfNeeded();
+	const box = await map.boundingBox();
+
+	const centers = await pins.evaluateAll(items => items.map(pin => [
+		parseFloat(pin.style.left)/100, parseFloat(pin.style.top)/100
+	]));
+
+	const width = centers.length===1 ? 1 : (centers[1][0]-centers[0][0])*16384/(16384+4096);
+	const [cx,cy] = centers[index];
+
+	const x = percent => box.x+(cx+(percent/100-.5)*width)*box.width;
+	const y = box.y+(cy-.25*width)*box.height;
+	await page.mouse.move(x(from), y);
+	await expect(map).toHaveCSS('cursor', editable ? 'ew-resize' : /^(auto|default)$/);
+	await page.mouse.down();
+	await page.mouse.move(x(to), y, {steps: 4});
+	await page.mouse.up();
+}
+
 test('journey weather boundaries can be plotted, applied and restored', async({page}) => {
 	await page.goto('/games/terrain-sandbox/');
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
@@ -5913,6 +5937,70 @@ test('journey weather boundaries can be plotted, applied and restored', async({p
 	await editor.locator('[data-square]').selectOption('E');
 	await editor.locator('[data-stop]').selectOption('0');
 	await expect(editor.locator('[data-preset]')).toHaveValue('snow');
+
+	await editor.locator('[data-stop]').selectOption('');
+	await expect(elevation).toBeDisabled();
+	await expect(elevation).toHaveValue('30');
+	await expect(editor.locator('[data-preset]')).toHaveValue('rain');
+
+	await dragWeatherLine(page, 0, 50, 70);
+	await dragWeatherLine(page, 1, saved.journeyClimate.stages.E[0].at, 35);
+	await editor.locator('[data-apply]').click();
+	const moved = (await save(page)).journeyClimate;
+	expect(moved.initial.elevation).toBe(10);
+	expect(Math.abs(moved.stages.W[0].at-70)).toBeLessThan(1);
+	expect(Math.abs(moved.stages.E[0].at-35)).toBeLessThan(1);
+	expect(moved.stages.E[0].state.kind).toBe('snow');
+});
+
+test('weather boundary dragging follows the inspected network stage and both simple fork arms', async({page}) => {
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	const active = await status(page);
+	const initial = {...active.settings,...active.weather.controls,elevation: 8};
+
+	const boundary = elevation => [{at: 50,state: {...initial,elevation}}];
+	const editor = page.locator('[data-journey-climate]');
+	const pins = page.locator('[data-pins] button');
+
+	for(const named of [false,true])
+	{
+		const doc = fixture(), r = doc.landscape.recipe;
+		r.worldSize = 16384;
+		r.join = {version: 2, span: 16384, destinations: [{...r,preset: 'canyon'},{...r,preset: 'mountain'}]};
+		const ids = named ? ['Origin','B','C'] : ['W','L','R'];
+
+		if(named) doc.journeyNetwork = {plan: 'Origin coast -> B,C\nB canyon\nC mountain',square: 'Origin'};
+
+		doc.journeyClimate = {initial, stages: Object.fromEntries(ids.map((id, i) => [id,boundary(20+10*i)]))};
+		await load(page, doc);
+		await labPage(page, 'Journey');
+		await editor.evaluate(node => {node.open = true;});
+
+		await expect(pins).toHaveCount(3);
+		await dragWeatherLine(page, 0, 50, 25);
+		await dragWeatherLine(page, 1, 50, 65, !named);
+		await dragWeatherLine(page, 2, 50, 75, !named);
+		await editor.locator('[data-apply]').click();
+		const {initial: start,stages} = (await save(page)).journeyClimate;
+		expect(start.elevation).toBe(8);
+
+		for(const [i,target] of (named ? [25,50,50] : [25,65,75]).entries())
+			expect(Math.abs(stages[ids[i]][0].at-target)).toBeLessThan(1);
+
+		if(named)
+		{
+			await page.locator('[data-stage-picker]').selectOption('B');
+			await expect(pins).toHaveText(['B']);
+			await expect(editor.locator('[data-stop] option:checked')).toContainText('Entry conditions from Origin');
+			await expect(editor.locator('[data-field=elevation]')).toHaveValue('20');
+
+			await dragWeatherLine(page, 0, 50, 60);
+			await expect(editor.locator('[data-square]')).toHaveValue('B');
+			const position = Number(await editor.locator('[data-position]').inputValue());
+			expect(Math.abs(position-60)).toBeLessThan(1);
+		}
+	}
 });
 
 test('journey seeds follow individual landscapes through editing, preview and save', async({page}) => {

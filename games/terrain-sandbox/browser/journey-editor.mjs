@@ -16,12 +16,12 @@ function markup(options)
 	.journey-sheet{border:1px solid #577568;border-radius:8px;overflow:hidden;background:#10271f}
 	.journey-map-grid{display:grid;gap:0}
 	.journey-map{position:relative;align-self:start;aspect-ratio:1;overflow:hidden;background:#1e3631}
-	.journey-map canvas{display:block;width:100%;height:100%}
+	.journey-map canvas{display:block;width:100%;height:100%;touch-action:pan-y pinch-zoom}
 	.journey-map [data-pins]{position:absolute;inset:0;pointer-events:none}
 	.journey-map .journey-pin{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;
 		padding:0 4px;min-height:23px;min-width:23px;border-radius:50%;border:1px solid #fff0c6;background:#173a32;
 		color:#fff1c6;font:bold 12px/1 system-ui;box-shadow:0 1px 4px #10231d;pointer-events:auto}
-	.journey-map .journey-pin:disabled{opacity:1;cursor:default}
+	.journey-map .journey-pin:disabled{opacity:1;pointer-events:none}
 	.journey-map .journey-pin:first-child{background:#efc276;color:#14251f}
 	.journey-north,.journey-scale{position:absolute;color:#fff9df;background:#12261edb;border-radius:3px;
 		padding:2px 5px;font:600 11px/1.35 system-ui;pointer-events:none}
@@ -312,6 +312,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 			, matches: Boolean(driveSelection(false))
 			, active: activeClimate
 			, boxes
+			, drawMap: draw
 			, draw: redrawClimate
 			, apply: () => send(
 				{type: 'journey-climate', generation: state.generation, climate: climate.plan(climateIds())}
