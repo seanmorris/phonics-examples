@@ -1027,7 +1027,7 @@ final class Session
 					$this->dirty = true;
 				}
 				if(!$flooded && !$racing && !$this->delivery && $this->journeyEntrances && $before['recoveries'] === $after['recoveries']) {
-					$this->journeyClock ??= new JourneyClock($this->time);
+					$this->journeyClock ??= new JourneyClock;
 					$this->journeySigns->update($this->landscape,$this->journeyEndpoints());
 					$stages = $this->square === null ? [] : [$this->square,...$this->network->nodes[$this->square]['exits']];
 					$finish=$this->journeyClock->advance($this->journeySigns->timingGates,$stages,$before,$after,$this->time,$seconds);
@@ -3996,10 +3996,11 @@ final class Session
 			return ['time'=>$race['time'], 'lap'=>$race['lap'], 'laps'=>$race['laps']];
 		}
 		if($this->mode !== 'car' || ($events === null ? $this->delivery : ($events['delivery'] ?? null))) return null;
-		$start = $events === null ? $this->journeyClock?->start : ($events['journeyClock']['start'] ?? null);
-		$split = $events === null ? $this->journeyClock?->split : ($events['journeyClock']['split'] ?? null);
-		if($start === null || ($split['label'] ?? '') === 'Journey finish') return null;
-		return ['time'=>max(0., $this->time-$start), 'lap'=>null, 'laps'=>null];
+		if($events === null ? $this->journeyClock === null : !isset($events['journeyClock'])) return null;
+		$start = $events === null ? $this->journeyClock->start : $events['journeyClock']['start'];
+		$split = $events === null ? $this->journeyClock->split : ($events['journeyClock']['split'] ?? null);
+		if(($split['label'] ?? '') === 'Journey finish') return null;
+		return ['time'=>$start === null ? 0. : max(0., $this->time-$start), 'lap'=>null, 'laps'=>null];
 	}
 
 	/** Sample the checkpoint and lap readout on the live or replay simulation clock. */

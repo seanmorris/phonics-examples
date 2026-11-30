@@ -234,15 +234,23 @@ expectSign(JourneySigns::legend(JourneySigns::MILE)===['1','MILE']
 echo "Journey highway sign placement and lifecycle passed.\n";
 
 
-$clock = new JourneyClock(10.);
+$clock = new JourneyClock;
 $cross = static function(array $gate,float $time,bool $forward=true,float $side=0.,array $stages=['A','B','C']) use($clock): void {
 	[$x,,$z]=$gate['position']; [$hx,$hz]=$gate['heading'];
 	$x+=$side*$hz; $z-=$side*$hx;
 	$d=$forward ? 2. : -2.;
 	$clock->advance([$gate],$stages,['x'=>$x-$d*$hx,'z'=>$z-$d*$hz],['x'=>$x+$d*$hx,'z'=>$z+$d*$hz],$time,1.);
 };
-$cross(kinds($opening,'start')[0],12.);
-$mile=kinds($opening,'mile')[0];
+$start=kinds($opening,'start')[0]; $mile=kinds($opening,'mile')[0];
+$cross($start,5.,false); $cross($start,8.,true,$start['width']);
+expectSign($clock->start === null, 'Reversing or passing beside the start banner leaves the journey untimed');
+$cross($mile,10.);
+expectSign($clock->split['label'] === 'Journey split' && $clock->split['seconds'] === null,
+	'A checkpoint crossed before the start has no elapsed time');
+$cross($start,12.);
+expectSign($clock->start === 12.5 && $clock->split === null, 'Forward crossing starts a fresh run halfway through this step');
+$cross($start,13.);
+expectSign($clock->start === 12.5, 'Recrossing the start does not reset elapsed time');
 $cross($mile,15.,false); $cross($mile,16.,true,$mile['width']);
 expectSign($clock->split === null,'A backwards or roadside pass earns no journey split');
 $cross($mile,20.);

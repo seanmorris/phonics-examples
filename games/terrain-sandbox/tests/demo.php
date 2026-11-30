@@ -7,6 +7,22 @@ use TerrainSandbox\DemoTape;
 use TerrainSandbox\Session;
 
 function check(bool $ok,string $reason): void { if(!$ok) throw new RuntimeException($reason); }
+// Old demos include a numeric boarding timestamp even on a shortcut that never crossed the start.
+$waiting = ['start'=>null,'passed'=>[],'split'=>null];
+$shortcut = ['start'=>5.,'passed'=>['B/finish'=>true],
+	'split'=>['label'=>'Journey finish','at'=>25.,'seconds'=>20.]];
+$timed = ['start'=>12.5,'passed'=>['A/start'=>true],'split'=>null];
+$cues = [];
+foreach([$waiting,$shortcut,$timed] as $i=>$clock) $cues[]=[$i,json_encode(['journeyClock'=>$clock],JSON_THROW_ON_ERROR)];
+$record = TerrainSandbox\DemoEvents::import($cues,3);
+check($record->at(0,10.,'car')['journeyClock'] === $waiting, 'A staged clock survives saving and loading');
+$finish = $record->at(1,25.,'car')['journeyClock'];
+check($finish['start'] === null && $finish['split']['seconds'] === null && $finish['split']['at']==25.,
+	'An old shortcut keeps the finish celebration without awarding a time');
+check($record->at(2,30.,'car')['journeyClock'] === $timed, 'A recorded start crossing keeps its timestamp');
+$rewound = TerrainSandbox\DemoEvents::import($record->export(),3);
+check($rewound->at(1,25.,'car')['journeyClock'] === $finish, 'An untimed finish can be exported and loaded again');
+
 $game = new Session(['worldSize'=>256,'heightScale'=>0.,'detailAmplitude'=>0.]);
 $game->camera->position = [0.,20.,40.];
 $game->camera->yaw = deg2rad(179.);

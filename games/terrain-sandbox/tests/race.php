@@ -399,8 +399,12 @@ foreach([
 }
 $journeyHud = new Session($flat);
 $journeyHud->mode = 'car';
-$journeyHud->journeyClock = new TerrainSandbox\JourneyClock(10.);
+$journeyHud->journeyClock = new TerrainSandbox\JourneyClock;
 $journeyHud->time = 85.5;
+$waiting = $journeyHud->runningClock();
+expect($waiting['time'] === 0. && $journeyHud->runningClock(['journeyClock'=>['start'=>null]]) === $waiting,
+	'Waiting before the start line shows zero elapsed time live and in replay');
+$journeyHud->journeyClock->start = 10.;
 expect($journeyHud->runningClock() === ['time'=>75.5,'lap'=>null,'laps'=>null]
 	&& $journeyHud->runningClock(['journeyClock'=>['start'=>10.]]) === $journeyHud->runningClock(),
 	'A point-to-point journey shows elapsed time without lap lettering, live and in replay');

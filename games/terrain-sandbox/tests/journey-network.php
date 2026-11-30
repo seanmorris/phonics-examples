@@ -284,6 +284,21 @@ $s->input(['actions'=>[['type'=>'journey-build','network'=>$plan,'climate'=>$cli
 settleNetwork($s);
 networkCheck($s->settings['elevation']===14.,'Build and drive boards the car under the authored departure sky.');
 $land=$s->landscape;
+for($i=0;$i<120;$i++) $s->step(1/60);
+networkCheck($s->journeyClock->start === null && $s->runningClock()['time'] === 0., 'Waiting at the west entrance leaves the clock at zero.');
+iterator_count($s->journeySigns->prepare($land,$s->journeyEndpoints()));
+$startGate=current(array_filter($s->journeySigns->timingGates,static fn($g)=>$g['kind']==='start'));
+networkCheck($startGate !== false, 'The west-edge Karst Bay road has a start banner even beyond the source square.');
+[$x,,$z]=$startGate['position']; [$hx,$hz]=$startGate['heading'];
+$site=$s->car->checkedSite($land,$s->water->level(),$x-.25*$hx,$z-.25*$hz,atan2($hx,$hz),[]);
+$s->car->spawn($site,$land,$s->water->level());
+$car=$s->car->state(); $car['speed']=30.;
+$s->car->resume($car,[],$land,$s->water->level());
+$beforeStart=$s->time;
+$s->step(1/60);
+$started=$s->journeyClock->start;
+networkCheck($started > $beforeStart && $started < $s->time && $s->runningClock()['time'] === $s->time-$started,
+	'The first timed frame includes only the part of the step beyond the start line.');
 $half=$land->recipe()['worldSize']/2;
 [$forkX,$forkZ]=JourneyRoad::entrances($land)['junction'];
 $arm=$edge=null;
@@ -324,6 +339,7 @@ $s->input(['actions'=>['journey-cpu']],0.,1.,0.);
 settleNetwork($s);
 $after=$s->car->state();
 networkCheck($s->landscape === $staged, 'The completed arrival candidate becomes the active stage.');
+networkCheck($s->journeyClock->start === $started, 'The next landscape keeps the start-line timestamp.');
 networkCheck($s->journeyArrivals()['C']==='A' && $s->settings['elevation']===-4.
 	&& $s->weather->controls()['kind']==='snow','The right fork keeps its authored sky and snow across the handoff.');
 $editor = clone $s->roadEditor;

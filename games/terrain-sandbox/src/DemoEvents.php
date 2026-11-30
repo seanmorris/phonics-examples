@@ -251,11 +251,13 @@ final class DemoEvents
 		}
 		if($key==='journeyClock') {
 			if($v===null) return true;
-			if(!is_array($v) || !self::vector([$v['start'] ?? null],1) || !is_array($v['passed'] ?? null)) return false;
+			if(!is_array($v) || !array_key_exists('start',$v) || !is_array($v['passed'] ?? null)) return false;
+			if($v['start'] !== null && !self::vector([$v['start']],1)) return false;
 			foreach($v['passed'] as $flag) if($flag !== true) return false;
 			$split=$v['split'] ?? null;
 			return $split===null || (is_array($split) && in_array($split['label'] ?? '', ['Journey split','Journey finish'],true)
-				&& self::vector([$split['at'] ?? null,$split['seconds'] ?? null],2));
+				&& self::vector([$split['at'] ?? null],1) && array_key_exists('seconds',$split)
+				&& ($v['start'] === null ? $split['seconds'] === null : self::vector([$split['seconds']],1)));
 		}
 		if($key==='race') {
 			if(!is_array($v) || !is_array($v['splits'] ?? null) || !is_array($v['lapTimes'] ?? null)
@@ -285,6 +287,12 @@ final class DemoEvents
 			if(!is_array($delta)) throw new \InvalidArgumentException('Invalid demo event.');
 			foreach($delta as $key=>$value)
 				if(!self::valid((string)$key,$value)) throw new \InvalidArgumentException('Invalid demo event field.');
+			// Older recordings used boarding time until they recorded an actual start-gate crossing.
+			if(isset($delta['journeyClock']['start']) && !preg_grep('~/start$~D',array_keys($delta['journeyClock']['passed']))) {
+				$delta['journeyClock']['start'] = null;
+				if(isset($delta['journeyClock']['split'])) $delta['journeyClock']['split']['seconds'] = null;
+				$encoded = json_encode($delta,JSON_THROW_ON_ERROR);
+			}
 			$events->append($previous,$encoded,$delta);
 		}
 		return $events;

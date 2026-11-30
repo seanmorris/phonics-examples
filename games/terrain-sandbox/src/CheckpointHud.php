@@ -10,7 +10,7 @@ final class CheckpointHud
 	private Program $program;
 	private array $font, $texture = [], $vao = [], $buffer = [];
 	private int $instances = 0, $timerInstances = 0, $rightInset = 0, $width = 0, $height = 0;
-	private float $seconds = -1.;
+	private ?float $seconds = -1.;
 	private string $title = '';
 	private string $caption = '';
 	private ?int $place = null;
@@ -205,10 +205,11 @@ GLSL);
 	private function drawSplit(array $split,bool $reducedMotion): void
 	{
 		glBindVertexArray($this->vao[self::SPLIT]);
-		if($this->seconds !== (float)$split['seconds'] || $this->title !== $split['title']
+		$seconds = isset($split['seconds']) ? (float)$split['seconds'] : null;
+		if($this->seconds !== $seconds || $this->title !== $split['title']
 			|| $this->caption !== ($split['caption'] ?? '') || $this->place !== ($split['place'] ?? null)) {
 			$width = $this->width; $height = $this->height;
-			$this->title = $split['title']; $this->seconds = $split['seconds'];
+			$this->title = $split['title']; $this->seconds = $seconds;
 			$this->caption = $split['caption'] ?? '';
 			$this->place = $split['place'] ?? null;
 			$y = 12.+min(166.,.182*$height,.272*$width);
@@ -217,8 +218,11 @@ GLSL);
 			$clockHeight = max(28.,min(66.,.068*$height));
 			$bytes = $this->line($this->title,$y,$titleHeight,0);
 			$y += $titleHeight+$gap;
-			$bytes .= $this->line(self::clock($this->seconds),$y,$clockHeight,1);
-			$row = 2; $y += $clockHeight+$gap;
+			if($this->seconds !== null) {
+				$bytes .= $this->line(self::clock($this->seconds),$y,$clockHeight,1);
+				$y += $clockHeight+$gap;
+			}
+			$row = 2;
 			if($this->place !== null) {
 				$bytes .= $this->line((string)$this->place,$y,$clockHeight,$row++,false,self::suffix($this->place));
 				$y += $clockHeight+$gap;

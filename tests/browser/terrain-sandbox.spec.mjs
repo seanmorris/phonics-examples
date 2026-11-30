@@ -5816,7 +5816,7 @@ test('a Journey layer plots its own square and jumps to its surveyed checkpoints
 	try
 	{
 		await expect.poll(async() => (await status(page)).journeySplit?.label).toBe('Journey split');
-		await expect(page.locator('[data-split-time]')).toHaveText(/^CHECKPOINT \d+:\d{2}\.\d{2}$/);
+		await expect(page.locator('[data-split-time]')).toHaveText('CHECKPOINT');
 	}
 	finally
 	{
@@ -5841,17 +5841,17 @@ test('a Journey layer plots its own square and jumps to its surveyed checkpoints
 
 	try
 	{
-		await expect(page.locator('[data-split-time]')).toHaveText(/^FINISH \d+:\d{2}\.\d{2} CONGRATULATIONS$/);
+		await expect(page.locator('[data-split-time]')).toHaveText('FINISH CONGRATULATIONS');
 	}
 	finally
 	{
 		await view.evaluate(el => el.terrainSandboxDebug.keys({}));
 	}
 
-	// The full clock is visible as the third line wipes across the framebuffer.
+	// A checkpoint jump skips the start, so the finish caption wipes in directly below the title.
 
 	const wiped = () => {
-		const glyphCount = 'FINISH0:00.00CONGRATULATIONS'.length;
+		const glyphCount = 'FINISHCONGRATULATIONS'.length;
 
 		const partial = ([, time, , caption, count]) => count === glyphCount && time === 1 && caption > 0
 			&& caption < 1;

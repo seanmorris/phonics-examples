@@ -114,8 +114,9 @@ final class JourneySigns
 			// road chunk may have no predecessor or successor in this view.
 			$inset=min(self::END_INSET,.5*$length);
 			[$startX,,$startZ]=$roads[$root]['points'][0];
+			// A coastal highway can reach the west edge beyond its source square, inside the joined driving window.
 			if($endpoints['start'] && !isset($incoming[$a]) && abs($startX-($squares[0][0]-$half))<1.
-				&& abs($startZ-$squares[0][1])<=$half && $roads[$root]['material']==='road')
+				&& abs($startZ)<=$recipe['worldSize']*.5 && $roads[$root]['material']==='road')
 				$sites['start:'.$a]=['kind'=>'start','square'=>0]+$checkpoint($inset,$gantries);
 			if(!$next && $roads[$id]['material']==='road' && !isset($sites['finish:'.$b])) {
 				[$endX,,$endZ]=$roads[$id]['points'][array_key_last($roads[$id]['points'])];

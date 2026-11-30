@@ -8,7 +8,7 @@ final class JourneyClock
 	public const BRAKE_SECONDS = 2., HOLD_SECONDS = 4.;
 	public array $passed = [];
 	public ?array $split = null;
-	public function __construct(public float $start) {}
+	public function __construct(public ?float $start = null) {}
 
 	public function holdingControls(float $now): bool
 	{
@@ -44,11 +44,18 @@ final class JourneyClock
 			$square = $gate['square'] ?? 0;
 			$key = ($stages[$square] ?? $square).'/'.($gate['fraction'] ?? $kind);
 			if(isset($this->passed[$key])) continue;
-			$this->passed[$key] = true;
 			$at = $now + $t*$dt;
-			if($kind === 'start') { $this->start = $at; continue; }
+			if($kind === 'start') {
+				if($this->start === null) {
+					$this->start = $at;
+					$this->passed = [$key => true];
+					$this->split = null;
+				}
+				continue;
+			}
+			$this->passed[$key] = true;
 			$this->split = ['label'=>$kind === 'finish' ? 'Journey finish' : 'Journey split',
-				'at'=>$at,'seconds'=>$at-$this->start];
+				'at'=>$at,'seconds'=>$this->start === null ? null : $at-$this->start];
 			if($kind === 'finish') return $gate;
 		}
 		return null;
