@@ -86,11 +86,22 @@ final class SurfaceLayers
 	 * limits and a patchy layer, such as Mountain's snow, would take the grass from everywhere its band allows.
 	 */
 	private const NO_GRASS = [
-		'sand', 'black-sand', 'cove-sand', 'quartz-sand', 'shingle-beach', 'gravel-bars', 'wet-silt', 'wet-chalk'
-		, 'peat-banks', 'snow', 'firn-snowfields', 'gully-snow', 'bare-knobs'
+		'sand'
+		, 'black-sand'
+		, 'cove-sand'
+		, 'quartz-sand'
+		, 'shingle-beach'
+		, 'gravel-bars'
+		, 'wet-silt'
+		, 'wet-chalk'
+		, 'peat-banks'
+		, 'snow'
+		, 'firn-snowfields'
+		, 'gully-snow'
+		, 'bare-knobs'
 	];
 	public readonly array $layers;
-	private array $colors = [], $ranges = [], $blends = [], $modes = [];
+	private array $colors = [], $ranges = [], $blends = [], $modes = [], $grassFlags = [];
 	private array $patterns = [], $patternColors = [], $effects = [], $finishes = [];
 	public readonly bool $reflective;
 	/** Identical structures share a linked program. All editable numbers and colors are uniforms. */
@@ -292,6 +303,8 @@ final class SurfaceLayers
 			$strength = $row['relief'] === 'rib-tilt' ? tan(deg2rad($row['strength'])) : $row['strength'];
 			array_push($this->effects, $strength, $row['flatten'], $row['opacity'], 1.);
 			array_push($this->colors, ...TerrainAppearance::linear($row['color']));
+			// A layer of relief alone shows no ground of its own, so it has no say in where grass grows.
+			$this->grassFlags[] = $row['channel'] === 'relief' ? -1. : ($row['grass'] ? 1. : 0.);
 			array_push($this->ranges, $row['low'], $row['high'], $row['slopeLow'], $row['slopeHigh']);
 			array_push($this->blends, $row['fade'], $row['slopeFade'], $row['noise'], $row['scale']);
 			array_push($this->modes, $row['parent'], $datum, $row['period'], 0);
@@ -2670,5 +2683,7 @@ final class SurfaceLayers
 
 		glUniform4fv($p->location('uLayerPattern[0]'), $n, $this->patterns);
 		glUniform3fv($p->location('uLayerPatternColor[0]'), $n, $this->patternColors);
+
+		foreach($this->grassFlags as $i => $grass) glUniform1f($p->location("uLayerGrass[$i]"), $grass);
 	}
 }

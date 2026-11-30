@@ -397,7 +397,7 @@ final class GrassShells
 				tip = uTips[0];
 				grass = uGrass[0];
 				grows = heightBand(0, vGround)*(1. - smoothstep(shade.y, shade.z, steep))
-					*layerShare(0, vec3(vWorld.x, vGround, vWorld.z), steep);
+					*surfaceShare(vec3(vWorld.x, vGround, vWorld.z), steep);
 				cover = open*grows;
 			} else {
 				// Where landscapes meet, their grasses merge. Each gives its height, shape and color in proportion to
@@ -617,6 +617,19 @@ final class GrassShells
 			}
 			return growing + showing;
 		}
+		uniform highp sampler2D uGrassMask; // where a single landscape's layers let grass grow, drawn from above
+		uniform vec4 uMaskWindow; // the ground the mask holds: lowest X and Z, highest X and Z, in meters
+		uniform vec3 uMaskSquare; // lowest X and Z of the square the mask's texture spans, and one over its width
+		uniform float uMaskOn;
+		// How fully a single landscape's grass grows here by its surface layers. Near the eye the mask has the answer,
+		// with every mask, patch and pattern of the layers. Over its outer 16 m it gives way to the layers' limits.
+		float surfaceShare(vec3 ground, float steep) {
+			if(uMaskOn < .5) return layerShare(0, ground, steep);
+			vec2 inside = min(ground.xz - uMaskWindow.xy, uMaskWindow.zw - ground.xz);
+			float reach = clamp(min(inside.x, inside.y)/16., 0., 1.);
+			float drawn = reach > 0. ? texture(uGrassMask, (ground.xz - uMaskSquare.xy)*uMaskSquare.z).r : 0.;
+			return reach >= 1. ? drawn : mix(layerShare(0, ground, steep), drawn, reach);
+		}
 		// How fully a landscape's grass grows at a height.
 		float heightBand(int region, float ground) {
 			vec4 band = uBands[region];
@@ -739,7 +752,7 @@ final class GrassShells
 
 		foreach($layers->layers as $row)
 		{
-			if($row['period'] > 0) continue;
+			if($row['period'] > 0 || $row['channel'] === 'relief') continue;
 
 			if(!$row['grass'] && $lowest === null) $lowest = count($rows);
 
@@ -911,6 +924,9 @@ final class GrassShells
 
 		if($radius <= 0.) return false;
 
+		// Near the eye on a single map, the ground's own layers say where grass grows, read from a mask drawn from above.
+		$mask = count($styles) === 1 ? $scene->grassMask($camera) : null;
+
 		$p = $this->program ??= new Program(
 			str_replace(
 				['// GRID', '// REGIONS', 'LIFT']
@@ -946,6 +962,19 @@ final class GrassShells
 		glUniform1i($p->location('uDotTable'), 6);
 		glActiveTexture(GL_TEXTURE0);
 		glUniform1f($p->location('uBuried'), self::buried($snow));
+		glUniform1f($p->location('uMaskOn'), $mask ? 1. : 0.);
+
+		if($mask)
+		{
+			[$texture,$left,$top,$right,$bottom,$x,$z,$span] = $mask;
+			glActiveTexture(GL_TEXTURE0 + 14);
+			glBindTexture(GL_TEXTURE_2D, $texture);
+			glUniform1i($p->location('uGrassMask'), 14);
+			glUniform4f($p->location('uMaskWindow'), $left, $top, $right, $bottom);
+			glUniform3f($p->location('uMaskSquare'), $x, $z, 1 / $span);
+			glActiveTexture(GL_TEXTURE0);
+		}
+
 		glUniform1f($p->location('uSnowCover'), $snow);
 		$grass = TerrainAppearance::linear($scene->appearance->settings['grassColor']);
 

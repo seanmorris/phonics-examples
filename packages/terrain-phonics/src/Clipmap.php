@@ -1618,11 +1618,12 @@ final class Clipmap
 	 * @param Program $p Active GPU program receiving terrain uniforms.
 	 * @param Camera $camera Camera defining the viewpoint and projection.
 	 * @param array $bounds Horizontal limits of the affected area.
+	 * @param int $index Grid to draw, zero for the finest. A coarser grid reaches farther.
 	 * @return bool Whether the requested patch was drawn.
 	 */
-	public function drawGroundPatch(Program $p, Camera $camera, array $bounds): bool
+	public function drawGroundPatch(Program $p, Camera $camera, array $bounds, int $index = 0): bool
 	{
-		$level = $this->levels[0] ?? null;
+		$level = $this->levels[$index] ?? null;
 
 		if(!isset($level['origin']) || $bounds[2] <= $bounds[0] || $bounds[3] <= $bounds[1]) return false;
 
@@ -1633,7 +1634,7 @@ final class Clipmap
 		$bottom = (int)ceil($bounds[3] / $s);
 		$x = $level['origin'][0] + self::HALO;
 		$z = $level['origin'][1] + self::HALO;
-		[$l,$t,$r,$b] = $this->roadsideRects[0] ?? [$x,$z,$x + $this->spans[0],$z + $this->spans[0]];
+		[$l,$t,$r,$b] = $this->roadsideRects[$index] ?? [$x,$z,$x + $this->spans[$index],$z + $this->spans[$index]];
 
 		if($left < $l || $top < $t || $right > $r || $bottom > $b) return false;
 
@@ -1647,7 +1648,7 @@ final class Clipmap
 		glUniform1i($p->location('uPacked'), (int)$this->packed);
 		glUniform1i($p->location('uElevations'), 7);
 		glUniform1i($p->location('uInk'), 8);
-		$this->bindGrid($p, $camera, 0, $level);
+		$this->bindGrid($p, $camera, $index, $level);
 		glBindVertexArray($this->vao[0]);
 		glUniform2i($p->location('uDrawCell'), $left, $top);
 		glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * ($right - $left + 1), $bottom - $top);

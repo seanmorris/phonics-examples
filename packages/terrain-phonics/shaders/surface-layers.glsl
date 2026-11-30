@@ -16,6 +16,11 @@ uniform vec4 uLayerRange[16],uLayerBlend[16],uLayerMode[16];
 uniform vec4 uLayerPattern[16];
 uniform vec3 uLayerPatternColor[16];
 uniform vec2 uPaletteOffset;
+uniform float uLayerGrass[16]; // 1 where grass grows on the layer, 0 where it does not, -1 for relief alone
+#endif
+#ifdef WRITE_GRASS_MASK
+// How much of the point shows layers that grow grass, worked out as the layers are applied over one another.
+float materialGrass=1.;
 #endif
 // Fade pavement between 60 and 75 degrees from level. Both views use the actual terrain face.
 float roadSlopeMask(vec3 face) {
@@ -349,6 +354,9 @@ vec3 layerSurface(vec3 pos,vec3 normal,float footprint,float water) {
 	float beddingHeight=pos.y-dot(pos.xz,vec2(.006,-.003));
 	float beddingPixel=fwidth(beddingHeight);
 	vec3 result=mix(vec3(.18),layerColor(0,pos,normal,footprint,beddingHeight,beddingPixel),layerVisibility(0));
+	#ifdef WRITE_GRASS_MASK
+	materialGrass=mix(1.,max(0.,uLayerGrass[0]),layerVisibility(0));
+	#endif
 	float slope=1.-clamp(normal.y,0.,1.);
 	vec3 sectionColor=vec3(0.);
 	float sectionCoverage=0.;
@@ -388,6 +396,9 @@ vec3 layerSurface(vec3 pos,vec3 normal,float footprint,float water) {
 		masks[i]=mask;
 
 		if(mask>0.) {
+			#ifdef WRITE_GRASS_MASK
+			if(uLayerGrass[i]>=0.) materialGrass=mix(materialGrass,uLayerGrass[i],mask*layerVisibility(i));
+			#endif
 			vec3 shade=layerColor(i,pos,normal,footprint,beddingHeight,beddingPixel);
 			if(m.w==0.) result=mix(result,shade,mask*layerVisibility(i));
 			else {

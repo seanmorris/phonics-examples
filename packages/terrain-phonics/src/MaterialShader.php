@@ -379,6 +379,12 @@ final class MaterialShader
 				}
 			}
 
+			// The grass mask follows the ground the layers show, so a layer of relief alone has no say.
+			if($row['channel'] !== 'relief')
+			$glsl[] = "#ifdef WRITE_GRASS_MASK\nmaterialGrass="
+				. ($i === 0 ? 'mix(1.,uLayerGrass[i],visible)' : 'mix(materialGrass,uLayerGrass[i],amount)')
+				. ";\n#endif";
+
 			if(!$chart)
 			{
 				$glsl[] = 'delta*=1.-amount*effect.y;';
