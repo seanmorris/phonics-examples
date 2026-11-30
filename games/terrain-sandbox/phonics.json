@@ -307,7 +307,7 @@
     "src/JourneyPavement.php": "sha256-vjFY2Ukgjk56AXhHgYv4NZITGcXWymmDAyYgL39gaco=",
     "src/JourneyRoad.php": "sha256-qemWVVxmnHcxWyUydOn0cb9XZVRel1NWHKAsufpveQU=",
     "src/JourneySignModel.php": "sha256-hw0jFZs0Ba2eZnnZGaGVgMHZWS/+KsrQENCUgLUcIBE=",
-    "src/JourneySigns.php": "sha256-N0Qj8MOUYrPqsUcJBcQaSw5MTS8+VKAjzb4s699+mWQ=",
+    "src/JourneySigns.php": "sha256-B8iJNCpf032x/iIMFgtKFlWPWnu+/NCKNlGjSaJW1KA=",
     "src/JourneySurvey.php": "sha256-U4GoTsVohArwYKErbfX2cMuOhu8ocH+De329mm/KGdU=",
     "src/NavigationArrow.php": "sha256-kwCBazcOvzewnjH8ROsrRbGOTEZ4JyjQJXcN1nOeelY=",
     "src/PickupCover.php": "sha256-8iw53D3rRjY4YOlGs2yqyBQYvpp0dbuLBZYHVEL7dnU=",

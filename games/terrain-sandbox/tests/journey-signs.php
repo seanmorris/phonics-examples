@@ -176,6 +176,24 @@ expectSign(count(kinds($merged,'mile'))===5 && count(array_filter($merged,fn($s)
 	'Both incoming routes count down to the rejoin and share the single mile marker on their common tail.');
 expectSign(!kinds($merged,'start') && count(kinds($merged,'finish'))===1,'Both arrivals share the finish on the common tail.');
 $terminal->close();
+
+// On the short approach the quarter falls after the rejoin. On the detour it falls before it.
+// Split the shared pavement between the two proposed halfway stations.
+$early=new Landscape($form+['worldSize'=>16384]);
+$join=[-4300.,0.,0.]; $cut=[-600.,0.,0.];
+road($early,[-8192.,0.,-50.],$join);
+road($early,[-8192.,0.,50.],[-6200.,0.,4800.]);
+road($early,[-6200.,0.,4800.],$join);
+road($early,$join,$cut);
+road($early,$cut,[8192.,0.,0.]); $early->commit();
+$survey=new JourneySigns;
+iterator_count($survey->prepare($early,$leaf));
+$physical=kinds($survey->sites,'mile');
+expectSign(array_column($physical,'fraction')===[.25,.5,.75] && min(array_column(array_column($physical,'position'),0))>$join[0],
+	'Each approach crosses the same three checkpoints even when a candidate straddles the rejoin or an edit boundary.');
+expectSign(count($survey->checkpoints)===4 && count($survey->timingGates)===4,
+	'The selectable stops, rendered signs and timing gates use the same three mile signs and finish.');
+$early->close();
 // Three-mile stations follow the pavement through a bend and across a reversed, out-of-order edit.
 $mile=JourneySigns::MILE;
 $highway=new Landscape($form+['worldSize'=>16384]);

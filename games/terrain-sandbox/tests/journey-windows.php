@@ -105,10 +105,27 @@ $fRoads=pavement($f,[0.,0.,0.],$span);
 $merges=array_values(junctions($f->roadRecords()));
 checkWindow(count($merges)===1 && $merges[0][0]<-3500. && $merges[0][0]>-4100.,'River Valley shares one road from its first at-grade encounter.');
 checkWindow($f->material(2543.3,-4921.58)!=='road','The superseded approach must also disappear from the graded ground.');
-foreach([[$b,1],[$c,0]] as [$land,$slot]) {
+// F's approaches have different lengths. Both quarter signs precede the early merge.
+function riverCheckpoints(Landscape $land,array $endpoints,int $square,array $origin): array {
+	$work=JourneySigns::layout($land,$endpoints,true);
+	iterator_count($work);
+	$gates=[];
+	foreach($work->getReturn() as $gate) if($gate['kind']==='mile' && $gate['square']===$square) {
+		$point=array_map(static fn($p,$o)=>$p-$o,$gate['position'],$origin);
+		$gates[]=[(int)round(4*$gate['fraction']),JourneySigns::node($point)];
+	}
+	sort($gates);
+	return $gates;
+}
+$fGates=riverCheckpoints($f,$net->endpoints['F'],0,[0.,0.,0.]);
+checkWindow(array_column($fGates,0)===[1,1,2,3], 'River Valley keeps separate quarter signs and one shared half and three-quarter checkpoint after its early merge.');
+foreach([['B',$b,1],['C',$c,0]] as [$id,$land,$slot]) {
 	$r=$land->recipe(); [$px,$pz]=$centers[$slot+1];
 	$visible=pavement($land,[$px,$r['waterLevel']-$r['join']['destinations'][$slot]['waterLevel'],$pz],$span);
 	checkWindow(count($fRoads)>2 && $fRoads===$visible,'Both origins and the terminal map must show the same roads in F.');
+	checkWindow(riverCheckpoints($land,$net->endpoints[$id],$slot+1,
+		[$px,$r['waterLevel']-$r['join']['destinations'][$slot]['waterLevel'],$pz])===$fGates,
+		'Both approach previews and the destination agree on the physical checkpoints in River Valley.');
 }
 foreach($a->roadRecords() as $index=>$road) {
 	$p=$road['points'][intdiv(count($road['points']),2)];

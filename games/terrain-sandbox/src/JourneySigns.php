@@ -77,7 +77,7 @@ final class JourneySigns
 			yield;
 		}
 
-		$sites=$forks=$gantries=[];
+		$sites=$forks=$gantries=$miles=[];
 		// Start a run on each entrance and each outgoing arm. Shared arrivals can feed one
 		// fork, but a fork ends the incoming run, so successive splits never multiply routes.
 		foreach($starts as $root=>$a) {
@@ -96,13 +96,16 @@ final class JourneySigns
 				yield;
 			}
 
-			$at=static function(float $distance,?array &$gantries=null) use($run,$roads): array {
-				foreach(array_reverse($run,true) as $i=>$start)
-					if($distance >= $start) {
-						if($gantries!==null) $gantries[$i][]=$distance-$start;
-						return self::pose($roads[$i],$distance-$start);
-					}
-				return self::pose($roads[array_key_first($run)],0.);
+			$backwards=array_reverse($run,true);
+			$recordAt=static function(float $distance) use($backwards): int {
+				foreach($backwards as $i=>$start) if($distance >= $start) return $i;
+				return array_key_last($backwards);
+			};
+			$at=static function(float $distance,?array &$gantries=null) use($recordAt,$run,$roads): array {
+				$i=$recordAt($distance);
+				$local=max(0.,$distance-$run[$i]);
+				if($gantries!==null) $gantries[$i][]=$local;
+				return self::pose($roads[$i],$local);
 			};
 			// Board on the actual incoming curve, far enough back to see and cross the gantry.
 			$checkpoint=static function(float $station,?array &$gantries=null) use($at): array {
@@ -147,7 +150,8 @@ final class JourneySigns
 					|| (abs($last[0]-($cx+$half))>.1 && !JourneyRoad::atTurnaround($last[0],$cx+$half))) continue;
 				$total=0.;
 				foreach($ranges as [$from,$to]) $total+=$to-$from;
-				foreach([.25,.5,.75] as $fraction) {
+				foreach([1,2,3] as $quarter) {
+					$fraction=$quarter/4;
 					$offset=$total*$fraction;
 					foreach($ranges as [$from,$to]) {
 						if($offset<=$to-$from) break;
@@ -157,11 +161,26 @@ final class JourneySigns
 					foreach($junctions as $junction) if($junction>$station) {
 						$goal=$junction; $caption='junction'; break;
 					}
-					$pose=$checkpoint($station,$gantries);
-					$sites['mile:'.self::node($pose['position'])]=['kind'=>'mile','square'=>$square,
-						'fraction'=>$fraction,'remaining'=>$goal-$station,'caption'=>$caption]+$pose;
+					// Different-length approaches may nominate different stations on the same pavement.
+					$record=$recordAt($station); $local=$station-$run[$record];
+					$key=$square.'/'.$quarter;
+					if(isset($miles[$key][$record]) && $miles[$key][$record]['at'] >= $local) continue;
+					$site=['kind'=>'mile','square'=>$square,'fraction'=>$fraction,
+						'remaining'=>$goal-$station,'caption'=>$caption]+$checkpoint($station);
+					$miles[$key][$record]=['at'=>$local,'run'=>$run,'site'=>$site];
 				}
 			}
+			yield;
+		}
+		// Keep the furthest downstream nomination for each quarter along each drivable route.
+		// Separate arms keep their own signs until a shared road can serve both of them.
+		foreach($miles as $choices) foreach($choices as $record=>$mark) {
+			$run=$mark['run'];
+			foreach($run as $other=>$start) {
+				if($start>$run[$record] && isset($choices[$other])) continue 2;
+			}
+			$sites[]=$mark['site'];
+			$gantries[$record][]=$mark['at'];
 			yield;
 		}
 		if($timingOnly) return array_values($sites);
