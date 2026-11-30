@@ -2231,7 +2231,7 @@ final class Session
 				$span=$action['span'] ?? 16384;
 				$climate=isset($action['climate'])
 					? new JourneyClimate($action['climate'],self::climateIds($network,count($east))) : null;
-				$next = new Landscape($network ? $network->recipe($network->start,$span) : JourneyRoad::recipe($west,$east,$span));
+				$next = new Landscape($network ? $network->recipe($network->start,$span) : JourneyRoad::recipe($west,$east,$span,$action['seeds'] ?? []));
 				$this->buildingClimate=$climate;
 				$this->buildingNetwork=$network;
 				$views=null;
@@ -3780,6 +3780,12 @@ final class Session
 				if(!$node || !in_array($data['journeyNetwork']['version'] ?? 2,[1,2],true) || (bool)$node['exits']!==isset($r['join']) || $node['preset']!==$r['preset']
 					|| array_column($r['join']['destinations'] ?? [],'preset')!==array_map(fn($id)=>$network->nodes[$id]['preset'],$node['exits']))
 					throw new \InvalidArgumentException('Saved road network and active square disagree.');
+				foreach([$square,...$node['exits']] as $i=>$id) {
+					$override=$network->nodes[$id]['seed'] ?? null;
+					$actual=$i===0 ? $r['seed'] : $r['join']['destinations'][$i-1]['seed'];
+					if($override!==null && $actual!==$override)
+						throw new \InvalidArgumentException("Saved landscape seed disagrees with stage $id.");
+				}
 			}
 			$position = $data['camera']['position'] ?? [0,600,1200];
 			if(!is_array($position) || !array_is_list($position) || count($position) !== 3 || count(array_filter($position, 'is_numeric')) !== 3

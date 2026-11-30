@@ -174,11 +174,27 @@ final class JourneyRoad
 		return abs($x-($edge-self::TURN_RADIUS))<.1 || abs($x-($edge-self::FINISH_INSET+self::TURN_SPINE))<.1;
 	}
 
-	public static function recipe(string $west, array $east, int $span): array
+	/** An empty field selects the existing preset or named-square default. Other seeds are literal. */
+	public static function seedOverride(mixed $seed): ?string
 	{
-		$destinations = [];
-		foreach($east as $name) $destinations[] = ['preset'=>$name] + Session::preset($name);
-		return ['preset'=>$west,'worldSize'=>$span,'join'=>['version'=>2,'span'=>$span,'destinations'=>$destinations]] + Session::preset($west);
+		if($seed===null || $seed==='') return null;
+		if(!is_string($seed) || strlen($seed)>256 || !preg_match('//u',$seed) || strpbrk($seed,"\r\n")!==false)
+			throw new \InvalidArgumentException('Use a single line of up to 256 UTF-8 bytes for each landscape seed.');
+		return $seed;
+	}
+
+	public static function recipe(string $west, array $east, int $span, mixed $seeds=[]): array
+	{
+		if(!is_array($seeds) || !array_is_list($seeds) || count($seeds)>count($east)+1)
+			throw new \InvalidArgumentException('Supply one seed per landscape, starting with the departure.');
+		$forms=[];
+		foreach([$west,...$east] as $i=>$name) {
+			$form=['preset'=>$name] + Session::preset($name);
+			$form['seed']=self::seedOverride($seeds[$i] ?? null) ?? $form['seed'];
+			$forms[]=$form;
+		}
+		$departure=array_shift($forms);
+		return ['preset'=>$west,'worldSize'=>$span,'join'=>['version'=>2,'span'=>$span,'destinations'=>$forms]] + $departure;
 	}
 
 	public static function build(Landscape $land, array $arrival = [], ?callable $report = null, ?array $entry = null): \Generator

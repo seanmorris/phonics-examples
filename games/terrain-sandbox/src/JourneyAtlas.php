@@ -59,7 +59,7 @@ final class JourneyAtlas
 					$from = $request['west']; $to = $request['destinations'];
 					if(!is_array($to) || count($to)<1 || count($to)>2 || array_diff([$from,...$to],Recipe::PRESETS))
 						throw new \InvalidArgumentException('Choose a departure and one or two destinations.');
-					$recipe = JourneyRoad::recipe($from,$to,$span);
+					$recipe = JourneyRoad::recipe($from,$to,$span,$request['seeds'] ?? []);
 				}
 				$this->draft = new Landscape($recipe);
 				if(!empty($request['survey'])) {

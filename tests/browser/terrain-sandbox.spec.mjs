@@ -5834,3 +5834,66 @@ test('journey weather boundaries can be plotted, applied and restored', async({p
 	await editor.locator('[data-stop]').selectOption('0');
 	await expect(editor.locator('[data-preset]')).toHaveValue('snow');
 });
+
+test('journey seeds follow individual landscapes through editing, preview and save', async({page}) => {
+	test.setTimeout(slow(360_000));
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	const layout = await field(page, '[data-journey=fork]');
+	await layout.selectOption('network');
+
+	const stage = page.locator('[data-stage-picker]'), seed = page.locator('[data-journey-seed=stage]');
+	const source = page.locator('[data-journey=network]');
+	await stage.selectOption('B');
+	const original = await source.inputValue();
+	await expect(seed).toHaveAttribute('placeholder', /\/B$/);
+	const literal = 'ridge "B", -> 雪';
+	await seed.fill(literal);
+	await seed.press('Enter');
+	expect(await source.inputValue()).toContain('B canyon seed=' + JSON.stringify(literal));
+
+	const name = page.locator('[data-stage-name]');
+	await name.fill('West');
+	await page.locator('[data-rename-stage]').click();
+	await expect(stage).toHaveValue('West');
+	await expect(seed).toHaveValue(literal);
+	await page.locator('[data-undo-edit]').click();
+	await expect(seed).toHaveValue(literal);
+	await page.locator('[data-undo-edit]').click();
+	await expect(source).toHaveValue(original);
+	await expect(seed).toHaveValue('');
+
+	await layout.selectOption('divide');
+	const roles = ['west','east','south'], seeds = ['0','prairie west','prairie east'];
+
+	for(const role of roles) await page.locator('[data-journey="' + role + '"]').selectOption('rolling-prairie');
+	const mapStatus = page.locator('[data-map-status]');
+	await expect(mapStatus).toHaveText('Terrain before road survey', {timeout: slow(60_000)});
+	const map = page.locator('[data-journey-map]');
+	const originalMap = await map.evaluate(c => c.toDataURL());
+
+	for(const [i,role] of roles.entries())
+	{
+		const input = page.locator('[data-journey-seed="' + role + '"]');
+		await input.fill(seeds[i]);
+		await input.press('Enter');
+	}
+
+	await expect(mapStatus).toHaveText('Terrain before road survey', {timeout: slow(60_000)});
+	expect(await map.evaluate(c => c.toDataURL())).not.toBe(originalMap);
+	await control(page, 'journey-build').click();
+	await expect.poll(async() => (await status(page)).mode, {timeout: slow(300_000)}).toBe('car');
+	const built = (await status(page)).recipe;
+	expect([built.seed,...built.join.destinations.map(d => d.seed)]).toEqual(seeds);
+	await expect(mapStatus).toHaveText('Current highway', {timeout: slow(60_000)});
+
+	const east = page.locator('[data-journey-seed=east]');
+	await east.fill('different seed');
+	await east.press('Enter');
+	await expect(mapStatus).toHaveText('Terrain before road survey', {timeout: slow(60_000)});
+	const saved = await save(page);
+	await load(page, saved);
+	await labPage(page, 'Journey');
+	await expect(east).toHaveValue(seeds[1]);
+	await expect(mapStatus).toHaveText('Current highway', {timeout: slow(60_000)});
+});

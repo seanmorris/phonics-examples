@@ -994,12 +994,17 @@ export function activate({module, canvas, session, services})
 			else if(type === 'journey-build')
 			{
 
+				if(!planner.seedsValid()) return;
+
 				const value = key => journeyField(key).value;
 				const destinations = [value('east')];
 
 				if(value('fork') === 'divide') destinations.push(value('south'));
 
-				const network = value('fork') === 'network' ? {network: value('network')} : {};
+				const network = value('fork') === 'network'
+					? {network: value('network')}
+					: {seeds: planner.simpleSeeds()};
+
 				journeyRequest = 'queued';
 				journeyResult = '';
 
@@ -1074,7 +1079,7 @@ export function activate({module, canvas, session, services})
 		, signal
 		, () => module.journeyMap
 		, module.terrainJourneyClimate
-		, () => surface?.journeyClimate
+		, () => surface
 		, push
 	);
 
@@ -1783,14 +1788,7 @@ export function activate({module, canvas, session, services})
 			{
 				if(state.recipe.join && (!state.journeySquare || !seen || journeySetupChanged))
 				{
-					const {span, destinations} = state.recipe.join;
-					journeyField('west').value = state.recipe.preset;
-					journeyField('span').value = String(span);
-					junction.value = state.journeySquare ? 'network' : destinations.length === 2 ? 'divide' : 'direct';
-					journeyField('east').value = destinations[0].preset;
-
-					if(destinations[1]) journeyField('south').value = destinations[1].preset;
-
+					planner.restoreJunction(state.recipe, Boolean(state.journeySquare));
 					updateJunction();
 				}
 
@@ -2068,14 +2066,7 @@ export function activate({module, canvas, session, services})
 
 			if(loaded && !state.journeySquare && state.recipe.join)
 			{
-				const join = state.recipe.join;
-				junction.value = join.destinations.length===2 ? 'divide' : 'direct';
-				journeyField('span').value = String(join.span);
-				journeyField('west').value = state.recipe.preset;
-				journeyField('east').value = join.destinations[0].preset;
-
-				if(join.destinations[1]) journeyField('south').value = join.destinations[1].preset;
-
+				planner.restoreJunction(state.recipe, false);
 				updateJunction();
 			}
 

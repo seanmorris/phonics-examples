@@ -95,6 +95,49 @@ networkCheck($duplicate->nodes['A']['exits']===['B'] && count($duplicate->recipe
 $twins=new JourneyNetwork("A coast -> B,C\nB mountain\nC mountain");
 [$b,$c]=$twins->recipe('A',16384)['join']['destinations'];
 networkCheck($b['seed']!==$c['seed'],'Distinct stage IDs with the same preset still produce separate landscapes.');
+// A literal seed belongs to the square whether it is the departure, either fork, or a shared destination.
+$literal='ridge, "west" -> 雪';
+$quoted=json_encode($literal,JSON_THROW_ON_ERROR);
+$seeded=new JourneyNetwork("A canyon seed=\"0\" -> B,C\nB coast -> F\nC limestone seed=\"coast C\" -> F\nF mountain seed=$quoted");
+$start=$seeded->recipe('A',16384);
+networkCheck($start['seed']==='0' && $start['join']['destinations'][0]['seed']===Session::preset('coast')['seed'].'/B'
+	&& $start['join']['destinations'][1]['seed']==='coast C','Named squares accept exact overrides and retain legacy automatic seeds.');
+$leaf=$seeded->recipe('F',16384);
+networkCheck($leaf['seed']===$literal,'Quoted network text preserves spaces, punctuation and Unicode.');
+$reference=new \TerrainPhonics\Recipe($leaf);
+foreach(['B','C'] as $arm) {
+	$r=$seeded->recipe($arm,16384);
+	$field=new JoinedTerrain($r);
+	$child=$r['join']['destinations'][0];
+	[,[$cx,$cz]]=JoinedTerrain::origins(16384,1);
+	$height=$field->height($cx+231.,$cz-177.)-$r['waterLevel']+$child['waterLevel'];
+	networkCheck($child['seed']===$literal && abs($height-$reference->height(231.,-177.))<1.e-6,
+		'Each approach samples the same literal-seeded terrain as the destination square.');
+}
+$auto=JourneyRoad::recipe('coast',['canyon','coast'],16384);
+networkCheck(JourneyRoad::recipe('coast',['canyon','coast'],16384,['',null,''])===$auto,'Empty overrides keep the simple recipe byte-for-byte identical.');
+$custom=JourneyRoad::recipe('coast',['canyon','coast'],16384,['0',$literal,'coast C']);
+networkCheck($custom['seed']==='0' && array_column($custom['join']['destinations'],'seed')===[$literal,'coast C'],
+	'Simple journeys keep a separate literal seed for each slot, even for repeated presets.');
+foreach([str_repeat('é',129),"a\nb"] as $invalid) {
+	try { new JourneyNetwork('A coast seed='.json_encode($invalid)." -> B\nB canyon"); }
+	catch(InvalidArgumentException) { continue; }
+	throw new RuntimeException('Invalid terrain seed accepted.');
+}
+$savedStage=new Session($seeded->recipe('B',16384));
+$document=json_decode($savedStage->save(),true,flags:JSON_THROW_ON_ERROR);
+$document['journeyNetwork']=['plan'=>$seeded->plan,'square'=>'B'];
+$savedStage->load(json_encode($document,JSON_THROW_ON_ERROR));
+networkCheck($savedStage->journeyPlan()===$seeded->plan && $savedStage->journeyNodes()['F']['seed']===$literal,
+	'Reloading on one branch preserves the quoted seed for the shared destination.');
+$document['landscape']['recipe']['join']['destinations'][0]['seed']='mismatched preview';
+try {
+	$savedStage->load(json_encode($document,JSON_THROW_ON_ERROR));
+	throw new RuntimeException('Accepted a saved destination that disagrees with its explicit seed.');
+} catch(InvalidArgumentException $error) {
+	networkCheck(str_contains($error->getMessage(),'stage F'),'Reject the disagreement for the affected stage.');
+}
+$savedStage->close();
 $s=new Session;
 $original=$s->landscape;
 $forkBatches=[];

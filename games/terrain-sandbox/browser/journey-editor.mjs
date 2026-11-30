@@ -63,7 +63,7 @@ function markup(options)
 	.journey-planner [data-journey-progress]:empty,.journey-planner [data-journey-error]:empty{display:none}
 	@container terrain-lab (min-width:445px){.journey-map-grid{grid-template-columns:minmax(0,1.27fr) minmax(0,1fr)}}
 	@container terrain-lab (max-width:444px){.journey-stops{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}
-		.journey-map{width:min(100%,290px);justify-self:center}.journey-stops>label:has([data-stage-preset],[data-journey=west]){grid-column:1/-1}}
+		.journey-map{width:min(100%,290px);justify-self:center}}
 	@container terrain-lab (max-width:330px){.journey-planner .journey-bar{grid-template-columns:1fr}}
 	</style><div class="journey-planner">
 	<div class="journey-bar"><label class="terrain-field">Route layout<select data-journey="fork">
@@ -81,15 +81,19 @@ function markup(options)
 	<div class="journey-stops"><label class="terrain-field" data-simple>Departure<select data-journey="west">${options(
 		'rolling-prairie'
 	)}</select></label>
+	<label class="terrain-field" data-simple>Departure seed<input type="text" data-journey-seed="west" maxlength="256" autocomplete="off" placeholder="Automatic"></label>
 	<label class="terrain-field" data-simple><span data-east-label>Destination</span><select data-journey="east">${options(
 		'mountain'
 	)}</select></label>
+	<label class="terrain-field" data-simple><span data-east-seed-label>Destination seed</span><input type="text" data-journey-seed="east" maxlength="256" autocomplete="off" placeholder="Automatic"></label>
 	<label class="terrain-field" data-south hidden>Right fork<select data-journey="south">${options(
 		'coast'
 	)}</select></label>
+	<label class="terrain-field" data-south hidden>Right fork seed<input type="text" data-journey-seed="south" maxlength="256" autocomplete="off" placeholder="Automatic"></label>
 	<label class="terrain-field" data-network-only hidden>Stage landscape<select data-stage-preset>${options(
 		'rolling-prairie'
 	)}</select></label>
+	<label class="terrain-field" data-network-only hidden>Stage seed<input type="text" data-journey-seed="stage" maxlength="256" autocomplete="off" placeholder="Automatic"></label>
 	<div class="journey-origins" data-stage-origins hidden></div>
 	<label class="terrain-field" data-network-only hidden><span data-first-exit>Destination</span><select data-exit="0"></select></label>
 	<label class="terrain-field" data-network-only hidden><span data-second-exit>Second destination</span><select data-exit="1"></select></label>
@@ -102,7 +106,7 @@ function markup(options)
 
 	<details data-network-only hidden><summary>Route text</summary><div class="journey-source"><label class="terrain-field">Squares and exits
 	<textarea rows="7" spellcheck="false" data-journey="network">${networkExample}</textarea></label>
-	<p class="terrain-note">Enter a stage name, its preset ID and up to two exit names. The first stage starts the drive.</p></div></details>
+	<p class="terrain-note">Enter a stage name, its preset ID, an optional quoted seed, and up to two exits. For example, <code>A canyon seed="first-light-227" -&gt; B</code>. The first stage starts the drive.</p></div></details>
 	<div class="journey-footer"><div class="journey-actions"><button type="button" data-action="journey-build">Build and drive</button>
 	<button type="button" data-edit-flight hidden>Return to free flight</button>
 	<button type="button" data-action="journey-drive" hidden>Drive from west edge</button>
@@ -184,10 +188,11 @@ export function appendJourneyLayer(nodes)
 }
 
 const serialize = nodes => Object.entries(nodes).map(
-	([id,node]) => id + ' ' + node.preset + (node.exits.length ? ' -> ' + node.exits.join(',') : '')
+	([id,node]) => id + ' ' + node.preset + (node.seed ? ' seed=' + JSON.stringify(node.seed) : '')
+		+ (node.exits.length ? ' -> ' + node.exits.join(',') : '')
 ).join('\n');
 
-function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, send)
+function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 {
 
 	const tab = frame.querySelector('[data-tab-panel=journey]'), el = s => tab.querySelector(s);
@@ -224,6 +229,51 @@ function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, sen
 
 	const network = () => layout.value==='network';
 
+	const seedField = role => el('[data-journey-seed="' + role + '"]');
+	const stageSeed = seedField('stage');
+
+	const presetSeed = preset => schema()?.presets[preset]?.seed ?? '';
+
+	const simpleRoles = () => layout.value==='divide' ? ['west','east','south'] : ['west','east'];
+
+	const simpleSeeds = () => simpleRoles().map(role => seedField(role).value);
+
+	function matchesSimple()
+	{
+		const recipe = state?.recipe, join = recipe?.join, roles = simpleRoles();
+
+		if(!join || state.journeySquare || join.span!==Number(extent.value)
+			|| join.destinations.length!==roles.length-1
+		)
+			return false;
+
+		return [recipe,...join.destinations].every((form, i) => {
+			const role = roles[i];
+
+			return form.preset===select(role).value && form.seed===(seedField(role).value || presetSeed(form.preset));
+		});
+	}
+
+	function restoreJunction(recipe, named)
+	{
+		const {span,destinations} = recipe.join;
+		extent.value = String(span);
+		layout.value = named ? 'network' : destinations.length===2 ? 'divide' : 'direct';
+
+		for(const [i,form] of [recipe,...destinations].entries())
+		{
+			const role = ['west','east','south'][i];
+			select(role).value = form.preset;
+
+			if(!named)
+			{
+				const input = seedField(role);
+				input.value = form.seed===presetSeed(form.preset) ? '' : form.seed;
+				input.setCustomValidity('');
+			}
+		}
+	}
+
 	const name = id => id + ' · ' + (names.get(nodes[id]?.preset) ?? id);
 
 	let activeClimate = false, arrivals = {};
@@ -257,7 +307,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, sen
 			, squares: ids.map((id, i) => [id, network() ? name(id) : labels[i]])
 			, parent: parentStage
 			, status: state
-			, schema: climateSchema()
+			, schema: schema()?.journeyClimate
 
 			, matches: Boolean(driveSelection(false))
 			, active: activeClimate
@@ -425,6 +475,10 @@ function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, sen
 		undo.disabled = !history.length;
 		preset.disabled = !node;
 		preset.value = node?.preset ?? '';
+		stageSeed.value = node?.seed ?? '';
+		stageSeed.disabled = !node;
+		stageSeed.setCustomValidity('');
+		stageSeed.placeholder = node ? presetSeed(node.preset) + '/' + stage : 'Automatic';
 		// Linking back to any ancestor would introduce a cycle. Other branches may share a destination.
 		const split = node?.exits.length===2;
 		el('[data-first-exit]').textContent = split ? 'Left fork' : 'Destination';
@@ -482,6 +536,33 @@ function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, sen
 	on(stepNext, 'click', () => selectStage(stageOrder[stageOrder.indexOf(stage)+1]));
 	on(preset, 'change', () => change(() => {nodes[stage].preset = preset.value;}));
 
+	for(const input of tab.querySelectorAll('[data-journey-seed]'))
+	{
+		on(input, 'input', () => {
+			const valid = new TextEncoder().encode(input.value).length<=256;
+			input.setCustomValidity(valid ? '' : 'Use up to 256 UTF-8 bytes for a landscape seed.');
+		});
+
+		on(input, 'keydown', event => {
+			if(event.key==='Enter' && input.reportValidity())
+			{
+				event.preventDefault();
+				input.blur();
+			}
+		});
+
+		on(input, 'change', () => {
+			if(!input.reportValidity()) return;
+
+			if(input===stageSeed)
+			change(() => {
+				if(input.value) nodes[stage].seed = input.value;
+				else delete nodes[stage].seed;
+			});
+			else refresh();
+		});
+	}
+
 	for(const [i,field] of forks.entries())
 	on(field, 'change', () => change(() => {
 		let exit = field.value;
@@ -528,7 +609,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, sen
 
 		change(() => {
 			nodes = Object.fromEntries(Object.entries(nodes).map(([id,n]) => [id===old ? next : id
-				, {preset: n.preset,exits: n.exits.map(exit => exit===old ? next : exit)}
+				, {...n,exits: n.exits.map(exit => exit===old ? next : exit)}
 			]));
 
 			climate.rename(old, next);
@@ -600,16 +681,13 @@ function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, sen
 			? exits.map(e => nodes[e].preset)
 			: [select('east').value,...(exits.length===2 ? [select('south').value] : [])];
 
-		const live = Boolean(
-			state && (state.recipe.join?.span ?? state.recipe.worldSize)===span && (network()
-				? activeNetwork?.plan===source.value && state.journeySquare===which
-				: state.recipe.join && !state.journeySquare && state.recipe.preset===west
-					&& state.recipe.join.destinations.length===destinations.length
-						&& state.recipe.join.destinations.every((p, i) => p.preset===destinations[i])
-			)
-		);
+		const seeds = network() ? null : simpleSeeds();
+		const live = network()
+			? activeNetwork?.plan===source.value && state?.journeySquare===which
+			&& (state.recipe.join?.span ?? state.recipe.worldSize)===span
+			: matchesSimple();
 
-		const params = network() ? {plan: source.value,stage: which,span} : {west,destinations,span};
+		const params = network() ? {plan: source.value,stage: which,span} : {west,destinations,seeds,span};
 
 		if(live)params.generation = state.generation;
 
@@ -650,7 +728,9 @@ function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, sen
 
 			, scope
 			, progress
-			, signature: JSON.stringify([span,network() ? which : null,west,exits,destinations,version,scope,progress])
+			, signature: JSON.stringify(
+				[span,network() ? which : null,west,exits,destinations,seeds,version,scope,progress]
+			)
 		};
 	}
 
@@ -959,14 +1039,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, sen
 			return {stage, generation: state.generation};
 		}
 
-		const join = state.recipe.join;
-
-		if(!join || state.journeySquare || join.span!==span || state.recipe.preset!==select('west').value
-			|| join.destinations[0].preset!==select('east').value
-				|| (layout.value==='divide')!==(join.destinations.length===2)
-			|| (join.destinations.length===2 && join.destinations[1].preset!==select('south').value)
-			|| (fork && !state.journeyHasFork)
-		) return null;
+		if(!matchesSimple() || (fork && !state.journeyHasFork)) return null;
 
 		return {generation: state.generation};
 	}
@@ -1016,6 +1089,10 @@ function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, sen
 
 	function refresh()
 	{
+		if(!network())
+			for(const role of simpleRoles())
+			seedField(role).placeholder = presetSeed(select(role).value) || 'Automatic';
+
 		climate.sync();
 
 		if(panel.open && !tab.hidden)
@@ -1157,7 +1234,9 @@ function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, sen
 
 		show('[data-south]', layout.value==='divide');
 
-		el('[data-east-label]').textContent = layout.value==='divide' ? 'Left fork' : 'Destination';
+		const eastLabel = layout.value==='divide' ? 'Left fork' : 'Destination';
+		el('[data-east-label]').textContent = eastLabel;
+		el('[data-east-seed-label]').textContent = eastLabel + ' seed';
 		renderNetwork();
 		refresh();
 	}
@@ -1259,6 +1338,12 @@ function mount(frame, canvas, signal, roadMap, climateModule, climateSchema, sen
 
 	return {
 		validated
+		, simpleSeeds
+		, restoreJunction
+
+		, seedsValid(){
+			return (network() ? [stageSeed] : simpleRoles().map(seedField)).every(input => input.reportValidity());
+		}
 		, climatePlan: () => climate.plan(climateIds())
 
 		, restoreClimate(plan, mode){activeClimate = Boolean(plan); climate.restore(plan, mode); redrawClimate();}
