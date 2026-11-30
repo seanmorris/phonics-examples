@@ -1928,6 +1928,9 @@ final class SurfaceLayers
 				, 'patternColor' => $s['grassColor']
 				, 'patternScale' => 140.
 				, 'patternAmount' => .8
+				// Bare red patches through the dry grass: no grass on the red, grass on the grass-colored mottle.
+				, 'grass' => false
+				, 'patternGrass' => true
 			]
 
 			, [
