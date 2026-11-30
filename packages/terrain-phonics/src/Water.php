@@ -7,6 +7,8 @@ final class Water implements WaterSurface
 {
 	/** Limits shared by the shader include. */
 	public const MAX_WAVES = 8, MAX_WAKES = 16, WAKE_LIFETIME = 8.0;
+	/** Short waves drawn on the surface for shading alone, and the steepness each is drawn at. */
+	public const CHOP_WAVES = 16, CHOP_STEEPNESS = .07;
 	/** Render configuration shared with the scene and its opaque objects. */
 	public WaterAppearance $appearance;
 	/** Authored waves and their current amplitude-scaled values used by both samplers. */
@@ -26,12 +28,17 @@ final class Water implements WaterSurface
 	 * @param float $level Mean world-space surface height in meters.
 	 * @param array $waves Records with amplitude, wavelength, direction [x,z], optional angularSpeed and phase.
 	 * Angular speed defaults to the deep-water dispersion relation sqrt(9.81 * wavenumber).
+	 * @param float $chop Strength of the short chop drawn on the surface for shading alone, 0 for none and 1 for the
+	 *   usual. It runs with the first wave's direction and scales with the waves. Nothing floats on it.
 	 * @return void Retains validated, normalized parameters for CPU and GPU use.
 	 */
-	public function __construct(private float $level = 0, array $waves = [])
+	public function __construct(private float $level = 0, array $waves = [], private float $chop = 0.)
 	{
 		if(!is_finite($level) || count($waves) > self::MAX_WAVES)
 		throw new \InvalidArgumentException('Water requires a finite level and at most eight waves');
+
+		if(!is_finite($chop) || $chop < 0)
+		throw new \InvalidArgumentException('Water chop must be finite and nonnegative');
 
 		$this->appearance = new WaterAppearance;
 
@@ -65,6 +72,91 @@ final class Water implements WaterSurface
 		}
 
 		$this->baseWaves = $this->waves;
+	}
+
+	/**
+	 * Make the waves of a sea raised by one steady wind: eight waves from about 50 m down to 5 m long, in uneven
+	 * steps, each heading within about 40 degrees of the wind and starting at its own phase. Shorter waves are less
+	 * steep. No two wavelengths divide evenly, and no two directions repeat, so the sum does not settle into a
+	 * pattern the eye can follow. The heights are scaled together to the given root mean square.
+	 * @param array $wind Direction the waves travel, as [x,z].
+	 * @param float $height Root mean square of the surface height in meters.
+	 * @param int $seed Picks the jitter of the lengths and directions and the phases.
+	 * @return array Wave records for the constructor.
+	 */
+	public static function windSea(array $wind, float $height = .38, int $seed = 1): array
+	{
+		$x = (float)($wind[0] ?? 1);
+		$z = (float)($wind[1] ?? 0);
+
+		if(!is_finite($x) || !is_finite($z) || hypot($x, $z) < 1e-9 || !is_finite($height) || $height < 0)
+		throw new \InvalidArgumentException('A wind sea needs a direction and a nonnegative height');
+
+		$heading = atan2($z, $x);
+		$state = 1. + fmod(abs((float)$seed) * 48271., 2147483646.);
+		$waves = [];
+		$sum = 0.;
+
+		for($i = 0; $i < self::MAX_WAVES; $i++)
+		{
+			$wavelength = 48 * (5 / 48) ** ($i / (self::MAX_WAVES - 1)) * (.9 + .2 * self::random($state));
+			// Every other wave turns to the other side of the wind, by up to 40 degrees.
+			$angle = $heading + ($i % 2 ? 1 : -1) * deg2rad(5 + 35 * self::random($state));
+			$amplitude = .08 * $wavelength / (2 * M_PI) * ($wavelength / 48) ** .25;
+			$sum += $amplitude * $amplitude / 2;
+			$waves[] = [
+				'amplitude' => $amplitude
+				, 'wavelength' => $wavelength
+				, 'direction' => [cos($angle), sin($angle)]
+				, 'phase' => 2 * M_PI * self::random($state)
+			];
+		}
+
+		$scale = $sum > 0 ? $height / sqrt($sum) : 0.;
+
+		foreach($waves as &$wave) $wave['amplitude'] *= $scale;
+
+		return $waves;
+	}
+
+	/**
+	 * Step a Lehmer generator, the minimal standard one. It keeps to whole numbers below 2^53 in floating point, so it
+	 * gives the same numbers in the browser's 32-bit PHP as in 64-bit PHP.
+	 * @param float $state Generator state from 1 to 2^31 - 2, updated in place.
+	 * @return float The next number, above 0 and below 1.
+	 */
+	private static function random(float &$state): float
+	{
+		$state = fmod($state * 16807., 2147483647.);
+
+		return $state / 2147483647.;
+	}
+
+	/**
+	 * Work out the short chop's waves at the current time: sixteen from 5 m down to 30 cm, each within 70 degrees of
+	 * the wind at its own phase. Each is packed as its wavenumber vector, its phase now, wrapped to one turn, and one
+	 * over its wavenumber. The shader then spends one dot product, one cosine and a filter on each.
+	 * @return array Packed waves, or none when there is no chop.
+	 */
+	private function chopWaves(): array
+	{
+		if($this->chop * $this->waveScale <= 0) return [];
+
+		[$x,$z] = $this->baseWaves[0]['direction'] ?? [1.,0.];
+		$heading = atan2($z, $x);
+		$state = 2463534.;
+		$waves = [];
+
+		for($i = 0; $i < self::CHOP_WAVES; $i++)
+		{
+			$wavelength = 5 * .06 ** ($i / (self::CHOP_WAVES - 1));
+			$k = 2 * M_PI / $wavelength;
+			$turn = $heading + deg2rad(70) * (2 * self::random($state) - 1);
+			$phase = fmod(2 * M_PI * self::random($state) - sqrt(9.81 * $k) * $this->time, 2 * M_PI);
+			$waves[] = [$k * cos($turn), $k * sin($turn), $phase, 1 / $k];
+		}
+
+		return $waves;
 	}
 
 	/**
@@ -310,9 +402,13 @@ final class Water implements WaterSurface
 				];
 		}
 
+		$wind = $this->baseWaves[0]['direction'] ?? [1.,0.];
+
 		return [
 			'level' => $this->level
 			, 'time' => $this->time
+			, 'chop' => [...$wind, $this->chop * $this->waveScale]
+			, 'chopWaves' => $this->chopWaves()
 			, 'waveCount' => count($vectors)
 			, 'waveVectors' => $vectors
 			, 'waveDynamics' => $dynamics

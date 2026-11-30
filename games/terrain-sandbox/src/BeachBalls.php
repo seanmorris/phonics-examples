@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace TerrainSandbox;
 
 use TerrainPhonics\Landscape;
+use TerrainPhonics\Water;
 
 /** Lightweight, buoyant sandbox props. Each row holds position, velocity, pitch and roll. */
 final class BeachBalls
@@ -55,11 +56,16 @@ final class BeachBalls
 		$z=max(-$edge,min($edge,$origin[2]+$distance*$forward[2]));
 		$y=max($origin[1]+$distance*$forward[1],max($land->height($x,$z),$water)+self::RADIUS+1.);
 		$id=self::FIRST;
-		foreach($this->balls as $ball) {
-			if(hypot($ball[0]-$x,$ball[2]-$z)<2*self::RADIUS && abs($ball[1]-$y)<2*self::RADIUS)
-				$y=$ball[1]+2*self::RADIUS;
-		}
 		while(isset($this->balls[$id])) $id++;
+		// A ball dropped onto another lands a little off its top, so it rolls off instead of balancing there.
+		$turn=2.4*($id-self::FIRST);
+		foreach($this->balls as $ball) {
+			if(hypot($ball[0]-$x,$ball[2]-$z)<2*self::RADIUS && abs($ball[1]-$y)<2*self::RADIUS) {
+				$y=$ball[1]+2*self::RADIUS;
+				$x=max(-$edge,min($edge,$ball[0]+.3*self::RADIUS*cos($turn)));
+				$z=max(-$edge,min($edge,$ball[2]+.3*self::RADIUS*sin($turn)));
+			}
+		}
 		$this->balls[$id]=[$x,$y,$z,0.,0.,0.,0.,0.];
 		return $id;
 	}
@@ -129,23 +135,54 @@ final class BeachBalls
 		return true;
 	}
 
-	public function step(float $dt,Landscape $land,float $water,string $mode,?array $before,?array $after): bool
+	/**
+	 * Move the balls by one step. Water may be a flat level, or the sandbox's water, whose waves and wakes the balls
+	 * then ride: each floats on the surface under it, rises and falls with it, and drifts down its slope. A ball
+	 * afloat on moving water never sleeps.
+	 * @param float $dt Seconds to step.
+	 * @param Landscape $land Ground the balls roll on.
+	 * @param float|Water $water Water level in meters, or the water itself.
+	 * @param string $mode Vehicle mode, for the hull that pushes balls.
+	 * @param ?array $before Vehicle pose at the start of the step.
+	 * @param ?array $after Vehicle pose at the end of the step.
+	 * @param float $time Water time in seconds, for sampling its waves.
+	 * @return bool Whether any ball moved.
+	 */
+	public function step(float $dt,Landscape $land,float|Water $water,string $mode,?array $before,?array $after,
+		float $time=0.): bool
 	{
 		if(!$this->balls || $dt<=0.) return false;
 		$edge=$land->recipe()['worldSize']/2-self::RADIUS;
 		$start=$before && $after ? self::hull($before,$mode) : [];
 		$end=$start ? self::hull($after,$mode) : [];
 		$changed=false;
+		$range=$water instanceof Water ? $water->heightRange() : [$water,$water];
+		$moving=$range[1]-$range[0]>1e-6;
 		foreach($this->balls as $id=>&$b) {
 			foreach($start as $i=>$a) if(self::push($b,$a,$end[$i],$dt,$mode==='car')) {
 				unset($this->sleeping[$id]); break;
 			}
-			if(isset($this->sleeping[$id])) continue;
+			// Only a ball that could touch the water samples it.
+			$afloat=$b[1]<$range[1]+self::RADIUS;
+			$surface=$water instanceof Water && $afloat ? $water->sample($b[0],$b[2],$time) : null;
+			$level=$surface['height'] ?? $range[0];
+			if(isset($this->sleeping[$id]) && !($moving && $surface && $level+self::RADIUS>$b[1])) continue;
+			unset($this->sleeping[$id]);
 			$changed=true;
-			$depth=max(0.,$water+self::RADIUS-$b[1]);
+			$depth=max(0.,$level+self::RADIUS-$b[1]);
 			$b[4]+=(-9.81+min(35.,$depth*9.81))*$dt;
 			$drag=exp(-($depth>0. ? 1.8 : .15)*$dt);
-			foreach([0,1,2] as $i) { $b[3+$i]*=$drag; $b[$i]+=$dt*$b[3+$i]; }
+			if($surface && $depth>0.) {
+				// Afloat, it drifts down the water's slope and its drag is against the moving surface.
+				$wet=min(1.,$depth);
+				$b[3]-=$dt*4.9*$wet*$surface['dx'];
+				$b[5]-=$dt*4.9*$wet*$surface['dz'];
+				$rise=$surface['velocity'];
+				$b[4]=$rise+($b[4]-$rise)*$drag;
+				foreach([0,2] as $i) $b[3+$i]*=$drag;
+				foreach([0,1,2] as $i) $b[$i]+=$dt*$b[3+$i];
+			}
+			else foreach([0,1,2] as $i) { $b[3+$i]*=$drag; $b[$i]+=$dt*$b[3+$i]; }
 			foreach([0,2] as $i) if(abs($b[$i])>$edge) {
 				$b[$i]=max(-$edge,min($edge,$b[$i])); $b[3+$i]*=-.6;
 			}
@@ -165,13 +202,47 @@ final class BeachBalls
 				$friction=exp(-.85*$dt);
 				foreach([3,4,5] as $i) $b[$i]*=$friction;
 				$rest=$ny>.999;
-			} elseif($depth>0. && abs($depth-1.)<.015) $rest=true;
+			} elseif($depth>0. && abs($depth-1.)<.015 && !$moving) $rest=true;
 			$b[6]=fmod($b[6]-$dt*$b[5]/self::RADIUS,2*M_PI);
 			$b[7]=fmod($b[7]+$dt*$b[3]/self::RADIUS,2*M_PI);
 			if($rest && max(abs($b[3]),abs($b[4]),abs($b[5]))<.035) {
 				$b[3]=$b[4]=$b[5]=0.; $this->sleeping[$id]=true;
 			}
 		}
-		return $changed;
+		unset($b);
+		return $this->collide() || $changed;
+	}
+
+	/**
+	 * Bounce touching balls off each other. The balls weigh the same, so each moves out by half the overlap and they
+	 * trade the part of their velocities along the line between their centers, losing some to the bounce. Balls that
+	 * only rest against each other stay asleep.
+	 * @return bool Whether any ball moved.
+	 */
+	private function collide(): bool
+	{
+		$moved=false;
+		$ids=array_keys($this->balls);
+		$reach=2*self::RADIUS;
+		foreach($ids as $n=>$a) foreach(array_slice($ids,$n+1) as $c) {
+			$p=&$this->balls[$a]; $q=&$this->balls[$c];
+			$d=[$q[0]-$p[0],$q[1]-$p[1],$q[2]-$p[2]];
+			$squared=$d[0]**2+$d[1]**2+$d[2]**2;
+			if($squared>=$reach**2) { unset($p,$q); continue; }
+			$distance=sqrt($squared);
+			// Balls at the same point part along the world's up axis.
+			$normal=$distance>1e-9 ? [$d[0]/$distance,$d[1]/$distance,$d[2]/$distance] : [0.,1.,0.];
+			$overlap=$reach-$distance;
+			$closing=($p[3]-$q[3])*$normal[0]+($p[4]-$q[4])*$normal[1]+($p[5]-$q[5])*$normal[2];
+			if($overlap<.01 && $closing<.05) { unset($p,$q); continue; }
+			$impulse=$closing>0. ? .5*(1.+($closing>1. ? .64 : 0.))*$closing : 0.;
+			foreach($normal as $i=>$component) {
+				$p[$i]-=.5*$overlap*$component; $q[$i]+=.5*$overlap*$component;
+				$p[3+$i]-=$impulse*$component; $q[3+$i]+=$impulse*$component;
+			}
+			unset($p,$q,$this->sleeping[$a],$this->sleeping[$c]);
+			$moved=true;
+		}
+		return $moved;
 	}
 }

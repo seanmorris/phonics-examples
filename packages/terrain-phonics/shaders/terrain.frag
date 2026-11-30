@@ -125,11 +125,13 @@ float localSunlight(vec2 world, float footprint, float broad)
 	return mix(min(broad,shade),broad,smoothstep(14.,28.,reach));
 }
 #endif
+// MATERIAL NOISE
+// Fine light and dark mottling for the ground near the eye. Two layers of value noise, the second turned and finer, so
+// it never repeats; a product of sine waves here tiled the whole world with a woven pattern.
 float grain(vec2 p)
 {
-	return sin(p.x * 1.73 + sin(p.y * 2.1)) * sin(p.y * 1.43 + sin(p.x * 1.9));
+	return 1.6 * (smoothNoise(p) - .5) + .9 * (smoothNoise(mat2(.8,-.6,.6,.8) * p * 2.3 + 7.1) - .5);
 }
-// MATERIAL NOISE
 // MATERIAL STACK
 #ifdef MATERIAL_REFLECTION
 vec3 dielectricReflection(vec3 diffuse,vec3 normal,vec2 finish,float painted,vec3 direct,float shadow)
@@ -192,7 +194,10 @@ void main()
 	if(uPlayHalf>0. && max(abs(vWorld.x),abs(vWorld.z))>uPlayHalf) discard;
 	vec3 n = normalize(vNormal);
 	vec3 weights = pow(abs(n), vec3(4.0)); weights /= dot(weights, vec3(1.0));
-	float detail = dot(weights, vec3(grain(vWorld.yz * 0.3), grain(vWorld.xz * 0.3), grain(vWorld.xy * 0.3)));
+	// Each plane is only worked out where it shows: level ground needs just the top one.
+	float detail = weights.y * grain(vWorld.xz * 0.3);
+	if(weights.x > .01) detail += weights.x * grain(vWorld.yz * 0.3);
+	if(weights.z > .01) detail += weights.z * grain(vWorld.xy * 0.3);
 	// Neighboring fragments can be millimeters apart many kilometers from the origin.
 	// Differentiate the camera-relative position to retain those small ground distances.
 	vec3 worldDx = dFdx(vRelative), worldDy = dFdy(vRelative);

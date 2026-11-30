@@ -215,6 +215,14 @@ The `contacts` pattern marks thin boundaries between rock units. Each boundary d
 `Water` evaluates analytic directional waves and bounded wake packets. Its shader include uses the same
 parameters and derivatives as PHP. `Watercraft` samples several buoyancy points and adds damping, drag,
 steering, planing, and shoreline contacts. It is an arcade test craft, not a full rigid-body engine.
+
+`Water::windSea($wind, $height, $seed)` builds eight waves for a sea raised by one steady wind: lengths
+from about 48 m down to 5 m, each within 40° of the wind, with random phases and a root-mean-square
+height of `$height` meters (0.38 m, about 1.2 ft, by default). The same seed always gives the same sea.
+The third constructor argument, `$chop`, adds sixteen shorter waves from 5 m down to 0.3 m (about 1 ft)
+that only change the shading: they tilt the surface's normal and leave its height alone, so hulls and
+floating props ride the longer waves. Gusts make the chop rougher in broad drifting patches. Each chop
+wave fades out once it is too fine for its pixel. `setWaveScale()` scales the chop with the swell.
 The optional `gravity` constructor argument defaults to 9.81 m/s². Increasing it shortens free fall
 and adjusts buoyancy to keep the resting hull at the same waterline.
 

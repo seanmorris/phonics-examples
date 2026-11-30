@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use TerrainPhonics\Landscape;
 use TerrainSandbox\BalloonPractice;
+use TerrainSandbox\BeachBalls;
 use TerrainSandbox\Jet;
 use TerrainSandbox\FlightTrails;
 use TerrainSandbox\Session;
@@ -298,5 +299,51 @@ foreach([-15.,15.] as $water) {
 	for($i=0;$i<1200;$i++) $moving=$range->beachBalls->step($dt,$land,$water,'fly',null,null);
 	check(!$moving && abs($range->contacts()[$id][1]-max($land->height(0,0)+2.,$water+1.))<.03,'Balls settle on terrain and float on water.');
 }
+// On the sandbox's waves a floating ball rides the surface under it, never sleeps, and is measured per step.
+$sea=new TerrainPhonics\Water(15.,TerrainPhonics\Water::windSea([1,.35],.38,7),1.);
+$range=new BalloonPractice;
+$id=$range->beachBalls->spawn([0.,24.,0.],[0.,0.,1.],0.,$land,15.);
+$offsets=[]; $moved=true;
+$started=hrtime(true);
+for($i=0;$i<1800;$i++) {
+	$time=$i*$dt;
+	$moved=$range->beachBalls->step($dt,$land,$sea,'fly',null,null,$time) && $moved;
+	$b=$range->beachBalls->states()[$id];
+	if($i>=600) $offsets[]=$b[1]-$sea->sample($b[0],$b[2],$time)['height'];
+}
+$perStep=(hrtime(true)-$started)/1e3/1800;
+check($moved && max($offsets)-min($offsets)<.6 && abs(array_sum($offsets)/count($offsets)-1.)<.25,
+	'A ball on the waves stays afloat on the surface under it and never sleeps.');
+$calm=new TerrainPhonics\Water(15.,TerrainPhonics\Water::windSea([1,.35],.38,7),1.);
+$calm->setWaveScale(0.);
+$range=new BalloonPractice;
+$id=$range->beachBalls->spawn([0.,24.,0.],[0.,0.,1.],0.,$land,15.);
+for($i=0;$i<1200;$i++) $moving=$range->beachBalls->step($dt,$land,$calm,'fly',null,null,$i*$dt);
+check(!$moving && abs($range->beachBalls->states()[$id][1]-16.)<.03,'On calm water a ball settles and sleeps.');
+// Balls collide with each other: a head-on hit trades their speeds, and balls that come to rest touching sleep.
+$range=new BalloonPractice;
+$left=$range->beachBalls->spawn([-6.,24.,0.],[0.,0.,1.],0.,$land,-10.);
+$right=$range->beachBalls->spawn([6.,24.,0.],[0.,0.,1.],0.,$land,-10.);
+for($i=0;$i<600;$i++) $range->beachBalls->step($dt,$land,-10.,'fly',null,null);
+$rows=$range->beachBalls->states();
+$range->beachBalls->restore([$left=>[-6.,$rows[$left][1],0.,8.,0.,0.,0.,0.],$right=>[6.,$rows[$right][1],0.,-8.,0.,0.,0.,0.]]);
+$closest=INF; $momentum=[];
+for($i=0;$i<240;$i++) {
+	$range->beachBalls->step($dt,$land,-10.,'fly',null,null);
+	$rows=$range->beachBalls->states();
+	$closest=min($closest,hypot($rows[$right][0]-$rows[$left][0],$rows[$right][2]-$rows[$left][2]));
+	if($i===5 || $i===60) $momentum[]=$rows[$left][3]+$rows[$right][3];
+}
+check($closest>2*BeachBalls::RADIUS-.3 && $rows[$left][3]<0. && $rows[$right][3]>0.
+	&& abs($momentum[0]-$momentum[1])<.5,'Two balls rolling together bounce apart and keep their total momentum.');
+$range=new BalloonPractice;
+$ids=[];
+for($i=0;$i<5;$i++) $ids[]=$range->beachBalls->spawn([0.,24.,0.],[0.,0.,1.],0.,$land,-10.);
+for($i=0;$i<3600 && ($moving=$range->beachBalls->step($dt,$land,-10.,'fly',null,null));$i++);
+$rows=array_values($range->beachBalls->states());
+$apart=INF;
+foreach($rows as $n=>$p) foreach(array_slice($rows,$n+1) as $q) $apart=min($apart,sqrt(($p[0]-$q[0])**2+($p[1]-$q[1])**2+($p[2]-$q[2])**2));
+check(!$moving && $apart>2*BeachBalls::RADIUS-.05,'Balls spawned in one spot spread out, stop overlapping and sleep.');
+printf("One floating ball costs %.1f microseconds a step.\n",$perStep);
 $session->close(); $land->close();
 echo "$checks balloon practice checks passed.\n";

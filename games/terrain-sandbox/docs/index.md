@@ -102,7 +102,7 @@ A green triangle just outside the cockpit ring points toward the nearest balloon
 
 Choose **Balloon practice** under **Play → Drive** and look for the red blip on the minimap. On a full-size landscape the balloon appears 1.1–2.0 miles away, usually 30–75 degrees to either side of your heading. Near the map edge you may need to turn back inland. Follow the blip even if a ridge hides the balloon. The number beside **BAL** shows the straight-line distance in yards. Within about 1,312 yd, hold the selected balloon inside the HUD ring with a clear view. A second diamond moves from the flight-path marker toward the balloon during the 0.3 seconds it takes to lock. It reaches the balloon as the target box turns red. Losing alignment or sight interrupts the approach. **T** or **D-pad up** selects the next target.
 
-Choose **Play → Drive → Spawn beach ball** to drop a striped ball ahead of you. The F5 marks it **BALL**. Gun hits nudge it and missile hits give it a larger bounce. You can also push it with the car, watercraft or jet.
+Choose **Play → Drive → Spawn beach ball** to drop a striped ball ahead of you. The F5 marks it **BALL**. Gun hits nudge it and missile hits give it a larger bounce. You can also push it with the car, watercraft or jet. On water it floats, rising and falling with the waves and drifting with them, and balls bounce off each other.
 
 | Action | Keyboard | Standard gamepad |
 | --- | --- | --- |

@@ -3175,6 +3175,16 @@ final class Scene
 		$data = $this->water->uniforms();
 		$this->scalar($program, 'uWaterTime', $time);
 		glUniform1i($program->location('uWaveCount'), $data['waveCount']);
+		glUniform3f($program->location('uChop'), ...$data['chop']);
+
+		if($data['chopWaves'])
+		{
+			glUniform4fv(
+				$program->location('uChopWaves[0]')
+				, count($data['chopWaves'])
+				, array_merge(...$data['chopWaves'])
+			);
+		}
 
 		if($data['waveCount'])
 		{
