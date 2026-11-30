@@ -3648,10 +3648,12 @@ test(
 		expect((await setting()).origin).toBe('surface');
 		await expect(grass.getByLabel('Height · in')).toHaveValue(String(Number((.3/.0254).toFixed(1))));
 
-		// The coast's grass keeps off its sand. A layer that repeats in bands cannot be followed.
-		const sand = grass.getByRole('combobox', {name: 'Sand'});
-		await expect(sand).toHaveValue('bare');
-		await expect(grass.getByRole('combobox', {name: 'Coastal bands'})).toBeDisabled();
+		// No grass grows on the coast's sand or snow. A layer that repeats in bands cannot be followed.
+		const sand = grass.getByRole('checkbox', {name: 'Sand', exact: true});
+		await expect(sand).not.toBeChecked();
+		await expect(grass.getByRole('checkbox', {name: 'Snow', exact: true})).not.toBeChecked();
+		await expect(grass.getByRole('checkbox', {name: 'Grass', exact: true})).toBeChecked();
+		await expect(grass.getByRole('checkbox', {name: /Coastal bands/})).toBeDisabled();
 
 		await picker.selectOption('rolling-prairie');
 		await expect.poll(async() => (await setting()).preset).toBe('rolling-prairie');
@@ -3676,14 +3678,20 @@ test(
 		await expect.poll(async() => (await setting()).style.top).toEqual([600, 700]);
 		await expect(top).toBeVisible();
 
-		// The prairie follows no layer. The sand can keep this grass off the beach, and the rock can be the only place
-		// it grows.
-		await expect(sand).toHaveValue('');
-		await sand.selectOption('bare');
-		await expect.poll(async() => (await setting()).style.bare).toEqual(['sand']);
-		await grass.getByRole('combobox', {name: 'Exposed rock'}).selectOption('grow');
-		await expect.poll(async() => (await setting()).style.grow).toEqual(['exposed-rock']);
-		expect((await setting()).style.bare).toEqual(['sand']);
+		// Whether grass grows on a layer belongs to the layer, whatever the grass. Ticking the sand lets it grow there,
+		// and the Surface page shows the same box.
+
+		const layer = async id => (await status(page)).surfaceLayers.find(row => row.id === id);
+		await expect(sand).not.toBeChecked();
+		await sand.check();
+		await expect.poll(async() => (await layer('sand')).grass).toBe(true);
+		await labPage(page, 'Surface');
+		await page.locator('.terrain-sandbox [data-layer="sand"] > summary').click();
+		await expect(page.locator('.terrain-sandbox [data-layer="sand"] [data-layer-key="grass"]')).toBeChecked();
+		await page.locator('.terrain-sandbox [data-layer="sand"] [data-layer-key="grass"]').uncheck();
+		await expect.poll(async() => (await layer('sand')).grass).toBe(false);
+		await labPage(page, 'Grass');
+		await expect(sand).not.toBeChecked();
 
 		await picker.selectOption('none');
 		await expect.poll(async() => (await setting()).style).toBeNull();
@@ -4226,7 +4234,7 @@ test('landform parameters and nested colors survive a save and reload', async({p
 	await expect.poll(async() => (await status(page)).recipe.wallWidth).toBe(.0085);
 	await expect.poll(async() => (await status(page)).recipe.version).toBe(2);
 
-	await page.locator('[aria-controls="terrain-section-surface"]').click();
+	await labPage(page, 'Surface');
 	const layers = page.locator('[data-layer-fields] [data-layer]');
 	const child = layers.nth(1);
 	await child.locator('summary').click();

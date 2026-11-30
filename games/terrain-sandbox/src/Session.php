@@ -456,7 +456,8 @@ final class Session
 		if($preset !== null && !isset(GrassShells::PRESETS[$preset]) || !is_array($grass['style']))
 			throw new \InvalidArgumentException('Invalid saved grass.');
 
-		return ['preset'=>$preset,'style'=>GrassShells::check($grass['style'])];
+		// Which layers grow grass is now each layer's own setting, so older lists of them are set aside.
+		return ['preset'=>$preset,'style'=>GrassShells::check(array_diff_key($grass['style'],['bare'=>0,'grow'=>0]))];
 	}
 
 	private static function materialStyle(array $recipe): string
@@ -3861,7 +3862,7 @@ final class Session
 			'grassSetting'=>['origin'=>$this->grassSetting ? 'authored' : 'surface','preset'=>$this->grassSetting['preset'] ?? null,
 				'surface'=>$this->materialPreset ?? self::materialStyle($this->landscape->recipe()),'style'=>$this->grassSource(),
 				'journey'=>isset($this->landscape->recipe()['join']),'presets'=>array_keys(GrassShells::PRESETS),
-				'ranges'=>GrassShells::RANGES,'fill'=>GrassShells::FILL,'mostLayers'=>GrassShells::MOST_LAYERS],
+				'ranges'=>GrassShells::RANGES,'fill'=>GrassShells::FILL],
 			'surfaceFields'=>$this->activeLayers()->fields,'paintInks'=>$this->paintInks(),
 			'surfaceStyle' => TerrainAppearance::style($this->landscape->recipe()),
 			'selectionInterval' => $this->selectionInterval,

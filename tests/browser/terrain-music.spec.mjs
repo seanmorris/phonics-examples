@@ -27,6 +27,14 @@ test('streamed songs show their ID3 credits, clear the minimap, and remember the
 	}, slowdown
 	);
 
+	// The credit is measured at its full size, so the Lab starts closed and leaves the view its whole width. A reload
+	// later keeps the Lab as the test left it.
+	await page.addInitScript(() => {
+		if(sessionStorage.getItem('lab-closed-once')) return;
+
+		sessionStorage.setItem('lab-closed-once', '1');
+		localStorage.setItem('terrain-sandbox.lab-open', '0');
+	});
 	await page.setViewportSize({width: 760,height: 490});
 	const requested = new Set(), errors = [];
 	page.on('pageerror', error => errors.push(error.message));
@@ -54,8 +62,10 @@ test('streamed songs show their ID3 credits, clear the minimap, and remember the
 	expect(requested.size).toBe(1);
 	await view.evaluate(el => el.terrainSandboxDebug.action('car'));
 	await expect(map).toBeVisible({timeout: slow(45_000)});
-	const explore = page.locator('[aria-controls="terrain-section-explore"]');
-	await explore.click();
+	// The soundtrack's buttons are in the Lab's title bar.
+	await page.locator('.terrain-panel:not([open]) > summary').click();
+	const explore = () => labPage(page, 'Drive');
+	await explore();
 	await next.click();
 	await expect(credit).toContainText('Dimension');
 	await expect(credit).toContainText('Creo');
@@ -131,7 +141,7 @@ test('streamed songs show their ID3 credits, clear the minimap, and remember the
 	if(detail) await expect(credit).toContainText(detail);
 
 	expect(requested.size).toBe(resumed + 1);
-	await explore.click();
+	await explore();
 	for(const track of catalog.slice(resumed + 1)) {
 		await next.click();
 		await expect(credit.locator('strong')).toHaveText(track.title);

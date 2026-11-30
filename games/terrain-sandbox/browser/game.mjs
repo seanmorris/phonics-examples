@@ -2741,6 +2741,9 @@ const LAYER_FIELDS = {
 	, patternStretch: ['Vertical stretch', 'Values above 1 stretch the texture upward on cliff faces.']
 	, strength: ['Relief strength', 'Sets bump intensity. Zero removes these bumps. Negative values invert them.']
 	, flatten: ['Flatten underlying relief · 0–1', 'At 1, full coverage smooths away all bumps from earlier layers.']
+	, grass: ['Grass grows here'
+		, 'Untick to keep standing grass off this layer. Grass follows the layer by the heights and slopes it covers.'
+	]
 };
 
 const RELIEF_HELP = {
@@ -2966,6 +2969,9 @@ function materialEditor(frame, push, status)
 
 				widget = `<select ${attrs}>${options.join('')}</select>`;
 			}
+			else if(key === 'grass')
+				return `<div class="surface-field"><label class="terrain-check"><input ${attrs} type="checkbox"`
+					+ `${row[key] ? ' checked' : ''}>${label}</label><small id="${id}">${help}</small></div>`;
 			else
 			{
 				const type = inputTypes[key] ?? 'type="number" step="any" required';
@@ -3113,7 +3119,7 @@ function materialEditor(frame, push, status)
 			...formRows[index]
 			, ...Object.fromEntries([...el.querySelectorAll('[data-layer-key]')].map(field => [
 				field.dataset.layerKey
-				, field.type === 'number' ? metricValue(field) : field.value
+				, field.type === 'checkbox' ? field.checked : field.type === 'number' ? metricValue(field) : field.value
 			]))
 		}));
 	}
@@ -3161,7 +3167,11 @@ function materialEditor(frame, push, status)
 				type: 'surface-edit'
 				, id: field.closest('[data-layer]').dataset.layer
 				, key
-				, value: field.type==='number' ? metricValue(field) : field.value
+				, value: field.type==='checkbox'
+					? field.checked
+					: field.type==='number'
+						? metricValue(field)
+						: field.value
 			});
 	});
 
@@ -3334,7 +3344,8 @@ function materialEditor(frame, push, status)
 				{
 					for(const field of el.querySelectorAll('[data-layer-key]'))
 					{
-						if(field!==document.activeElement)
+						if(field.type === 'checkbox') field.checked = rows[i][field.dataset.layerKey];
+						else if(field!==document.activeElement)
 						setFieldValue(field, rows[i][field.dataset.layerKey], state.surfaceOrigin === 'preset');
 					}
 				}

@@ -109,7 +109,7 @@ function markup()
 	.grass-tips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}
 	.grass-tips>.terrain-control{margin-top:0}
 	.grass-layers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
-	.grass-layers>.terrain-field{margin-top:0}
+	.grass-layers>.terrain-check{margin-top:0}
 	@container terrain-lab (max-width:399px){.grass-layers{grid-template-columns:minmax(0,1fr)}}
 	</style>
 	<label class="terrain-field terrain-wide">Grass preset<select data-grass-preset></select></label>
@@ -148,7 +148,6 @@ function mount(page, push, labelOf)
 	const topCheck = page.querySelector('[data-grass-top]');
 	const layerBox = page.querySelector('[data-grass-layers]');
 	const layerNote = page.querySelector('[data-grass-layers-note]');
-	let most = 6;
 	let style = null, ranges = null, fill = .75, shown = '', presetsShown = '';
 
 	const send = values => push({type: 'grass', values});
@@ -215,18 +214,11 @@ function mount(page, push, labelOf)
 		send({top: topCheck.checked ? FIRST_TOP : null});
 	});
 
-	// Each layer's list says whether the grass grows only on it, keeps off it, or pays it no attention. Layers named
-	// by the settings but missing from this surface stay named, so loading another surface does not forget them.
+	// Whether grass grows on a layer is the layer's own setting, the same box as on the Surface page.
 	layerBox.addEventListener('change', event => {
-		if(!event.target.matches('[data-grass-layer]') || !style) return;
+		const box = event.target.closest('[data-grass-layer]');
 
-		const listed = [...layerBox.querySelectorAll('[data-grass-layer]')];
-
-		const kept = key => style[key].filter(id => !listed.some(item => item.dataset.grassLayer === id));
-
-		const chosen = key => listed.filter(item => item.value === key).map(item => item.dataset.grassLayer);
-
-		send({bare: [...kept('bare'), ...chosen('bare')], grow: [...kept('grow'), ...chosen('grow')]});
+		if(box) push({type: 'surface-edit', id: box.dataset.grassLayer, key: 'grass', value: box.checked});
 	});
 
 	picker.addEventListener('change', () => {
@@ -247,14 +239,13 @@ function mount(page, push, labelOf)
 			, setting.surface
 			, setting.style
 			, setting.journey
-			, layers.map(row => [row.id, row.name, row.period > 0])
+			, layers.map(row => [row.id, row.name, row.period > 0, row.grass])
 		]);
 
 		if(key === shown) return;
 
 		shown = key;
 		({ranges, fill} = setting);
-		most = setting.mostLayers ?? most;
 		style = setting.journey ? null : setting.style;
 
 		const presetsKey = JSON.stringify([setting.presets, setting.surface]);
@@ -319,36 +310,20 @@ function mount(page, push, labelOf)
 
 		if(style) topCheck.checked = style.top !== null;
 
-		layerNote.textContent
-			= `Grass can grow only on some layers or keep off others, up to ${most} in all. It follows`
-			+ ' each layer by the heights and slopes it covers, not by its patches, so a patchy layer such as scrub'
-			+ ' counts everywhere it is allowed to appear. A layer that repeats in bands is not followed.';
-
-		const followed = style ? style.bare.length + style.grow.length : 0;
+		layerNote.textContent = 'Untick a layer to keep the grass off it. At each spot the grass grows if the layer'
+			+ ' showing there does, judged by the heights and slopes each layer covers rather than its patches, so a'
+			+ ' patchy layer such as scrub counts everywhere it is allowed to appear. A layer that repeats in bands is'
+			+ ' passed over. These boxes are the layers\' own, also on the Surface page.';
 
 		layerBox.replaceChildren(...layers.map(row => {
 			const label = document.createElement('label');
-			const list = document.createElement('select');
-			const value = style?.grow.includes(row.id) ? 'grow' : style?.bare.includes(row.id) ? 'bare' : '';
+			const box = Object.assign(document.createElement('input'), {type: 'checkbox'});
 
-			label.className = 'terrain-field';
-			list.dataset.grassLayer = row.id;
-
-			list.append(
-				new Option(row.period > 0 ? 'Not followed' : 'No effect', '')
-				, new Option('Grows only here', 'grow')
-				, new Option('Keeps off', 'bare')
-			);
-
-			list.value = value;
-			list.disabled = !style || row.period > 0;
-
-			// Once the most layers are followed, the others can only be left alone.
-			if(followed >= most && value === '')
-			for(const option of list.options)
-			option.disabled = option.value !== '';
-
-			label.append(row.name, list);
+			label.className = 'terrain-check';
+			box.dataset.grassLayer = row.id;
+			box.checked = row.grass !== false;
+			box.disabled = setting.journey || row.period > 0;
+			label.append(box, row.period > 0 ? `${row.name} · repeats in bands` : row.name);
 
 			return label;
 		}));

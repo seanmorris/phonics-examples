@@ -78,6 +78,16 @@ final class SurfaceLayers
 		, 'patternAmount' => .5
 		, 'patternScale' => 20.
 		, 'patternStretch' => 4.
+		, 'grass' => true
+	];
+	/**
+	 * Layers on which the presets let no standing grass grow: beaches, gravel, wet ground, snowfields and bare rock
+	 * knobs. Only a layer that covers its whole height and slope band is listed, since grass follows a layer by those
+	 * limits and a patchy layer, such as Mountain's snow, would take the grass from everywhere its band allows.
+	 */
+	private const NO_GRASS = [
+		'sand', 'black-sand', 'cove-sand', 'quartz-sand', 'shingle-beach', 'gravel-bars', 'wet-silt', 'wet-chalk'
+		, 'peat-banks', 'snow', 'firn-snowfields', 'gully-snow', 'bare-knobs'
 	];
 	public readonly array $layers;
 	private array $colors = [], $ranges = [], $blends = [], $modes = [];
@@ -179,7 +189,10 @@ final class SurfaceLayers
 			if(!is_array($row) || array_diff_key($row, self::DEFAULTS))
 			throw new \InvalidArgumentException('Unknown layer field.');
 
-			$row += ['patternColor' => $row['color'] ?? self::DEFAULTS['color']] + self::DEFAULTS;
+			// A row that does not say whether grass grows on it, as in a surface saved before it could, takes the
+			// presets' answer for its name.
+			$bare = in_array($row['id'] ?? '', self::NO_GRASS, true) && ($row['mask'] ?? 'all') === 'all';
+			$row += ['patternColor' => $row['color'] ?? self::DEFAULTS['color'], 'grass' => !$bare] + self::DEFAULTS;
 
 			$row['id'] = $row['id'] === '' ? 'layer-' . ($i + 1) : $row['id'];
 			$row['name'] = $row['name'] === '' ? 'Layer ' . ($i + 1) : $row['name'];
@@ -226,6 +239,9 @@ final class SurfaceLayers
 			foreach(['color', 'patternColor'] as $field)
 			if(!is_string($row[$field]) || !preg_match('/^#[0-9a-f]{6}$/iD', $row[$field]))
 			throw new \InvalidArgumentException('Choose a six-digit layer color.');
+
+			if(!is_bool($row['grass']))
+			throw new \InvalidArgumentException('Whether grass grows on a layer is yes or no.');
 
 			foreach([
 				'low'
@@ -590,6 +606,7 @@ final class SurfaceLayers
 		{
 			$row['name'] = $names[$i];
 			$row['id'] = strtolower(str_replace(' ', '-', $names[$i]));
+
 		}
 
 		unset($row);
