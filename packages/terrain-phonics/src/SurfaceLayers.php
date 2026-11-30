@@ -82,17 +82,24 @@ final class SurfaceLayers
 		, 'patternGrass' => true
 	];
 	/**
-	 * Layers on which the presets let no standing grass grow: beaches, gravel, wet ground, snowfields and bare rock
-	 * knobs. Only a layer that covers its whole height and slope band is listed, since grass follows a layer by those
-	 * limits and a patchy layer, such as Mountain's snow, would take the grass from everywhere its band allows.
+	 * Layers on which the presets let no standing grass grow: beaches and shores, gravel and scree, wet ground,
+	 * snowfields and bare rock. A row that does not say whether grass grows on it takes this answer for its name, on
+	 * every mask, since the grass follows the patches a layer shows.
 	 */
 	private const NO_GRASS = [
 		'sand'
 		, 'black-sand'
 		, 'cove-sand'
 		, 'quartz-sand'
+		, 'shell-beach'
+		, 'shore'
 		, 'shingle-beach'
 		, 'gravel-bars'
+		, 'outwash-gravel'
+		, 'dry-washes'
+		, 'talus-fans'
+		, 'block-fields'
+		, 'moraine-talus'
 		, 'wet-silt'
 		, 'wet-chalk'
 		, 'peat-banks'
@@ -100,6 +107,10 @@ final class SurfaceLayers
 		, 'firn-snowfields'
 		, 'gully-snow'
 		, 'bare-knobs'
+		, 'granite-slabs'
+		, 'iron-stains'
+		, 'granite-tors'
+		, 'butte-outcrops'
 	];
 	public readonly array $layers;
 	private array $colors = [], $ranges = [], $blends = [], $modes = [], $grassFlags = [], $patternGrassFlags = [];
@@ -203,7 +214,7 @@ final class SurfaceLayers
 
 			// A row that does not say whether grass grows on it, as in a surface saved before it could, takes the
 			// presets' answer for its name.
-			$bare = in_array($row['id'] ?? '', self::NO_GRASS, true) && ($row['mask'] ?? 'all') === 'all';
+			$bare = in_array($row['id'] ?? '', self::NO_GRASS, true);
 			$row += ['patternColor' => $row['color'] ?? self::DEFAULTS['color'], 'grass' => !$bare];
 			// The pattern color grows grass as the base color does unless the row says otherwise.
 			$row += ['patternGrass' => $row['grass']] + self::DEFAULTS;
@@ -1333,6 +1344,8 @@ final class SurfaceLayers
 				, 'patternColor' => $s['soilColor']
 				, 'slopeHigh' => .038
 				, 'slopeFade' => .045
+				// Bare soil between the bushes.
+				, 'patternGrass' => false
 			]
 			, [
 				'color' => $s['sandColor']
@@ -1867,6 +1880,8 @@ final class SurfaceLayers
 				, 'slopeHigh' => .05
 				, 'slopeFade' => .05
 				, 'opacity' => .6
+				// Black sand between the tufts.
+				, 'patternGrass' => false
 			] + self::stipple($s['sandColor'], 1., .7, 1.4)
 
 			, [

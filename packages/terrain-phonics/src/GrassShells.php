@@ -141,6 +141,9 @@ final class GrassShells
 			, 'tip' => [1.3, 1.3, .95]
 			, 'slope' => [.05, .12]
 			, 'above' => [2., 5.]
+			// Full or none, so the black sand between the lyme grass's tufts stays bare. The lyme grass covers 60% of
+			// the black sand it grows on, so the cutoff stays below that.
+			, 'cutoff' => .5
 		]
 
 		, 'rice-terraces' => [
@@ -164,7 +167,14 @@ final class GrassShells
 			, 'cutoff' => .6
 		]
 
-		, 'boreal-lakes' => ['height' => .20, 'density' => 19., 'tip' => [1.25, 1.3, 1.05], 'slope' => [.08, .2]]
+		// Full or none, so the half-covering bare knobs stay bare.
+		, 'boreal-lakes' => [
+			'height' => .20
+			, 'density' => 19.
+			, 'tip' => [1.25, 1.3, 1.05]
+			, 'slope' => [.08, .2]
+			, 'cutoff' => .5
+		]
 	];
 	/**
 	 * The lowest and highest value of each setting. check() refuses a value outside its range rather than moving it
