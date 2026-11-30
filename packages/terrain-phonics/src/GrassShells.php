@@ -55,7 +55,6 @@ final class GrassShells
 	 * - lean: how far a blade's tip stands from its foot, as a share of its height.
 	 * - slope: where the grass starts to thin and where it ends, as one minus the upward part of the ground normal.
 	 * - above: meters above the water at which grass starts and is full.
-	 * - bare: surface layers that grow no grass, such as a beach's sand. clear() starts the grass where they end.
 	 * - top: absolute heights in meters at which it starts to thin and ends, or null.
 	 * - wind: sway of the tips in meters.
 	 */
@@ -65,7 +64,6 @@ final class GrassShells
 			, 'density' => 19.
 			, 'tip' => [1.25, 1.35, .95]
 			, 'slope' => [.06, .16]
-			, 'bare' => ['sand']
 		]
 
 		, 'limestone' => [
@@ -73,7 +71,6 @@ final class GrassShells
 			, 'density' => 20.
 			, 'tip' => [1.2, 1.35, .95]
 			, 'slope' => [.06, .16]
-			, 'bare' => ['sand']
 		]
 
 		, 'mountain' => ['height' => .30, 'density' => 19., 'tip' => [1.25, 1.3, .95], 'slope' => [.08, .22]]
@@ -83,7 +80,6 @@ final class GrassShells
 			, 'density' => 16.
 			, 'tip' => [1.35, 1.15, 1.25]
 			, 'slope' => [.10, .24]
-			, 'bare' => ['peat-banks']
 		]
 
 		, 'tidal-lagoon' => ['height' => .30, 'density' => 16., 'tip' => [1.3, 1.3, .95], 'above' => [1.5, 3.]]
@@ -101,7 +97,6 @@ final class GrassShells
 			, 'density' => 16.
 			, 'tip' => [1.25, 1.4, .9]
 			, 'slope' => [.08, .2]
-			, 'bare' => ['wet-silt']
 		]
 
 		, 'wooded-foothills' => ['height' => .35, 'density' => 19., 'tip' => [1.25, 1.35, .9], 'slope' => [.06, .16]]
@@ -121,7 +116,6 @@ final class GrassShells
 			, 'density' => 22.
 			, 'tip' => [1.2, 1.3, .95]
 			, 'slope' => [.05, .14]
-			, 'bare' => ['wet-chalk']
 		]
 
 		, 'karst-bay' => ['height' => .50, 'density' => 13., 'tip' => [1.2, 1.4, .9], 'slope' => [.25, .45]]
@@ -134,7 +128,6 @@ final class GrassShells
 			, 'root' => .96
 			, 'tip' => [1.3, 1.25, 1.]
 			, 'slope' => [.02, .05]
-			, 'bare' => ['sand']
 		]
 
 		, 'emerald-ridges' => ['height' => .50, 'density' => 13., 'tip' => [1.2, 1.4, .9], 'slope' => [.24, .40]]
@@ -164,7 +157,6 @@ final class GrassShells
 			, 'density' => 13.
 			, 'tip' => [1.4, 1.28, .95]
 			, 'slope' => [.12, .3]
-			, 'bare' => ['sand']
 			, 'wind' => .1
 		]
 
@@ -188,8 +180,13 @@ final class GrassShells
 	];
 	/** Widest a blade may be as a share of its cell. A wider blade would be cut off at the cell's edge. */
 	public const FILL = .75;
-	/** Most surface layers one set of settings can keep its grass off. */
-	private const MOST_BARE = 32;
+	/**
+	 * Most surface layers the grass follows in one landscape, as many as a surface holds. The shader holds this many
+	 * per landscape in uLayerBands and uLayerSlopes, three landscapes deep.
+	 */
+	public const MOST_LAYERS = 16;
+	/** What a layer's heights are measured from, as the shader reads it. */
+	private const DATUMS = ['absolute' => 0., 'water' => 1., 'beds' => 2.];
 	/** Values a style inherits when it leaves them out. */
 	private const DEFAULTS = [
 		'width' => .032
@@ -198,7 +195,6 @@ final class GrassShells
 
 		, 'slope' => [.06, .16]
 		, 'above' => [.5, 2.]
-		, 'bare' => []
 		, 'top' => null
 		, 'wind' => .08
 	];
@@ -400,7 +396,8 @@ final class GrassShells
 				shade = uShades[0];
 				tip = uTips[0];
 				grass = uGrass[0];
-				grows = heightBand(0, vGround)*(1. - smoothstep(shade.y, shade.z, steep));
+				grows = heightBand(0, vGround)*(1. - smoothstep(shade.y, shade.z, steep))
+					*surfaceShare(vec3(vWorld.x, vGround, vWorld.z), steep);
 				cover = open*grows;
 			} else {
 				// Where landscapes meet, their grasses merge. Each gives its height, shape and color in proportion to
@@ -413,7 +410,8 @@ final class GrassShells
 				grass = vec3(0.);
 				for(int r = 0; r < uRegions; r++) {
 					vec4 blades = uBlades[r], tones = uShades[r];
-					float share = weight[r]*blades.w*heightBand(r, vGround)*(1. - smoothstep(tones.y, tones.z, steep));
+					float share = weight[r]*blades.w*heightBand(r, vGround)*(1. - smoothstep(tones.y, tones.z, steep))
+						*layerShare(r, vec3(vWorld.x, vGround, vWorld.z), steep);
 					total += share;
 					kind.yzw += share*blades.yzw;
 					shade.xw += share*tones.xw;
@@ -594,6 +592,44 @@ final class GrassShells
 			float south = uRegions > 2 ? w.x*w.y : 0.;
 			return vec3(1. - w.x, w.x - south, south);
 		}
+		uniform int uLayerCounts[3]; // surface layers each landscape's grass follows
+		// Sixteen layers per landscape, from the bottom up. Bands: lowest and highest height, fade, and what heights are
+		// measured from (0 sea level, 1 water, 2 canyon beds). Slopes: lowest and highest slope, fade, and 1 where grass
+		// grows on the layer or 0 where it does not.
+		uniform vec4 uLayerBands[48];
+		uniform vec4 uLayerSlopes[48];
+		// How fully a landscape's grass grows by the surface layers it follows. Working down from the top, each layer
+		// covers its share of what the layers above leave showing, and the grass grows on the share of the layers it
+		// grows on. Ground below the followed layers grows grass.
+		float layerShare(int region, vec3 ground, float steep) {
+			int count = uLayerCounts[region];
+			if(count == 0) return 1.;
+			float showing = 1., growing = 0.;
+			for(int n = 15; n >= 0; n--) {
+				if(n >= count) continue;
+				vec4 band = uLayerBands[region*16 + n], slope = uLayerSlopes[region*16 + n];
+				float h = ground.y - (band.w == 1. ? uWaterLevel : band.w == 2. ? dot(ground.xz, vec2(.006, -.003)) : 0.);
+				float fade = max(.0001, band.z), slopeFade = max(.00001, slope.z);
+				float covered = smoothstep(band.x - fade, band.x, h)*(1. - smoothstep(band.y, band.y + fade, h))
+					*smoothstep(slope.x - slopeFade, slope.x, steep)*(1. - smoothstep(slope.y, slope.y + slopeFade, steep));
+				growing += slope.w*covered*showing;
+				showing *= 1. - covered;
+			}
+			return growing + showing;
+		}
+		uniform highp sampler2D uGrassMask; // where a single landscape's layers let grass grow, drawn from above
+		uniform vec4 uMaskWindow; // the ground the mask holds: lowest X and Z, highest X and Z, in meters
+		uniform vec3 uMaskSquare; // lowest X and Z of the square the mask's texture spans, and one over its width
+		uniform float uMaskOn;
+		// How fully a single landscape's grass grows here by its surface layers. Near the eye the mask has the answer,
+		// with every mask, patch and pattern of the layers. Over its outer 16 m it gives way to the layers' limits.
+		float surfaceShare(vec3 ground, float steep) {
+			if(uMaskOn < .5) return layerShare(0, ground, steep);
+			vec2 inside = min(ground.xz - uMaskWindow.xy, uMaskWindow.zw - ground.xz);
+			float reach = clamp(min(inside.x, inside.y)/16., 0., 1.);
+			float drawn = reach > 0. ? texture(uGrassMask, (ground.xz - uMaskSquare.xy)*uMaskSquare.z).r : 0.;
+			return reach >= 1. ? drawn : mix(layerShare(0, ground, steep), drawn, reach);
+		}
 		// How fully a landscape's grass grows at a height.
 		float heightBand(int region, float ground) {
 			vec4 band = uBands[region];
@@ -627,7 +663,7 @@ final class GrassShells
 	 */
 	public static function check(array $style): array
 	{
-		$unknown = array_diff(array_keys($style), [...array_keys(self::RANGES), 'bare']);
+		$unknown = array_diff(array_keys($style), array_keys(self::RANGES));
 
 		if($unknown) throw new \InvalidArgumentException('Unknown grass setting: ' . implode(', ', $unknown) . '.');
 
@@ -649,13 +685,6 @@ final class GrassShells
 		$style['above'] = self::band($style['above'], 'above');
 		$style['top'] = $style['top'] === null ? null : self::band($style['top'], 'top');
 
-		$named = is_array($style['bare']) && array_is_list($style['bare']) && count($style['bare']) <= self::MOST_BARE;
-
-		foreach($named ? $style['bare'] : [] as $id)
-		$named = $named && is_string($id) && $id !== '' && strlen($id) <= 64;
-
-		if(!$named || count($style['bare']) !== count(array_unique($style['bare'])))
-		throw new \InvalidArgumentException('The grass keeps off a list of distinct surface layer ids.');
 
 		if($style['width'] * $style['density'] > self::FILL)
 		throw new \InvalidArgumentException('Blades this wide and this dense would overlap. Narrow or thin them.');
@@ -698,32 +727,73 @@ final class GrassShells
 	}
 
 	/**
-	 * Keep a style's grass off the surface layers it names as bare, such as a beach's sand.
+	 * Give a style the surface layers its grass follows: those without grass, and every layer above them.
 	 *
-	 * Grass is placed by height above the water. A bare layer is painted up from the water to its own height and
-	 * fades out above it. The grass's start is raised to where half of that fade is behind it, and it is full with
-	 * nine tenths behind it, so the grass follows the layer when the layer is edited or removed.
+	 * Each surface layer says whether grass grows on it. At a point, the grass grows if the layer that shows there
+	 * does, working down the stack from the top. A layer is judged by the limits the terrain places it with before any
+	 * mask, noise or pattern: its band of heights, measured from sea level, the water or the canyon beds, and its band
+	 * of slopes. A patchy layer therefore counts as everywhere its limits allow, and a layer that repeats in height
+	 * bands is passed over. Layers below the lowest one without grass cannot change the answer, so they are left out,
+	 * and a surface on which grass grows on every layer gives the style no list at all.
 	 *
-	 * @param ?array $style A style from style(), or null where no grass grows.
+	 * @param ?array $style A style from style() or check(), or null where no grass grows.
 	 * @param SurfaceLayers $layers The surface layers the landscape is drawn with.
-	 * @return ?array The style with its start raised past its bare layers.
+	 * @param float $lift Meters a journey raises this landscape to meet the departure's water. It is added to heights
+	 *   measured from sea level or the beds.
+	 * @return ?array The style, with `layers` listing the followed layers from the bottom up as [how fully grass grows
+	 *   on it from 0 to 1, lowest height, highest height, height fade, datum, lowest slope, highest slope, slope fade].
 	 */
-	public static function clear(?array $style, SurfaceLayers $layers): ?array
+	public static function clear(?array $style, SurfaceLayers $layers, float $lift = 0.): ?array
 	{
 		if($style === null) return null;
 
+		$rows = [];
+		$lowest = null;
+
 		foreach($layers->layers as $row)
 		{
-			if(!in_array($row['id'], $style['bare'], true) || $row['datum'] !== 'water' || $row['channel'] !== 'color')
-			continue;
+			if($row['period'] > 0 || $row['channel'] === 'relief') continue;
 
-			$style['above'] = [
-				max($style['above'][0], $row['high'] + .5 * $row['fade'])
-				, max($style['above'][1], $row['high'] + .9 * $row['fade'])
+			if(self::grows($row) < 1. && $lowest === null) $lowest = count($rows);
+
+			$rows[] = $row;
+		}
+
+		if($lowest === null) return $style;
+
+		$bands = [];
+
+		foreach(array_slice($rows, $lowest) as $row)
+		{
+			$shift = $row['datum'] === 'water' ? 0. : $lift;
+
+			$bands[] = [
+				self::grows($row)
+				, $row['low'] + $shift
+				, $row['high'] + $shift
+				, $row['fade']
+				, self::DATUMS[$row['datum']] ?? 0.
+				, $row['slopeLow']
+				, $row['slopeHigh']
+				, $row['slopeFade']
 			];
 		}
 
-		return $style;
+		return $style + ['layers' => array_slice($bands, -self::MOST_LAYERS)];
+	}
+
+	/**
+	 * Work out how fully grass grows on a layer by its limits alone, past the reach of the mask that follows its
+	 * pattern. Its base and pattern colors count equally when only one of them grows grass.
+	 *
+	 * @param array $row The surface layer.
+	 * @return float 1 when grass grows on both colors, 0 when on neither.
+	 */
+	private static function grows(array $row): float
+	{
+		$spotted = $row['pattern'] !== 'none' || $row['field'] === 'shrubs';
+
+		return $spotted ? ($row['grass'] + $row['patternGrass']) / 2 : (float)$row['grass'];
 	}
 
 	/**
@@ -868,6 +938,9 @@ final class GrassShells
 
 		if($radius <= 0.) return false;
 
+		// Near the eye on a single map, the ground's own layers say where grass grows, read from a mask drawn from above.
+		$mask = count($styles) === 1 ? $scene->grassMask($camera) : null;
+
 		$p = $this->program ??= new Program(
 			str_replace(
 				['// GRID', '// REGIONS', 'LIFT']
@@ -903,6 +976,19 @@ final class GrassShells
 		glUniform1i($p->location('uDotTable'), 6);
 		glActiveTexture(GL_TEXTURE0);
 		glUniform1f($p->location('uBuried'), self::buried($snow));
+		glUniform1f($p->location('uMaskOn'), $mask ? 1. : 0.);
+
+		if($mask)
+		{
+			[$texture,$left,$top,$right,$bottom,$x,$z,$span] = $mask;
+			glActiveTexture(GL_TEXTURE0 + 14);
+			glBindTexture(GL_TEXTURE_2D, $texture);
+			glUniform1i($p->location('uGrassMask'), 14);
+			glUniform4f($p->location('uMaskWindow'), $left, $top, $right, $bottom);
+			glUniform3f($p->location('uMaskSquare'), $x, $z, 1 / $span);
+			glActiveTexture(GL_TEXTURE0);
+		}
+
 		glUniform1f($p->location('uSnowCover'), $snow);
 		$grass = TerrainAppearance::linear($scene->appearance->settings['grassColor']);
 
@@ -935,6 +1021,18 @@ final class GrassShells
 			);
 
 			glUniform3f($p->location("uTips[$index]"), ...$style['tip']);
+
+			// The surface layers this landscape's grass grows on or keeps off.
+			$bands = array_slice($style['layers'] ?? [], 0, self::MOST_LAYERS);
+			glUniform1i($p->location("uLayerCounts[$index]"), count($bands));
+
+			foreach($bands as $n => [$grow,$low,$high,$fade,$datum,$slopeLow,$slopeHigh,$slopeFade])
+			{
+				$k = $index * self::MOST_LAYERS + $n;
+				glUniform4f($p->location("uLayerBands[$k]"), $low, $high, $fade, $datum);
+				glUniform4f($p->location("uLayerSlopes[$k]"), $slopeLow, $slopeHigh, $slopeFade, $grow);
+			}
+
 			glUniform3f($p->location("uGrass[$index]"), max(.01, $grass[0]), max(.01, $grass[1]), max(.01, $grass[2]));
 		}
 

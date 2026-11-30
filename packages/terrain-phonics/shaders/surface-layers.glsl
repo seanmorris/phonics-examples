@@ -16,6 +16,12 @@ uniform vec4 uLayerRange[16],uLayerBlend[16],uLayerMode[16];
 uniform vec4 uLayerPattern[16];
 uniform vec3 uLayerPatternColor[16];
 uniform vec2 uPaletteOffset;
+uniform float uLayerGrass[16]; // 1 where grass grows on the layer, 0 where it does not, -1 for relief alone
+uniform float uLayerPatternGrass[16]; // the same for the layer's pattern color
+#endif
+#ifdef WRITE_GRASS_MASK
+// How much of the point shows layers that grow grass, worked out as the layers are applied over one another.
+float materialGrass=1.;
 #endif
 // Fade pavement between 60 and 75 degrees from level. Both views use the actual terrain face.
 float roadSlopeMask(vec3 face) {
@@ -314,6 +320,10 @@ float layerPatternWeight(int layer,vec3 pos,vec3 normal,float footprint,float be
 	vec3 weight=abs(normal);
 	weight*=weight;
 	weight/=max(.0001,dot(weight,vec3(1.)));
+	// A projection with under 2% of the weight changes the pattern by at most two levels of eight-bit color, yet costs
+	// as much as the others. Drop it and share its weight, so gentle ground samples the ground projection alone.
+	weight=max(weight-.02,0.);
+	weight/=max(.0001,dot(weight,vec3(1.)));
 	vec2 offset=uPaletteOffset+vec2(73.37,19.81);
 	float amount=projectedPattern(pos,weight,pattern.z,pattern.w,offset,kind);
 	return pattern.y*max(visibility*amount,.52*partings);
@@ -322,6 +332,14 @@ float layerPatternWeight(int layer,vec3 pos,vec3 normal,float footprint,float be
 vec3 layerColor(int layer,vec3 pos,vec3 normal,float footprint,float beddingHeight,float beddingPixel) {
 	return mix(uLayerColor[layer],uLayerPatternColor[layer],layerPatternWeight(layer,pos,normal,footprint,beddingHeight,beddingPixel));
 }
+#ifdef WRITE_GRASS_MASK
+// How much grass a layer lets grow at a point. Its base and pattern colors each say, in the share the pattern shows.
+float layerGrass(int layer,vec3 pos,vec3 normal,float footprint,float beddingHeight,float beddingPixel) {
+	float base=uLayerGrass[layer], spotted=uLayerPatternGrass[layer];
+	if(base==spotted) return base;
+	return mix(base,spotted,layerPatternWeight(layer,pos,normal,footprint,beddingHeight,beddingPixel));
+}
+#endif
 float repeatingMask(float height,vec2 range,float fade,float period,float footprint) {
 	float width=clamp(range.y-range.x,0.,period);
 	if(width==period) return 1.;
@@ -345,6 +363,9 @@ vec3 layerSurface(vec3 pos,vec3 normal,float footprint,float water) {
 	float beddingHeight=pos.y-dot(pos.xz,vec2(.006,-.003));
 	float beddingPixel=fwidth(beddingHeight);
 	vec3 result=mix(vec3(.18),layerColor(0,pos,normal,footprint,beddingHeight,beddingPixel),layerVisibility(0));
+	#ifdef WRITE_GRASS_MASK
+	materialGrass=mix(1.,max(0.,layerGrass(0,pos,normal,footprint,beddingHeight,beddingPixel)),layerVisibility(0));
+	#endif
 	float slope=1.-clamp(normal.y,0.,1.);
 	vec3 sectionColor=vec3(0.);
 	float sectionCoverage=0.;
@@ -384,6 +405,12 @@ vec3 layerSurface(vec3 pos,vec3 normal,float footprint,float water) {
 		masks[i]=mask;
 
 		if(mask>0.) {
+			#ifdef WRITE_GRASS_MASK
+			if(uLayerGrass[i]>=0.) {
+				float grows=layerGrass(i,pos,normal,footprint,beddingHeight,beddingPixel);
+				materialGrass=mix(materialGrass,grows,mask*layerVisibility(i));
+			}
+			#endif
 			vec3 shade=layerColor(i,pos,normal,footprint,beddingHeight,beddingPixel);
 			if(m.w==0.) result=mix(result,shade,mask*layerVisibility(i));
 			else {

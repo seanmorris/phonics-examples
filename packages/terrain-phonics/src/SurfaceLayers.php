@@ -78,9 +78,31 @@ final class SurfaceLayers
 		, 'patternAmount' => .5
 		, 'patternScale' => 20.
 		, 'patternStretch' => 4.
+		, 'grass' => true
+		, 'patternGrass' => true
+	];
+	/**
+	 * Layers on which the presets let no standing grass grow: beaches, gravel, wet ground, snowfields and bare rock
+	 * knobs. Only a layer that covers its whole height and slope band is listed, since grass follows a layer by those
+	 * limits and a patchy layer, such as Mountain's snow, would take the grass from everywhere its band allows.
+	 */
+	private const NO_GRASS = [
+		'sand'
+		, 'black-sand'
+		, 'cove-sand'
+		, 'quartz-sand'
+		, 'shingle-beach'
+		, 'gravel-bars'
+		, 'wet-silt'
+		, 'wet-chalk'
+		, 'peat-banks'
+		, 'snow'
+		, 'firn-snowfields'
+		, 'gully-snow'
+		, 'bare-knobs'
 	];
 	public readonly array $layers;
-	private array $colors = [], $ranges = [], $blends = [], $modes = [];
+	private array $colors = [], $ranges = [], $blends = [], $modes = [], $grassFlags = [], $patternGrassFlags = [];
 	private array $patterns = [], $patternColors = [], $effects = [], $finishes = [];
 	public readonly bool $reflective;
 	/** Identical structures share a linked program. All editable numbers and colors are uniforms. */
@@ -179,7 +201,12 @@ final class SurfaceLayers
 			if(!is_array($row) || array_diff_key($row, self::DEFAULTS))
 			throw new \InvalidArgumentException('Unknown layer field.');
 
-			$row += ['patternColor' => $row['color'] ?? self::DEFAULTS['color']] + self::DEFAULTS;
+			// A row that does not say whether grass grows on it, as in a surface saved before it could, takes the
+			// presets' answer for its name.
+			$bare = in_array($row['id'] ?? '', self::NO_GRASS, true) && ($row['mask'] ?? 'all') === 'all';
+			$row += ['patternColor' => $row['color'] ?? self::DEFAULTS['color'], 'grass' => !$bare];
+			// The pattern color grows grass as the base color does unless the row says otherwise.
+			$row += ['patternGrass' => $row['grass']] + self::DEFAULTS;
 
 			$row['id'] = $row['id'] === '' ? 'layer-' . ($i + 1) : $row['id'];
 			$row['name'] = $row['name'] === '' ? 'Layer ' . ($i + 1) : $row['name'];
@@ -226,6 +253,9 @@ final class SurfaceLayers
 			foreach(['color', 'patternColor'] as $field)
 			if(!is_string($row[$field]) || !preg_match('/^#[0-9a-f]{6}$/iD', $row[$field]))
 			throw new \InvalidArgumentException('Choose a six-digit layer color.');
+
+			if(!is_bool($row['grass']) || !is_bool($row['patternGrass']))
+			throw new \InvalidArgumentException('Whether grass grows on a layer is yes or no.');
 
 			foreach([
 				'low'
@@ -276,6 +306,9 @@ final class SurfaceLayers
 			$strength = $row['relief'] === 'rib-tilt' ? tan(deg2rad($row['strength'])) : $row['strength'];
 			array_push($this->effects, $strength, $row['flatten'], $row['opacity'], 1.);
 			array_push($this->colors, ...TerrainAppearance::linear($row['color']));
+			// A layer of relief alone shows no ground of its own, so it has no say in where grass grows.
+			$this->grassFlags[] = $row['channel'] === 'relief' ? -1. : ($row['grass'] ? 1. : 0.);
+			$this->patternGrassFlags[] = $row['channel'] === 'relief' ? -1. : ($row['patternGrass'] ? 1. : 0.);
 			array_push($this->ranges, $row['low'], $row['high'], $row['slopeLow'], $row['slopeHigh']);
 			array_push($this->blends, $row['fade'], $row['slopeFade'], $row['noise'], $row['scale']);
 			array_push($this->modes, $row['parent'], $datum, $row['period'], 0);
@@ -590,6 +623,7 @@ final class SurfaceLayers
 		{
 			$row['name'] = $names[$i];
 			$row['id'] = strtolower(str_replace(' ', '-', $names[$i]));
+
 		}
 
 		unset($row);
@@ -2653,5 +2687,11 @@ final class SurfaceLayers
 
 		glUniform4fv($p->location('uLayerPattern[0]'), $n, $this->patterns);
 		glUniform3fv($p->location('uLayerPatternColor[0]'), $n, $this->patternColors);
+
+		foreach($this->grassFlags as $i => $grass)
+		{
+			glUniform1f($p->location("uLayerGrass[$i]"), $grass);
+			glUniform1f($p->location("uLayerPatternGrass[$i]"), $this->patternGrassFlags[$i]);
+		}
 	}
 }

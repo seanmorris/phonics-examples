@@ -3760,7 +3760,7 @@ test(
 		await load(page, fixture());
 		await labPage(page, 'Grass');
 		const grass = page.locator('.terrain-sandbox [data-tab-panel="grass"]');
-		const picker = grass.getByRole('combobox', {name: 'Grass', exact: true});
+		const picker = grass.getByRole('combobox', {name: 'Grass preset', exact: true});
 
 		const setting = async() => (await status(page)).grassSetting;
 
@@ -3770,8 +3770,12 @@ test(
 		expect((await setting()).origin).toBe('surface');
 		await expect(grass.getByLabel('Height · in')).toHaveValue(String(Number((.3/.0254).toFixed(1))));
 
-		// The coast's grass keeps off its sand.
-		await expect(grass.getByRole('checkbox', {name: 'Sand'})).toBeChecked();
+		// No grass grows on the coast's sand or snow. A layer that repeats in bands cannot be followed.
+		const sand = grass.getByRole('checkbox', {name: 'Sand', exact: true});
+		await expect(sand).not.toBeChecked();
+		await expect(grass.getByRole('checkbox', {name: 'Snow', exact: true})).not.toBeChecked();
+		await expect(grass.getByRole('checkbox', {name: 'Grass', exact: true})).toBeChecked();
+		await expect(grass.getByRole('checkbox', {name: /Coastal bands/})).toBeDisabled();
 
 		await picker.selectOption('rolling-prairie');
 		await expect.poll(async() => (await setting()).preset).toBe('rolling-prairie');
@@ -3796,11 +3800,35 @@ test(
 		await expect.poll(async() => (await setting()).style.top).toEqual([600, 700]);
 		await expect(top).toBeVisible();
 
-		// The prairie keeps off no layer. Ticking the sand keeps this grass off the beach.
-		const sand = grass.getByRole('checkbox', {name: 'Sand'});
+		// Whether grass grows on a layer belongs to the layer, whatever the grass. Ticking the sand lets it grow there,
+		// and the Surface page shows the same box.
+
+		const layer = async id => (await status(page)).surfaceLayers.find(row => row.id === id);
 		await expect(sand).not.toBeChecked();
 		await sand.check();
-		await expect.poll(async() => (await setting()).style.bare).toEqual(['sand']);
+		await expect.poll(async() => (await layer('sand')).grass).toBe(true);
+		await labPage(page, 'Surface');
+		await page.locator('.terrain-sandbox [data-layer="sand"] > summary').click();
+		await expect(page.locator('.terrain-sandbox [data-layer="sand"] [data-layer-key="grass"]')).toBeChecked();
+		await page.locator('.terrain-sandbox [data-layer="sand"] [data-layer-key="grass"]').uncheck();
+		await expect.poll(async() => (await layer('sand')).grass).toBe(false);
+		await labPage(page, 'Grass');
+		await expect(sand).not.toBeChecked();
+
+		// A layer with a pattern color has a second box for that color, and a plain layer has none. The sand's flecks
+		// can grow grass while its base color stays bare.
+		const sandPattern = grass.getByRole('checkbox', {name: 'Sand · pattern color', exact: true});
+		await expect(sandPattern).not.toBeChecked();
+		await expect(grass.getByRole('checkbox', {name: 'Grass · pattern color', exact: true})).toHaveCount(0);
+		await sandPattern.check();
+		await expect.poll(async() => (await layer('sand')).patternGrass).toBe(true);
+		expect((await layer('sand')).grass).toBe(false);
+		await labPage(page, 'Surface');
+		const surfacePattern = page.locator('.terrain-sandbox [data-layer="sand"] [data-layer-key="patternGrass"]');
+		await expect(surfacePattern).toBeVisible();
+		await expect(surfacePattern).toBeChecked();
+		await expect(page.locator('.terrain-sandbox [data-layer="sand"] [data-layer-key="grass"]')).not.toBeChecked();
+		await labPage(page, 'Grass');
 
 		await picker.selectOption('none');
 		await expect.poll(async() => (await setting()).style).toBeNull();
@@ -4370,7 +4398,7 @@ test('landform parameters and nested colors survive a save and reload', async({p
 	await expect.poll(async() => (await status(page)).recipe.wallWidth).toBe(.0085);
 	await expect.poll(async() => (await status(page)).recipe.version).toBe(2);
 
-	await page.locator('[aria-controls="terrain-section-surface"]').click();
+	await labPage(page, 'Surface');
 	const layers = page.locator('[data-layer-fields] [data-layer]');
 	const child = layers.nth(1);
 	await child.locator('summary').click();

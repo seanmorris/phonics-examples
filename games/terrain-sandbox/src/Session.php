@@ -442,16 +442,13 @@ final class Session
 
 		foreach($recipe['join']['destinations'] as $destination)
 		{
-			// A destination is drawn with its own preset's layers, as the scene draws it.
+			// A destination is drawn with its own preset's layers, as the scene draws it. It is raised or lowered until its
+			// water meets the departure's, and its height limit and its layers' heights above sea level move with it.
+			$lift = $recipe['waterLevel'] - $destination['waterLevel'];
 			$style = GrassShells::clear(GrassShells::style(self::materialStyle($destination)),SurfaceLayers::landscape($destination,
-				new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$destination['preset']] ?? [])));
+				new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$destination['preset']] ?? [])),$lift);
 
-			// A destination is raised or lowered until its water meets the departure's. Its height limit moves with it.
-			if(isset($style['top']))
-			{
-				$lift = $recipe['waterLevel'] - $destination['waterLevel'];
-				$style['top'] = [$style['top'][0] + $lift, $style['top'][1] + $lift];
-			}
+			if(isset($style['top'])) $style['top'] = [$style['top'][0] + $lift, $style['top'][1] + $lift];
 
 			$styles[] = $style;
 		}
@@ -525,7 +522,8 @@ final class Session
 		if($preset !== null && !isset(GrassShells::PRESETS[$preset]) || !is_array($grass['style']))
 			throw new \InvalidArgumentException('Invalid saved grass.');
 
-		return ['preset'=>$preset,'style'=>GrassShells::check($grass['style'])];
+		// Which layers grow grass is now each layer's own setting, so older lists of them are set aside.
+		return ['preset'=>$preset,'style'=>GrassShells::check(array_diff_key($grass['style'],['bare'=>0,'grow'=>0]))];
 	}
 
 	private static function materialStyle(array $recipe): string

@@ -56,6 +56,18 @@ final class Scene
 
 	private ?Program $chartProgram = null, $ribProgram = null;
 	private ?RenderTarget $ribTarget = null;
+	/** Texels across the grass mask, and meters per texel. */
+	private const GRASS_MASK_SIZE = 512, GRASS_MASK_STEP = .5;
+	/** Meters the eye moves before the grass mask is drawn again around it. */
+	private const GRASS_MASK_SNAP = 32.;
+	private ?Program $grassMaskProgram = null;
+	private ?RenderTarget $grassMaskTarget = null;
+	/** The last ground pass's camera, viewport, materials and atmosphere, for drawing the grass mask with them. */
+	private array $grassMaskFrame = [];
+	private ?array $grassMaskShown = null;
+	private mixed $grassMaskKey = null;
+	/** How many times the grass mask has been drawn. */
+	public int $grassMaskDraws = 0;
 	private ?SurfaceSampleBuffer $surfaceSamples = null;
 	/** Visible strips of each terrain grid from the last ground pass, for overlays drawn on the same triangles. */
 	private array $groundGroups = [];
@@ -2839,6 +2851,7 @@ final class Scene
 			$this->groundDraws += $this->clipmap->drawGroups($near, $camera, $nearGroups);
 		}
 		$this->bindGround($groundProgram, $camera, $width, $height, $materials, $land);
+		$this->grassMaskFrame = [$camera, $width, $height, $materials, $land];
 
 		$lastBoundary = null;
 		$uPatch = $groundProgram->location('uPatch');
@@ -3279,6 +3292,116 @@ final class Scene
 	}
 
 	/**
+	 * Draw where standing grass may grow around the eye, as the landscape's own layers decide it, seen from above.
+	 *
+	 * The ground program's grass variant draws the first three terrain grids top down into a texture, coarsest first,
+	 * so the answer follows every mask, patch and pattern the layers have, where grass grows on the layer that shows.
+	 * The texture covers 256 m around the eye at half a meter a texel, clipped to the ground the third grid holds. It
+	 * is drawn again when the eye moves 32 m or that ground, the materials, their colors or the paint change. A
+	 * journey has no mask.
+	 *
+	 * @param Camera $camera Camera of the pass that will read the mask.
+	 * @return ?array The mask's texture; the rectangle it holds, as lowest X and Z and highest X and Z in meters; and
+	 *   the lowest X and Z and the width of the square the texture spans. Null when there is no mask to read.
+	 */
+	public function grassMask(Camera $camera): ?array
+	{
+		if(!$this->grassMaskProgram || !$this->clipmap || !$this->grassMaskFrame) return null;
+
+		[$frameCamera,$width,$height,$materials,$land] = $this->grassMaskFrame;
+
+		if(count($materials) !== 1) return null;
+
+		$half = self::GRASS_MASK_SIZE * self::GRASS_MASK_STEP / 2;
+		$x = round($camera->position[0] / self::GRASS_MASK_SNAP) * self::GRASS_MASK_SNAP;
+		$z = round($camera->position[2] / self::GRASS_MASK_SNAP) * self::GRASS_MASK_SNAP;
+		$whole = [$x - $half, $z - $half, $x + $half, $z + $half];
+		// The finest grid reaches only tens of meters, so the first three grids are drawn, coarsest first, each a meter
+		// inside its edge. The mask holds the ground the coarsest of them covers.
+		$grids = [];
+
+		foreach([2,1,0] as $index)
+		{
+			$ground = $this->clipmap->groundPatchWindow($index);
+
+			if(!$ground) continue;
+
+			// Snapped inward to 8 m, so the grids sliding with the eye do not call for a new mask every frame.
+			$rect = [
+				max($whole[0], ceil(($ground[0] + 1.) / 8) * 8)
+				, max($whole[1], ceil(($ground[1] + 1.) / 8) * 8)
+				, min($whole[2], floor(($ground[2] - 1.) / 8) * 8)
+				, min($whole[3], floor(($ground[3] - 1.) / 8) * 8)
+			];
+
+			if($rect[2] - $rect[0] >= 16. && $rect[3] - $rect[1] >= 16.) $grids[$index] = $rect;
+		}
+
+		if(!$grids) return null;
+
+		$shown = reset($grids);
+
+		// Only the coarsest grid's ground is in the key. The finer grids sharpen the mask when it is drawn, and their
+		// detail may be a little out of date until the eye has moved far enough to draw it again.
+		$key = [$whole, $shown, $this->materialKey, $materials, $this->appearance, $this->paint];
+
+		if($key !== $this->grassMaskKey)
+		{
+			$this->grassMaskTarget ??= new RenderTarget(
+				self::GRASS_MASK_SIZE
+				, self::GRASS_MASK_SIZE
+				, GL_LINEAR
+				, false
+				, 'Grass mask'
+			);
+
+			$p = $this->grassMaskProgram;
+			$this->bindGround($p, $frameCamera, $width, $height, $materials, $land);
+			// Top down: world X and Z across the texture. The vertices arrive relative to the eye.
+			$eye = $frameCamera->position;
+			$sx = 2 / ($whole[2] - $whole[0]);
+			$sz = 2 / ($whole[3] - $whole[1]);
+			$view = array_fill(0, 16, 0.);
+			[$view[0],$view[9],$view[12],$view[13],$view[15]] = [
+				$sx
+				, $sz
+				, ($eye[0] - $whole[0]) * $sx - 1
+				, ($eye[2] - $whole[1]) * $sz - 1
+				, 1.
+			];
+
+			glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $view);
+			$this->grassMaskTarget->bind([1.,0.,0.,1.]);
+			glDisable(GL_DEPTH_TEST);
+			glDisable(GL_CULL_FACE);
+			glDisable(GL_BLEND);
+
+			try
+			{
+				$drawn = false;
+
+				foreach($grids as $index => $rect)
+				{
+					$done = $this->clipmap->drawGroundPatch($p, $frameCamera, $rect, $index);
+
+					// Only the coarsest grid's ground counts as held. A finer grid only sharpens part of it.
+					if($rect === $shown) $drawn = $done;
+				}
+			} finally
+			{
+				$this->grassMaskTarget->unbind($width, $height);
+				glEnable(GL_DEPTH_TEST);
+			}
+
+			$this->grassMaskDraws++;
+			$this->grassMaskKey = $drawn ? $key : null;
+			$this->grassMaskShown = $drawn ? [...$shown, $whole[0], $whole[1], $whole[2] - $whole[0]] : null;
+		}
+
+		return $this->grassMaskShown ? [$this->grassMaskTarget->texture(), ...$this->grassMaskShown] : null;
+	}
+
+	/**
 	 * The rectangle a resident terrain grid covers right now.
 	 * @param int $index Grid to report, zero for the finest, which is the one drawGroundPatch() redraws.
 	 * @return array|null Minimum X and Z, then maximum X and Z, in world meters, or null without that grid.
@@ -3356,6 +3479,8 @@ final class Scene
 			, 'groundDraws' => $this->groundDraws
 			, 'waterDraws' => $this->waterDraws
 			, 'materialFieldTexels' => $this->materialFields?->texelsWritten ?? 0
+			, 'grassMaskDraws' => $this->grassMaskDraws
+			, 'grassMaskWindow' => $this->grassMaskShown ? array_slice($this->grassMaskShown, 0, 4) : null
 			, 'visible' => count($this->draw)
 			, 'pending' => count($this->jobs)
 			, 'pendingEdits' => count($this->replacementJobs)
@@ -3591,6 +3716,19 @@ final class Scene
 					yield;
 					$set[$sampled ? 'samples' : 'ribs'] = new Program($this->groundVertexSource, $field);
 				}
+
+				// A single landscape also draws where its layers let grass grow, seen from above, for the grass pass.
+				if(!$joinedClipmap)
+				{
+					$mask = str_replace(
+						['// MATERIAL PASSES','// SPOT LIGHTS']
+						, ["#define WRITE_GRASS_MASK\n",SpotLights::shaderSource(false)]
+						, $source
+					);
+
+					yield;
+					$set['grass'] = new Program($this->groundVertexSource, $mask);
+				}
 			}
 			// A concurrent editor validation may already have published this combination.
 			if(isset($this->materialPrograms[$key])) return $key;
@@ -3644,6 +3782,8 @@ final class Scene
 		[$this->groundProgram,$this->litGroundProgram] = $this->materialPrograms[$key];
 		$this->chartProgram = $this->materialPrograms[$key][2] ?? null;
 		$this->ribProgram = $this->materialPrograms[$key]['ribs'] ?? null;
+		$this->grassMaskProgram = $this->materialPrograms[$key]['grass'] ?? null;
+		$this->grassMaskKey = null;
 		$this->surfaceProgram = $this->materialPrograms[$key]['samples'] ?? null;
 		$this->nearGround = $this->materialPrograms[$key]['near'] ?? null;
 		$this->litNearGround = $this->materialPrograms[$key]['nearLit'] ?? null;
@@ -3982,6 +4122,7 @@ final class Scene
 		$this->materialFields?->close();
 		$this->surfaceSamples?->close();
 		$this->ribTarget?->close();
+		$this->grassMaskTarget?->close();
 
 		if($this->paletteBuffer) glDeleteBuffers(1, $this->paletteBuffer);
 

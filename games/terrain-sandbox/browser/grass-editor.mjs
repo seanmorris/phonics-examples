@@ -108,8 +108,11 @@ function markup()
 	return `<style>
 	.grass-tips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 16px}
 	.grass-tips>.terrain-control{margin-top:0}
+	.grass-layers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+	.grass-layers>.terrain-check{margin-top:0}
+	@container terrain-lab (max-width:399px){.grass-layers{grid-template-columns:minmax(0,1fr)}}
 	</style>
-	<label class="terrain-field terrain-wide">Grass<select data-grass-preset></select></label>
+	<label class="terrain-field terrain-wide">Grass preset<select data-grass-preset></select></label>
 	<p class="terrain-note" data-grass-note></p>
 	<h2>Blades</h2>
 	${control('height')}${control('density')}${control('width')}${control('lean')}
@@ -125,8 +128,9 @@ function markup()
 	${control('above')}
 	<label class="terrain-check terrain-wide"><input type="checkbox" data-grass-top>Thins out high up</label>
 	${control('top')}
-	<fieldset class="terrain-landform-group terrain-wide"><legend>Keeps off</legend>
-	<p class="terrain-note" data-grass-bare-note></p><div class="terrain-row" data-grass-bare></div></fieldset>`;
+	<h2>Surface layers</h2>
+	<p class="terrain-note" data-grass-layers-note></p>
+	<div class="grass-layers" data-grass-layers></div>`;
 }
 
 /**
@@ -142,8 +146,8 @@ function mount(page, push, labelOf)
 	const note = page.querySelector('[data-grass-note]');
 	const inputs = [...page.querySelectorAll('[data-grass-control]')];
 	const topCheck = page.querySelector('[data-grass-top]');
-	const bareBox = page.querySelector('[data-grass-bare]');
-	const bareNote = page.querySelector('[data-grass-bare-note]');
+	const layerBox = page.querySelector('[data-grass-layers]');
+	const layerNote = page.querySelector('[data-grass-layers-note]');
 	let style = null, ranges = null, fill = .75, shown = '', presetsShown = '';
 
 	const send = values => push({type: 'grass', values});
@@ -210,15 +214,11 @@ function mount(page, push, labelOf)
 		send({top: topCheck.checked ? FIRST_TOP : null});
 	});
 
-	bareBox.addEventListener('change', event => {
-		const box = event.target.closest('[data-grass-bare-id]');
+	// Whether grass grows on a layer is the layer's own setting, the same box as on the Surface page.
+	layerBox.addEventListener('change', event => {
+		const box = event.target.closest('[data-grass-layer]');
 
-		if(!box || !style) return;
-
-		const listed = [...bareBox.querySelectorAll('[data-grass-bare-id]')];
-		const others = style.bare.filter(id => !listed.some(item => item.dataset.grassBareId === id));
-
-		send({bare: [...others, ...listed.filter(item => item.checked).map(item => item.dataset.grassBareId)]});
+		if(box) push({type: 'surface-edit', id: box.dataset.grassLayer, key: box.dataset.grassKey, value: box.checked});
 	});
 
 	picker.addEventListener('change', () => {
@@ -232,15 +232,14 @@ function mount(page, push, labelOf)
 
 		if(!setting) return;
 
-		// Layers that start at the water can keep the grass off, as a beach's sand does.
-		const layers = (state.surfaceLayers ?? []).filter(row => row.datum === 'water' && row.channel === 'color');
+		const layers = state.surfaceLayers ?? [];
 
 		const key = JSON.stringify([setting.origin
 			, setting.preset
 			, setting.surface
 			, setting.style
 			, setting.journey
-			, layers.map(row => [row.id, row.name])
+			, layers.map(row => [row.id, row.name, row.period > 0, row.grass, row.patternGrass, spotted(row)])
 		]);
 
 		if(key === shown) return;
@@ -311,23 +310,44 @@ function mount(page, push, labelOf)
 
 		if(style) topCheck.checked = style.top !== null;
 
-		bareNote.textContent = layers.length
-			? 'Grass starts where these layers fade out above the water.'
-			: 'None of this surface\'s layers start at the water.';
+		layerNote.textContent = 'Untick a layer to keep the grass off it. Near the car the grass grows where the'
+			+ ' layer showing at each spot allows it, following its patches and edges. Farther out it goes by the'
+			+ ' heights and slopes each layer covers. A layer with a pattern color has a second box for that color,'
+			+ ' such as bare earth between bushes. A layer that repeats in bands is passed over. These boxes are the'
+			+ ' layers\' own, also on the Surface page.';
 
-		bareBox.replaceChildren(...layers.map(row => {
+		const check = (row, key, text) => {
 			const label = document.createElement('label');
 			const box = Object.assign(document.createElement('input'), {type: 'checkbox'});
 
 			label.className = 'terrain-check';
-			box.dataset.grassBareId = row.id;
-			box.checked = Boolean(style?.bare.includes(row.id));
-			box.disabled = !style;
-			label.append(box, row.name);
+			box.dataset.grassLayer = row.id;
+			box.dataset.grassKey = key;
+			box.checked = row[key] !== false;
+			box.disabled = setting.journey || row.period > 0;
+			label.append(box, text);
 
 			return label;
-		}));
+		};
+
+		layerBox.replaceChildren(...layers.flatMap(row => row.period > 0
+			? [check(row, 'grass', `${row.name} · repeats in bands`)]
+			: [
+				check(row, 'grass', row.name)
+				, ...spotted(row) ? [check(row, 'patternGrass', `${row.name} · pattern color`)] : []
+			]));
 	};
+}
+
+/**
+ * Whether a layer shows a pattern color of its own, which can keep the grass off apart from its base color.
+ *
+ * @param {object} row Surface layer.
+ * @returns {boolean} True for a color layer with a pattern or shrubs.
+ */
+function spotted(row)
+{
+	return row.channel !== 'relief' && (row.pattern !== 'none' || row.field === 'shrubs');
 }
 
 export function activate({module})

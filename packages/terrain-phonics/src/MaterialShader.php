@@ -339,8 +339,9 @@ final class MaterialShader
 				default => '0.',
 			};
 
-			// Hidden pigment has no effect. A relief layer may still need its neighbors' pattern derivatives.
-			if($i && $pattern !== '0.' && $row['channel'] === 'color')
+			// Hidden pigment has no effect, so a layer works out its pattern only where it shows. Pattern relief is the
+			// exception: it differentiates the pattern, and a derivative needs the value in neighboring pixels too.
+			if($i && $pattern !== '0.' && ($row['channel'] === 'color' || $row['relief'] !== 'pattern'))
 			$pattern = ($section ? 'edge' : 'amount') . '>0. ? ' . $pattern . ' : 0.';
 
 			$glsl[] = "float pattern=$pattern;";
@@ -376,6 +377,21 @@ final class MaterialShader
 						if($reflective) $glsl[] = 'sectionFinish=vec2(0.);';
 					}
 				}
+			}
+
+			// The grass mask follows the ground the layers show, so a layer of relief alone has no say.
+			if($row['channel'] !== 'relief')
+			{
+				// The base and pattern colors each say whether grass grows, in the share each shows. Shrubs show some
+				// of the pattern color everywhere.
+				$share = $row['field'] === 'shrubs' ? '(.55+.45*pattern)' : 'pattern';
+				$grass = $pattern === '0.' && $row['field'] !== 'shrubs'
+					? 'uLayerGrass[i]'
+					: "mix(uLayerGrass[i],uLayerPatternGrass[i],$share)";
+
+				$glsl[] = "#ifdef WRITE_GRASS_MASK\nmaterialGrass="
+					. ($i === 0 ? "mix(1.,$grass,visible)" : "mix(materialGrass,$grass,amount)")
+					. ";\n#endif";
 			}
 
 			if(!$chart)

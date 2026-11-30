@@ -257,6 +257,10 @@ void main()
 #elif defined(WRITE_RIB_FIELD)
 	// Preserve faint slopes in RGBA8 and reserve one code on either side of the range.
 	color = vec4((128.+126.*ribField/(.02+abs(ribField)))/255.,1.);
+#elif defined(WRITE_GRASS_MASK)
+	// The share of this ground on which grass grows, seen from above for the grass pass. Pavement keeps the full share:
+	// the grass pass finds roads and paint itself.
+	color = vec4(materialGrass,0.,0.,1.);
 	#else
 	// Blend material weights, never categorical identifiers: a rock/road boundary must not become snow.
 	float painted = clamp(dot(vPaint0,vec3(1.)) + vPaint1.x + road + vPaint1.z, 0.0, 1.0);
