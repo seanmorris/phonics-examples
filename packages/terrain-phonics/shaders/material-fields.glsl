@@ -180,6 +180,22 @@
 	vec3 jointTint = tone*lichenTint*(1.0 - .18*stipple);
 	float shore = (1.-smoothstep(water+uHeightBlend.x,water+uHeightBlend.y,pos.y))*normal.y;
 	float snow = smoothstep(snowline,snowline+uSnowline.y,pos.y)*(1.-smoothstep(uSlopeBlend.z,uSlopeBlend.w,slope));
+	#ifdef MASK_WASHES
+	// Dry washes run where a smooth noise crosses zero, so they meander and branch. The distance to that line is the
+	// noise over the steepness of its rise, in meters. Each wash narrows and widens along its length, and fades out
+	// where a broader noise says so, as real washes spread out onto the flats. The banks are a ragged strip beyond each
+	// side, where shrubs stand in clumps.
+	vec3 washNoise = coverNoise(pos.xz/140. + vec2(-13.7,41.2));
+	float washDistance = 140.*abs(washNoise.x)/max(length(washNoise.yz),1e-4);
+	float washHalf = mix(2.,6.,.5+.5*coverNoise(pos.xz/60. + vec2(5.3,-8.1)).x);
+	float washReach = smoothstep(-.1,.25,coverNoise(pos.xz/230. + vec2(-31.6,12.4)).x);
+	float washEdge = smoothstep(washHalf,washHalf+1.2,washDistance);
+	float washBed = (1.-washEdge)*washReach;
+	float washBank = washEdge*(1.-smoothstep(washHalf+2.5,washHalf+6.,washDistance))*washReach
+		*smoothstep(-.45,-.05,coverNoise(pos.xz/9. + vec2(17.2,2.9)).x);
+	#else
+	float washBed = 0., washBank = 0.;
+	#endif
 	float relief = (1.0 - smoothstep(snowline, snowline + uSnowline.y, pos.y)
 		* (1.0 - smoothstep(uSlopeBlend.z, uSlopeBlend.w, slope)))
 		* smoothstep(0.06, 0.25, abs(dot(normalize(relative), normal))) * (1.0 - smoothstep(3.0, 10.0, footprint));

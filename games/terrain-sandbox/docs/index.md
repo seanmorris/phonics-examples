@@ -53,7 +53,7 @@ In **Grass**, the grass is a set of settings: blade height, spacing, width, lean
 - **Rolling Prairie** opens in tallgrass. Green swales alternate with straw-colored rises, with occasional buttes breaking the horizon.
 - **River Valley & Floodplain** starts on a dry bank overlooking a bend. Drive along the meadow and gravel terraces, or board the watercraft to follow the channel.
 - **Wooded Foothills** looks across spurs patched with dark woodland canopy. Meadow clearings and exposed rock mark the changes in slope.
-- **High Desert Steppe** opens on a sagebrush and gravel apron. Dry washes lead between long benches of rim rock.
+- **High Desert Steppe** opens on a sagebrush and gravel apron. Bunchgrass grows in clumps on the basin flats, and bare, sandy washes wind across them between banks of shrubs. They drive like tracks between long benches of rim rock.
 - **Alaska Range** looks across a tundra valley toward snowfields broken by dark schist. Follow the low gravel floor to see the mountains from below.
 - **Chalk Headlands** overlooks a cove between grass-topped white cliffs. Follow the shore by water to see the flint in the chalk and the shingle at its foot.
 - **Karst Bay** starts on the water among sheer limestone towers. Forest clings to their ledges, rain streaks the bare rock, and the tide cuts a dark notch at the foot of each tower. Board the watercraft to weave between them.

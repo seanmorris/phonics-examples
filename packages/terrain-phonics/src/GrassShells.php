@@ -110,6 +110,8 @@ final class GrassShells
 			, 'root' => .96
 			, 'tip' => [1.15, 1.2, 1.05]
 			, 'slope' => [.03, .08]
+			// Full or none, so the basin flats grow bunchgrass in clumps with bare soil between.
+			, 'cutoff' => .6
 		]
 
 		, 'alaska-range' => ['height' => .25, 'density' => 13., 'tip' => [1.3, 1.25, .95], 'slope' => [.08, .2]]
@@ -412,13 +414,17 @@ final class GrassShells
 			vec4 shade; // light left between the blades, slope where grass thins and ends, tip sway
 			vec3 tip, grass;
 			float cover, grows; // how fully grass grows here, with and without the taper toward the blades' radius
+			// On a single landscape, how fully the surface layers let grass grow where the ray enters, and the most they
+			// let it grow along the ray's way down. Each blade then takes its own spot's share of the most.
+			float site = 1., siteMost = 1., bandSlope = 1.;
 			if(uRegions < 2) {
 				kind = uBlades[0];
 				shade = uShades[0];
 				tip = uTips[0];
 				grass = uGrass[0];
-				grows = heightBand(0, vGround)*(1. - smoothstep(shade.y, shade.z, steep))
-					*layerCut(0, surfaceShare(vec3(vWorld.x, vGround, vWorld.z), steep));
+				bandSlope = heightBand(0, vGround)*(1. - smoothstep(shade.y, shade.z, steep));
+				site = siteMost = layerCut(0, surfaceShare(vec3(vWorld.x, vGround, vWorld.z), steep));
+				grows = bandSlope*site;
 				cover = open*grows;
 			} else {
 				// Where landscapes meet, their grasses merge. Each gives its height, shape and color in proportion to
@@ -467,6 +473,14 @@ final class GrassShells
 			float snowy = smoothstep(.15, .5, snowed);
 			float marked = tallest <= 0. ? 0. : uDots.y*mix(uDots.z, 1., snowy)*min(1., grows*4.)
 				*smoothstep(.5*(uReach.x + uReach.y), uReach.x, outward)*(1. - smoothstep(uReach.x, uDots.x, outward));
+			// A ray that enters over bare ground may still come down among the blades at a patch's edge, so on a single
+			// landscape the ground it reaches has a say too. Without it, those blades lose their tops as the eye moves.
+			if(uRegions < 2) {
+				vec2 reached = vWorld.xz + ray.xz*(max(vTop, .01)*normal.y/max(-dot(ray, normal), .05));
+				siteMost = max(site, layerCut(0, surfaceShare(vec3(reached.x, vGround, reached.y), steep)));
+				grows = bandSlope*siteMost;
+				cover = open*grows;
+			}
 			float slope = max(-dot(ray, normal), .01); // sine of the angle between the line of sight and the ground
 			vec2 under = vWorld.xz + ray.xz*(max(vTop, 0.)*normal.y/max(slope, .05)); // the ground this pixel shows
 			vec2 spot = marked > .004 ? dotAt(under, normalize(ray.xz + vec2(1e-6, 0.)), range*uView.x, slope, kind.x) : vec2(0.);
@@ -557,6 +571,11 @@ final class GrassShells
 				if(float((h*0x9E3779B1u)>>22)/1023. < uBuried) tall = 0.;
 				if(roadside) tall *= smoothstep(1.03, 1.14, roadAt(middle - vWorld.xz));
 				tall *= 1. - smoothstep(.05, .3, s < .5 ? mix(dressedIn, dressedMid, 2.*s) : mix(dressedMid, dressed, 2.*s - 1.));
+				// A blade stands only as tall as its own spot lets grass grow, so none stands past a patch's edge.
+				if(h1 < tall && uRegions < 2) {
+					vec2 foot = middle - sag;
+					tall *= layerCut(0, surfaceShare(vec3(foot.x, vGround, foot.y), steep))/max(siteMost, .001);
+				}
 				if(h1 < tall) {
 					vec2 jitter = vec2(float((h>>10) & 1023u), float((h>>20) & 1023u))/1023. - .5;
 					// From the blade's foot to the middle of the segment, worked out inside the cell: world coordinates are

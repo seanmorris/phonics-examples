@@ -26,7 +26,7 @@ In **Salt Pans**, lower **Water level** to drain the shallow pools. The **Brine 
 
 In **Rolling Prairie**, adjust **Green swales** and **Cured grass** to shift the balance between the hollows and crests. In **River Valley & Floodplain**, raise the water to see **Wet silt** and **Gravel bars** move inland. The channel shares the landscape’s level water surface.
 
-In **Wooded Foothills**, toggle **Woodland canopy** to isolate its color and relief. In **High Desert Steppe**, toggle **Dry washes** to see where the gravel apron shows through the sagebrush.
+In **Wooded Foothills**, toggle **Woodland canopy** to isolate its color and relief. In **High Desert Steppe**, toggle **Basin flats** to see where the gravel apron shows through the bunchgrass, or **Dry washes** to see the channels the washes follow.
 
 In **Alaska Range**, change the minimum elevation of **Firn snowfields** to bring the snow farther down the mountains. Its upper slope limit controls which rock faces show through. In **Chalk Headlands**, **Flint nodules** inherits the coverage of **Chalk faces**. Raising the water level moves **Wet chalk** and **Shingle beach** up the coast.
 

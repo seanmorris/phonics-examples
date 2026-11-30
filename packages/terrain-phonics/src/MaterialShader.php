@@ -24,6 +24,8 @@ final class MaterialShader
 		, 'stains' => 'stainCover'
 		, 'shore' => 'shore'
 		, 'snow' => 'snow'
+		, 'washes' => 'washBed'
+		, 'wash-banks' => 'washBank'
 	];
 	private const SHADE = [
 		'plain' => 'vec3(1.+.16*macro,1.+.12*macro,1.+.05*macro)'
@@ -188,6 +190,10 @@ final class MaterialShader
 			$flag = 'PATTERN_' . strtoupper(str_replace('-', '_', $pattern));
 			$flags[$flag] = "#define $flag";
 		}
+
+		// The washes' channel noise is worked out only for a surface that uses it.
+		if(array_intersect(array_column($surface->layers, 'mask'), ['washes', 'wash-banks']))
+		$flags['MASK_WASHES'] = '#define MASK_WASHES';
 
 		return $flags;
 	}
