@@ -321,6 +321,11 @@ final class GrassShells
 			h ^= h>>15; h *= 0x2C1B3C6Du; h ^= h>>12;
 			return h;
 		}
+		// Bend the blade grid, in cells. Its spacing and direction drift by up to about a quarter of a cell for each cell
+		// across the field, so the blades stand in no rows and the grass looks sown by nature rather than planted.
+		vec2 bladeWarp(vec2 g) {
+			return 1.4*vec2(sin(.137*g.y + 1.3*sin(.091*g.x)), sin(.121*g.x + 1.1*sin(.103*g.y)));
+		}
 		// Whether this pixel holds a dot. Past the blades, grass standing in snow is marked by one dot for each block of
 		// cells, a single pixel at a fixed place in the block. It does not move. The blocks grow with distance so that
 		// about one pixel in fourteen holds a dot, as many as the blades mark where they end. Each block's dot is also
@@ -543,6 +548,7 @@ final class GrassShells
 				// The lattice is turned by an exact rotation, so turning back finds the same point.
 				vec2 middle = .5*(at0+at1);
 				vec2 grid = mat2(.8,.6,-.6,.8)*(middle - sag)*kind.x;
+				grid += bladeWarp(grid);
 				vec2 base = floor(grid);
 				uint h = bladeHash(ivec2(base));
 				// Grass starts just past the pavement's edge and reaches its height a little further out.
