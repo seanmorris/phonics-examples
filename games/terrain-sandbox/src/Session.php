@@ -695,11 +695,8 @@ final class Session
 		$this->gateShapes = $gateShapes ?? GateShapes::packaged();
 		$this->course = new Course($this->gateShapes);
 		$this->landscape = new Landscape($recipe + ['preset' => 'coast']);
-		$this->water = new Water($this->landscape->recipe()['waterLevel'], [
-			['amplitude' => .48,'wavelength' => 34,'direction' => [1,.35]],
-			['amplitude' => .23,'wavelength' => 17,'direction' => [-.25,1],'phase' => 1.2],
-			['amplitude' => .09,'wavelength' => 8,'direction' => [.7,-.6],'phase' => 2.7],
-		]);
+		// A sea raised by one steady wind, as rough as the three waves it replaced, with a short chop drawn on it.
+		$this->water = new Water($this->landscape->recipe()['waterLevel'],Water::windSea([1,.35],.38,7),1.);
 		$this->settings['waterLevel'] = $this->water->level();
 		$this->atmosphere = new Atmosphere;
 		$this->weather = new Weather;
@@ -1007,8 +1004,8 @@ final class Session
 			$this->launches = max(0,$this->launches-1);
 			$this->dirty = true;
 		}
-		if($this->balloons->beachBalls->step($seconds,$this->landscape,$this->water->level(),$mode,
-			$mode===$this->mode ? ($before ?? null) : null,$after ?? null)) $this->dirty=true;
+		if($this->balloons->beachBalls->step($seconds,$this->landscape,$this->water,$mode,
+			$mode===$this->mode ? ($before ?? null) : null,$after ?? null,$this->time)) $this->dirty=true;
 		if($this->mode!=='car' && $this->skidMarks->tiles) {
 			$this->skidMarks->lift();
 			$this->skidMarks->prune($after['x'] ?? $this->camera->position[0],$after['z'] ?? $this->camera->position[2]);

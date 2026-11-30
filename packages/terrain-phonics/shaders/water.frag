@@ -8,6 +8,8 @@ precision highp int;
 in vec3 vRelative, vWorld;
 in float vGround;
 uniform vec3 uEye;
+uniform vec3 uChop; // direction the wind drives the waves, and the strength of the short chop drawn for shading
+uniform vec4 uChopWaves[16]; // each chop wave's wavenumber vector, its phase now, and one over its wavenumber
 out vec4 color;
 
 float waterPhaseFilter(float phaseX, float phaseY)
@@ -31,6 +33,25 @@ vec4 waterVisualSample(vec2 position, float time, vec2 pixelX, vec2 pixelY)
 		float phase = dot(gradient,position) - dynamics.x * time + dynamics.y;
 		float slope = wave.w * cos(phase);
 		result.xyz += weight * vec3(wave.w * sin(phase),slope * gradient);
+	}
+	// Short chop for shading alone, worked out once a frame on the CPU: each wave tilts the surface by its steepness
+	// along its own direction. Gusts drift across the water as broad rougher and calmer patches, so no stretch
+	// repeats another.
+	if(uChop.z > 0.0)
+	{
+		vec2 drift = position - time * 1.5 * uChop.xy;
+		float gust = 0.55 + 0.45 * sin(dot(drift,vec2(0.021,0.013)) + 1.9 * sin(dot(drift,vec2(-0.017,0.029)) + 0.07 * time));
+		gust *= 0.7 + 0.3 * sin(dot(drift,vec2(0.061,-0.043)) + 1.3 * sin(dot(drift,vec2(0.037,0.052))));
+		float steepness = 0.07 * uChop.z * gust;
+		// The waves run from long to short, so once one is too fine for the pixel, so are the rest.
+		float footprint = max(length(pixelX),length(pixelY));
+		for(int i = 0; i < 16; ++i)
+		{
+			vec4 chop = uChopWaves[i];
+			float weight = 1.0 - smoothstep(1.57079632679,3.14159265359,footprint / chop.w);
+			if(weight <= 0.0) break;
+			result.yz += weight * steepness * cos(dot(chop.xy,position) + chop.z) * chop.w * chop.xy;
+		}
 	}
 	vec4 wake = terrainFrameWakes(position,pixelX,pixelY,true);
 	// The visual sample uses its fourth channel for aerated water coverage.
