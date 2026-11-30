@@ -4,6 +4,7 @@ namespace TerrainSandbox;
 
 use TerrainPhonics\Camera;
 use TerrainPhonics\Landscape;
+use TerrainPhonics\Water;
 
 /**
  * Arcade flight after AirForce Delta on the Dreamcast, with a world-up chase camera.
@@ -29,7 +30,7 @@ final class Jet
 	private const CHASE_LAG = .22;
 	/** Fastest the Expert chase camera turns, in radians a second, so it swings round when the nose passes vertical. */
 	private const CHASE_TURN = 4.0;
-	/** Steeper than about 35 degrees, the wreck pushes against the hillside instead of riding up it. */
+	/** Steeper than about 35 degrees, the disabled plane pushes against the hillside instead of riding up it. */
 	private const LANDING_GRADE = .7;
 	/** Velocity added along the incoming projectile's path on a direct hit, in meters per second. */
 	private const BURST_KICK = 18.;
@@ -208,10 +209,22 @@ final class Jet
 		$this->updateFlightDirection();
 	}
 
-	/** Carry the hit aircraft's velocity through a wings-level glide, flare and gear-up rollout. */
-	public function landUnpowered(float $dt,Landscape $land,float $water,bool $sliding,float $glideAge=0.): bool
+	/**
+	 * Carry the disabled plane's velocity through a wings-level glide, flare and gear-up rollout. On the sandbox's
+	 * water the belly rests on the waves under it, so the plane floats and never goes under, and once it stops it
+	 * goes on rising and falling with them.
+	 * @param float $dt Seconds to step.
+	 * @param Landscape $land Ground under the aircraft.
+	 * @param float|Water $water Water level in meters, or the water itself with its waves.
+	 * @param bool $sliding Whether the aircraft is already down and sliding.
+	 * @param float $glideAge Seconds since the glide began, for the exhaust coughs.
+	 * @param float $time Water time in seconds at the end of the step.
+	 * @return bool Whether the aircraft is down and sliding.
+	 */
+	public function landUnpowered(float $dt,Landscape $land,float|Water $water,bool $sliding,float $glideAge=0.,
+		float $time=0.): bool
 	{
-		if($sliding && $this->pose['speed']===0.) return true;
+		if($sliding && $this->pose['speed']===0. && !$this->floating($land,$water,$time)) return true;
 		$this->previous=$this->pose;
 		$recipe=$land->recipe();
 		// A fast slide must meet the face before a contact point can cross it onto the plateau.
@@ -219,8 +232,40 @@ final class Jet
 		$steps=max(1,(int)ceil($dt*$run/(.5*$recipe['spacing'])));
 		$step=$dt/$steps;
 		for($i=0;$i<$steps;$i++)
-			$sliding=$this->landingStep($step,$land,$water,$recipe['worldSize']/2.,$sliding,$glideAge-($steps-1-$i)*$step);
+			$sliding=$this->landingStep($step,$land,$water,$recipe['worldSize']/2.,$sliding,$glideAge-($steps-1-$i)*$step,
+				$time-($steps-1-$i)*$step);
 		return $sliding;
+	}
+
+	/**
+	 * Whether the disabled plane is down on water that moves, so it has to keep riding the waves after it stops.
+	 * @param Landscape $land Ground under the aircraft.
+	 * @param float|Water $water Water level in meters, or the water itself.
+	 * @param float $time Water time in seconds.
+	 * @return bool True on waves deeper than the ground under the aircraft.
+	 */
+	public function floating(Landscape $land,float|Water $water,float $time): bool
+	{
+		if(!$water instanceof Water) return false;
+		[$low,$high]=$water->heightRange();
+		$half=$land->recipe()['worldSize']/2.;
+		$x=max(-$half,min($half,$this->pose['x'])); $z=max(-$half,min($half,$this->pose['z']));
+		return $high-$low>1e-6 && $land->height($x,$z)<self::waterAt($water,$x,$z,$time)[0];
+	}
+
+	/**
+	 * Height and slope of the water at a point.
+	 * @param float|Water $water Water level in meters, or the water itself.
+	 * @param float $x World X in meters.
+	 * @param float $z World Z in meters.
+	 * @param float $time Water time in seconds.
+	 * @return array Height in meters and its slopes along X and Z.
+	 */
+	private static function waterAt(float|Water $water,float $x,float $z,float $time): array
+	{
+		if(!$water instanceof Water) return [$water,0.,0.];
+		$sample=$water->sample($x,$z,$time);
+		return [$sample['height'],$sample['dx'],$sample['dz']];
 	}
 
 	/** Each exhaust cough briefly carries the aircraft forward, then it settles back to glide speed. */
@@ -234,7 +279,8 @@ final class Jet
 		return 1.+.09*$rise*$rise*(3.-2.*$rise)*$fall*$fall*(3.-2.*$fall);
 	}
 
-	private function landingStep(float $dt,Landscape $land,float $water,float $half,bool $sliding,float $glideAge): bool
+	private function landingStep(float $dt,Landscape $land,float|Water $water,float $half,bool $sliding,float $glideAge,
+		float $time): bool
 	{
 		$p=&$this->pose;
 		$oldY=$p['y'];
@@ -248,9 +294,11 @@ final class Jet
 			if($p[$axis]!==$next) $p[$v]=0.;
 		}
 		$ground=$land->sample($p['x'],$p['z']);
-		$surface=max($water,$ground['height']);
-		$dx=$surface>$ground['height'] ? 0. : $ground['dx'];
-		$dz=$surface>$ground['height'] ? 0. : $ground['dz'];
+		[$sea,$seaDx,$seaDz]=self::waterAt($water,$p['x'],$p['z'],$time);
+		$surface=max($sea,$ground['height']);
+		// Afloat, the aircraft pitches and rolls with the waves.
+		$dx=$surface>$ground['height'] ? $seaDx : $ground['dx'];
+		$dz=$surface>$ground['height'] ? $seaDz : $ground['dz'];
 		if($speed>1.) {
 			$yaw=atan2($p['vx'],$p['vz'])-$p['yaw'];
 			$p['yaw']+=atan2(sin($yaw),cos($yaw))*(1.-exp(-$dt/.50));
@@ -277,11 +325,12 @@ final class Jet
 		$p['roll']+=($roll-$p['roll'])*$blend;
 		$p['pitch']+=($pitch-$p['pitch'])*$blend;
 		$height=$oldY+$p['vy']*$dt;
-		// Follow a descending runway through small changes of grade. Over a drop the wreck keeps falling.
+		// Follow a descending runway through small changes of grade. Over a drop the disabled plane keeps falling.
 		$reach=$sliding ? .05+$speed*$dt*self::LANDING_GRADE : 0.;
 		$highestFloor=max($oldY,$height)+.05+$speed*$dt*self::LANDING_GRADE;
-		$floor=$this->landingContacts($p,$height,$reach,$highestFloor,$land,$water,$half);
-		$sliding=$floor>=$height-$reach;
+		$floor=$this->landingContacts($p,$height,$reach,$highestFloor,$land,$water,$half,$time);
+		// Down on the water, the belly stays on the surface as a wave falls away under it.
+		$sliding=($sliding && $surface>$ground['height']) || $floor>=$height-$reach;
 		$p['y']=$sliding ? $floor : $height;
 		if($sliding && $dt>0.) $p['vy']=min(hypot($p['vx'],$p['vz'])*self::LANDING_GRADE,($p['y']-$oldY)/$dt);
 		if($sliding && hypot($p['vx'],$p['vz'])<.001) $p['vx']=$p['vy']=$p['vz']=0.;
@@ -297,7 +346,8 @@ final class Jet
 	}
 
 	/** Ground or water supports the belly vertically. A steep face removes horizontal motion into the wall. */
-	private function landingContacts(array &$p,float $height,float $reach,float $highestFloor,Landscape $land,float $water,float $half): float
+	private function landingContacts(array &$p,float $height,float $reach,float $highestFloor,Landscape $land,
+		float|Water $water,float $half,float $time): float
 	{
 		$axes=VehicleModel::basis($p);
 		// Recheck all skids after a sideways correction, including at the corner of two walls.
@@ -308,9 +358,11 @@ final class Jet
 				$py=$axes[1]*$x+$axes[4]*$y+$axes[7]*$z;
 				$pz=$p['z']+$axes[2]*$x+$axes[5]*$y+$axes[8]*$z;
 				$px=max(-$half,min($half,$px)); $pz=max(-$half,min($half,$pz));
-				$floor=max($floor,$water-$py);
+				// Each skid rests on the wave under it, so no part of the belly goes below the surface.
+				$sea=self::waterAt($water,$px,$pz,$time)[0];
+				$floor=max($floor,$sea-$py);
 				$ground=$land->height($px,$pz);
-				if($ground<=$water || $ground-$py<$height-$reach) continue;
+				if($ground<=$sea || $ground-$py<$height-$reach) continue;
 				$g=$land->sample($px,$pz);
 				$grade=hypot($g['dx'],$g['dz']);
 				$support=$ground-$py;
