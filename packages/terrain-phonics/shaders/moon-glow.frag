@@ -6,14 +6,12 @@ precision highp int;
 // MOON
 // The glow and halo around the moon, added over the sky.
 in vec3 vRay;
-uniform vec3 uEye;
+uniform float uMoonHorizon; // the height of the horizon's direction, below zero for an eye above the ground
 out vec4 color;
 void main()
 {
 	vec3 ray = normalize(vRay);
-	bool ground;
-	terrainAtmosphereBoundary(terrainSamplingAltitude(uEye.y), ray.y, ground);
-	if(ground || dot(ray, uMoon) < cos(radians(54.))) discard;
-	vec3 light = terrainMoonScatter(ray) * terrainTransmittance(uEye.y, uMoon.y);
+	if(ray.y < uMoonHorizon || dot(ray, uMoon) < .58778525) discard;
+	vec3 light = terrainMoonScatter(ray);
 	color = vec4(terrainDither(terrainToneMap(light), terrainNightDither(uSunDirection.y)), 0.);
 }

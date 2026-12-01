@@ -34,6 +34,10 @@ final class Scene
 	private ?WeatherRenderer $weatherRenderer = null;
 	private ?AuroraRenderer $auroraRenderer = null;
 	private ?Program $moonProgram = null, $moonGlowProgram = null;
+	/** @var array{0:string,1:array} The air's transmittance toward the moon, and the eye height and moon it is for. */
+	private array $moonAir = ['', [1., 1., 1.]];
+	/** Height of the horizon's direction for the eye this frame, below zero above the ground. */
+	private float $moonHorizon = 0.;
 	/** @var list<int> The moon's image, uploaded the first time the moon is drawn. */
 	private array $moonImage = [];
 	private AtmosphereRenderer $atmosphereCache;
@@ -2818,6 +2822,7 @@ final class Scene
 
 		// The northern lights draw into their own layers before the frame's own drawing starts.
 		$aurora = $this->atmosphere->auroraVisibility();
+		$this->moonAir($camera, $environment);
 
 		// Water drawn last frame reflects them too. Economical detail draws them more cheaply; changing to or from it
 		// starts them again at the same moment, since the display is a function of the time.
@@ -3523,6 +3528,29 @@ final class Scene
 		glUniform4f($program->location('uMoonLight'), $moon['lit'], $gain, 2. * sin(.5 * $environment['angularRadius']),
 			$glow * .01 * (.5 + .5 * $environment['haze']));
 		$this->scalar($program, 'uMoonHalo', $halo * .01);
+		$this->vector($program, 'uMoonAir', $this->moonAir[1]);
+		$this->scalar($program, 'uMoonHorizon', $this->moonHorizon);
+	}
+
+	/**
+	 * Work out once a frame what every moon pixel shares: how much the air dims the moon on its way to the eye,
+	 * kept until the eye's height or the moon's height changes, and the height of the horizon's direction.
+	 *
+	 * @param Camera $camera Camera defining the viewpoint.
+	 * @param array $environment Atmosphere uniforms for the frame.
+	 * @return void No value.
+	 */
+	private function moonAir(Camera $camera, array $environment): void
+	{
+		$altitude = $this->atmosphere->samplingAltitude($camera->position[1]);
+		$up = $this->atmosphere->moon()['direction'][1];
+		$key = round($altitude / 5.) . ':' . round($up * 2000.);
+
+		if($key !== $this->moonAir[0])
+		$this->moonAir = [$key, $up < -.05 ? [0., 0., 0.] : $this->atmosphere->transmittance($altitude, $up, 32)];
+
+		$radius = $environment['planetRadius'];
+		$this->moonHorizon = -sqrt(max(0., 1. - ($radius / ($radius + max(0., $altitude))) ** 2));
 	}
 
 	/**

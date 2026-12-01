@@ -109,8 +109,7 @@ vec3 waterEnvironmentReflection(vec3 ray, float altitude, float angularFootprint
 	// white already, but a real moon is far brighter than the night around it, and each glint in the path is a tiny
 	// image of it, so the reflected disc carries six times its displayed brightness.
 	if(ray.y > 0.)
-	result += (6. * terrainMoonDisc(ray, angularFootprint) + terrainMoonScatter(ray))
-		* terrainTransmittance(altitude, uMoon.y);
+	result += 6. * terrainMoonDisc(ray, angularFootprint) + terrainMoonScatter(ray);
 	#ifdef TERRAIN_WEATHER
 	if(uDeck.x>0. && ray.y>0.) {
 		vec2 cloud=cloudsOnRay(vWorld,ray);
