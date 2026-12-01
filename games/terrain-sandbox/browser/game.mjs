@@ -1357,6 +1357,8 @@ export function activate({module, canvas, session, services})
 
 	// The renderer's statistics under the HUD are for developers: off unless this browser asked for them.
 	const diagnostics = frame.querySelector('[data-show-diagnostics]');
+	const showStatus = frame.querySelector('[data-show-status]');
+	const statusBox = frame.querySelector('.terrain-hud');
 	let lastDetail = null;
 
 	const showDetail = (...args) => {
@@ -1377,12 +1379,23 @@ export function activate({module, canvas, session, services})
 
 	try
 	{
+		showStatus.checked = localStorage.getItem(STATUS_BOX_PREFERENCE) !== '0';
 		diagnostics.checked = localStorage.getItem(DIAGNOSTICS_PREFERENCE) === '1';
 	}
 	catch
 	{
 		/* Without storage the statistics stay hidden. */
 	}
+
+	statusBox.hidden = !showStatus.checked;
+	showStatus.addEventListener('change', () => {
+		statusBox.hidden = !showStatus.checked;
+		try {
+			localStorage.setItem(STATUS_BOX_PREFERENCE, showStatus.checked ? '1' : '0');
+		} catch {
+			/* The choice then lasts for this visit. */
+		}
+	}, {signal});
 
 	diagnostics.addEventListener('change', () => {
 		if(lastDetail) showDetail(...lastDetail);
@@ -2620,6 +2633,7 @@ const JET_PREFERENCE = 'terrain-sandbox.jet';
 const GRASS_PREFERENCE = 'terrain-sandbox.grass';
 /** localStorage key for whether this browser shows the renderer's statistics under the HUD. */
 const DIAGNOSTICS_PREFERENCE = 'terrain-sandbox.diagnostics';
+const STATUS_BOX_PREFERENCE = 'terrain-sandbox.status-box';
 
 /** Local storage key for the car's headlight switch, and the positions PHP accepts. */
 const CAR_PREFERENCE = 'terrain-sandbox.car';
@@ -4201,7 +4215,7 @@ function markup(journeyMarkup, grassMarkup)
 	<section class="terrain-section" role="tabpanel" id="terrain-section-sky" aria-labelledby="terrain-tab-sky" data-tab-panel="sky" hidden>
 	<h2>Sun</h2>
 	${range('Sun azimuth', 'azimuth', 0, 360, .1, 125)}
-	${range('Sun elevation', 'elevation', -12, 88, .1, 35)}
+	${range('Sun elevation', 'elevation', -90, 88, .1, 35)}
 	<label class="terrain-check"><input data-value="clock" type="checkbox">Animate the sun</label>
 	<h2>Light and haze</h2>
 	${range('Exposure', 'exposure', .1, 4, .1, 1)}
@@ -4319,6 +4333,7 @@ function markup(journeyMarkup, grassMarkup)
 	${range('Flight speed · kts', 'speed', 10, 300, 5, 200 * KNOT, 'kts')}
 	<h2>Display</h2>
 	<label class="terrain-field">Rendering detail<select data-value="quality"><option value="0.5">Economical</option><option value="1" selected>Balanced</option><option value="2">Detailed</option></select></label>
+	<label class="terrain-check"><input data-show-status type="checkbox" checked>Show status box</label>
 	<label class="terrain-check"><input data-show-diagnostics type="checkbox">Show diagnostics</label>
 	<div class="terrain-row"><button data-action="fullscreen">Fullscreen</button><button data-action="menu">Pause menu</button></div>
 	<h2>Sound</h2>

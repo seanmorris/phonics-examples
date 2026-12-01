@@ -2,7 +2,7 @@
 declare(strict_types=1);
 require dirname(__DIR__).'/autoload.php';
 require dirname(__DIR__,3).'/packages/terrain-phonics/autoload.php';
-use TerrainPhonics\{JoinedTerrain,Landscape,Starfield,Weather};
+use TerrainPhonics\{Atmosphere,JoinedTerrain,Landscape,Starfield,Weather};
 use TerrainSandbox\{JourneyClimate,JourneyNetwork,JourneyRoad,Session};
 
 function checkClimate(bool $ok,string $why): void { if(!$ok) throw new RuntimeException($why); }
@@ -88,10 +88,25 @@ $copy=new JourneyClimate($climate->plan(),$net->order);
 $arrivals=JourneyClimate::checkedArrivals($arrivals,$net);
 checkClimate($copy->entrance('D',$net,$arrivals)['kind']==='none','Saved rejoin remembers the other arm.');
 $session=new Session(JourneyRoad::recipe('coast',['canyon'],$span));
-$direct=['initial'=>$clear,'stages'=>['W'=>[$row(50,$rain)]]];
+$month=Atmosphere::SYNODIC_MONTH;
+$waning=['moonPhase'=>$month-1.,'moonGlow'=>40.,'moonHalo'=>0.,'aurora'=>0.,'auroraSkyDim'=>20.,'auroraWarmth'=>10.,'elevation'=>-47.]+$clear;
+$waxing=['moonPhase'=>1.,'moonGlow'=>160.,'moonHalo'=>80.,'aurora'=>150.,'auroraSkyDim'=>80.,'auroraWarmth'=>70.,'elevation'=>-25.]+$rain;
+$direct=['initial'=>$waning,'stages'=>['W'=>[$row(50,$waxing)]]];
 $action=['type'=>'journey-climate','generation'=>$session->generation,'climate'=>$direct];
 $session->camera->position=[$west+.25*$span,40.,0.];
 $session->input(['actions'=>[$action]],0.,1.);
+checkClimate(closeClimate($session->atmosphere->moonPhase(),0.) && $session->atmosphere->moonLook()===[100.,40.]
+	&& $session->atmosphere->aurora()===75. && $session->atmosphere->auroraLook()===[50.,40.]
+	&& $session->settings['elevation']===-36.,'All six night controls reach the renderer, crossing new moon at midnight settings.');
+$opposites=['initial'=>['moonPhase'=>0.,'azimuth'=>0.,'heading'=>0.]+$clear,'stages'=>[]];
+foreach(['B'=>1/3,'C'=>2/3] as $id=>$turn)
+	$opposites['stages'][$id]=[$row(100,['moonPhase'=>$turn*$month,'azimuth'=>$turn*360.,'heading'=>$turn*360.]+$clear)];
+$forkSky=new JourneyClimate($opposites,$net->order);
+foreach([.2,.67,.68,.75,.95,1.] as $fraction) {
+	$middle=$forkSky->at('A',['B','C'],$r,$forkSky->initial,$edge+$span*$fraction,0.);
+	foreach(['moonPhase'=>$month,'azimuth'=>360.,'heading'=>360.] as $key=>$period)
+		checkClimate(min(abs($middle[$key]),abs($middle[$key]-$period))<1e-8,'Opposing fork arms keep a continuous '.$key.' at the seam.');
+}
 checkClimate(closeClimate($session->settings['exposure'],1.5) && closeClimate($session->weather->controls()['coverage'],44.),'Applying a plan updates the running renderer and weather.');
 $invalid=$action; $invalid['climate']['stages']['W'][]=$row(50,$snow);
 $session->input(['actions'=>[$invalid]],0.,1.);
@@ -100,9 +115,17 @@ $doc=$session->save();
 $loaded=new Session;
 $loaded->load($doc);
 checkClimate($loaded->journeyClimate()->plan()===$session->journeyClimate()->plan(),'Save and load round trip.');
+$legacy=json_decode($doc,true,flags:JSON_THROW_ON_ERROR);
+$legacy['journeyClimate']=['initial'=>$clear,'stages'=>['W'=>[$row(50,$rain)]]];
+$legacy['settings']['aurora']=87.;
+$legacy['settings']['moonPhase']=4.5;
+$old=new Session;
+$old->load(json_encode($legacy,JSON_THROW_ON_ERROR));
+checkClimate($old->journeyClimate()->initial['aurora']===87. && $old->journeyClimate()->stages['W'][0]['state']['moonPhase']===4.5,
+	'Older boundaries inherit the saved landscape sky.');
 $tape=$session->demo;
 $tape->start($session);
-$session->camera->position[0]=$west+.45*$span;
+$session->camera->position[0]+=100.;
 $session->step(.04);
 $tape->capture($session,true);
 $tape->finish();
@@ -110,7 +133,12 @@ $recorded=json_decode($tape->export(),true,flags:JSON_THROW_ON_ERROR);
 checkClimate(count($recorded['worlds'])===1,'Continuous lighting must not serialize a new world per frame.');
 $loaded->replayJourneyLight($tape->frame($tape->duration()));
 checkClimate(abs($loaded->settings['exposure']-$session->settings['exposure'])<1e-6
-	&& $loaded->settings['exposure']>1.9,'Seeking a demo restores the light for the recorded position.');
+	&& $loaded->settings['exposure']>1.5,'Seeking a demo restores the light for the recorded position.');
+$fraction=$tape->frame($tape->duration()/2.);
+$loaded->replayJourneyLight($fraction);
+checkClimate($loaded->atmosphere->aurora()>75. && $loaded->atmosphere->aurora()<$session->atmosphere->aurora()
+	&& $loaded->atmosphere->moonPhase()>0. && $loaded->atmosphere->moonPhase()<$session->atmosphere->moonPhase(),
+	'Between recorded samples the moon and aurora follow the interpolated position.');
 $session->input(['actions'=>[['climate'=>null]+$action]],0.,1.);
 checkClimate(!isset(json_decode($session->save(),true)['journeyClimate']),'Disabling restores the ordinary save format.');
 echo "Journey climate passed.\n";

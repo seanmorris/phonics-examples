@@ -114,8 +114,7 @@ final class Session
 	public float $time = 0;
 	private const SKY_DEFAULTS = ['azimuth' => 125.0, 'elevation' => 35.0, 'haze' => 1.0,
 		'skyColor' => Atmosphere::DEFAULT_SKY_COLOR, 'hazeColor' => Atmosphere::DEFAULT_HAZE_COLOR,
-		'skyLight' => Atmosphere::DEFAULT_SKY_LIGHT, 'aurora' => 0., 'auroraSkyDim' => 0., 'auroraWarmth' => 0., 'moonPhase' => Atmosphere::DEFAULT_MOON_PHASE,
-		'moonGlow' => 100., 'moonHalo' => 0.]
+		'skyLight' => Atmosphere::DEFAULT_SKY_LIGHT] + JourneyClimate::NIGHT_DEFAULTS
 		+ Starfield::DEFAULTS;
 	private const LIMESTONE_SKY = ['azimuth' => 106.0, 'elevation' => 36.0, 'haze' => .7];
 	/** Editor defaults in feet above sea level and optical depth per mile. */
@@ -1847,7 +1846,7 @@ final class Session
 			'circuitStartHeight'=>[-10000,10000], 'circuitMinLap'=>[Circuit::MIN_LENGTH,INF], 'circuitMinArea'=>[0,INF],
 			'circuitGradePreference'=>[0,100], 'circuitCausewayDepth'=>[0,20000],
 			'circuitStartTolerance'=>[0,20000], 'circuitTurnRadius'=>[1,INF],
-			'azimuth' => [0,360],'elevation' => [-12,88],'haze' => [0,5],'exposure' => [.1,4], 'nightGlow' => [0,1],
+			'azimuth' => [0,360],'elevation' => [-90,88],'haze' => [0,5],'exposure' => [.1,4], 'nightGlow' => [0,1],
 			'skyLight' => [0.,3.], 'aurora' => [0.,200.], 'auroraSkyDim' => [0.,100.], 'auroraWarmth' => [0.,100.], 'moonPhase' => [0.,Atmosphere::SYNODIC_MONTH], 'moonGlow' => [0.,200.], 'moonHalo' => [0.,200.], 'starBrightness'=>[0.,200.], 'starTwinkle'=>[0.,100.], 'shootingStars'=>[0.,60.],
 			'quality' => [.5,2],'grass' => [0,2],'speed' => [5,300],'gateAltitude' => [0.0,400.0],
 			'balloonAltitude' => [12.0,1200.0], 'gateWidth' => [0.0,300.0],'gateHeight' => [0.0,150.0],
@@ -2265,7 +2264,7 @@ final class Session
 				$network=isset($action['network']) ? new JourneyNetwork($action['network']) : null;
 				$span=$action['span'] ?? 16384;
 				$climate=isset($action['climate'])
-					? new JourneyClimate($action['climate'],self::climateIds($network,count($east))) : null;
+					? new JourneyClimate($action['climate'],self::climateIds($network,count($east)),$this->settings) : null;
 				$next = new Landscape($network ? $network->recipe($network->start,$span) : JourneyRoad::recipe($west,$east,$span,$action['seeds'] ?? []));
 				$this->buildingClimate=$climate;
 				$this->buildingNetwork=$network;
@@ -2311,7 +2310,7 @@ final class Session
 				$r=$this->landscape->recipe();
 				if(($action['generation'] ?? null)!==$this->generation || $this->preparing || (!$this->network && !isset($r['join']))) break;
 				$climate=isset($action['climate']) ? new JourneyClimate($action['climate'],
-					self::climateIds($this->network,count($r['join']['destinations'] ?? []))) : null;
+					self::climateIds($this->network,count($r['join']['destinations'] ?? [])),$this->settings) : null;
 				$this->installClimate($climate);
 				$this->sampleClimate();
 				$this->message=$climate ? 'Journey weather applied.' : 'Journey weather boundaries disabled.';
@@ -3831,7 +3830,7 @@ final class Session
 			if(isset($data['journeyClimate'])) {
 				$r=$candidate->recipe();
 				if(!$network && !isset($r['join'])) throw new \InvalidArgumentException('Journey weather requires a journey.');
-				$climate=new JourneyClimate($data['journeyClimate'],self::climateIds($network,count($r['join']['destinations'] ?? [])));
+				$climate=new JourneyClimate($data['journeyClimate'],self::climateIds($network,count($r['join']['destinations'] ?? [])),$settings);
 			}
 			$arrivals=JourneyClimate::checkedArrivals($data['journeyNetwork']['arrivals'] ?? [],$network);
 			$yaw = $data['camera']['yaw'] ?? 0; $pitch = $data['camera']['pitch'] ?? -.25;

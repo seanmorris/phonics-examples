@@ -5897,6 +5897,21 @@ async function dragWeatherLine(page, index, from, to, editable = true)
 	await page.mouse.up();
 }
 
+test('the Lab remembers visibility of the bottom-left status box', async({page}) => {
+	await page.goto('/games/terrain-sandbox/');
+	const box = page.locator('.terrain-hud');
+	const toggle = await field(page, '[data-show-status]');
+	await expect(toggle).toBeChecked();
+	await expect(box).toBeVisible();
+	await toggle.uncheck();
+	await expect(box).toBeHidden();
+	await page.reload();
+	await expect(await field(page, '[data-show-status]')).not.toBeChecked();
+	await expect(box).toBeHidden();
+	await toggle.check();
+	await expect(box).toBeVisible();
+});
+
 test('journey weather boundaries can be plotted, applied and restored', async({page}) => {
 	await page.goto('/games/terrain-sandbox/');
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
@@ -5911,18 +5926,30 @@ test('journey weather boundaries can be plotted, applied and restored', async({p
 	const editor = page.locator('[data-journey-climate]');
 	await editor.locator('summary').click();
 	await editor.locator('[data-enable]').check();
+	const setSky = async values => {
+		for(const [key,value] of Object.entries(values)) {
+			const input = editor.locator('[data-field=' + key + ']');
+			await input.fill(String(value));
+			await input.press('Tab');
+		}
+	};
+	await setSky({moonPhase: 29, moonGlow: 40, moonHalo: 0, aurora: 0, auroraSkyDim: 20, auroraWarmth: 10});
 	const elevation = editor.locator('[data-field=elevation]');
-	await elevation.fill('10');
+	await elevation.fill('-47');
 	await elevation.press('Tab');
 
 	await editor.locator('[data-add]').click();
 	await editor.locator('[data-position]').fill('50');
 	await editor.locator('[data-position]').press('Tab');
-	await elevation.fill('30');
+	await setSky({moonPhase: 1, moonGlow: 160, moonHalo: 80, aurora: 150, auroraSkyDim: 80, auroraWarmth: 70});
+	await elevation.fill('-25');
 	await elevation.press('Tab');
 	await editor.locator('[data-preset]').selectOption('rain');
 	await editor.locator('[data-apply]').click();
-	await expect.poll(async() => (await status(page)).settings.elevation).toBeCloseTo(20);
+	await expect.poll(async() => (await status(page)).settings.elevation).toBeCloseTo(-36);
+	const midSky = (await status(page)).settings;
+	expect(midSky).toMatchObject({moonGlow: 100, moonHalo: 40, aurora: 75, auroraSkyDim: 50, auroraWarmth: 40});
+	expect(midSky.moonPhase).toBeCloseTo(.2347055, 5);
 	await expect.poll(async() => (await status(page)).weather.controls.coverage).toBeCloseTo(44);
 	const generation = (await status(page)).generation;
 
@@ -5939,7 +5966,7 @@ test('journey weather boundaries can be plotted, applied and restored', async({p
 
 	const saved = await save(page);
 	expect(saved.journeyClimate.stages.E[0].state.kind).toBe('snow');
-	expect(saved.journeyClimate.stages.W[0].state.elevation).toBe(30);
+	expect(saved.journeyClimate.stages.W[0].state).toMatchObject({elevation: -25, moonPhase: 1, auroraWarmth: 70});
 	expect((await status(page)).generation).toBe(generation);
 
 	await load(page, saved);
@@ -5951,14 +5978,15 @@ test('journey weather boundaries can be plotted, applied and restored', async({p
 
 	await editor.locator('[data-stop]').selectOption('');
 	await expect(elevation).toBeDisabled();
-	await expect(elevation).toHaveValue('30');
+	await expect(elevation).toHaveValue('-25');
+	await expect(editor.locator('[data-field=aurora]')).toHaveValue('150');
 	await expect(editor.locator('[data-preset]')).toHaveValue('rain');
 
 	await dragWeatherLine(page, 0, 50, 70);
 	await dragWeatherLine(page, 1, saved.journeyClimate.stages.E[0].at, 35);
 	await editor.locator('[data-apply]').click();
 	const moved = (await save(page)).journeyClimate;
-	expect(moved.initial.elevation).toBe(10);
+	expect(moved.initial.elevation).toBe(-47);
 	expect(Math.abs(moved.stages.W[0].at-70)).toBeLessThan(1);
 	expect(Math.abs(moved.stages.E[0].at-35)).toBeLessThan(1);
 	expect(moved.stages.E[0].state.kind).toBe('snow');

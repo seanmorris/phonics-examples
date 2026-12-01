@@ -2,13 +2,18 @@
 declare(strict_types=1);
 namespace TerrainSandbox;
 
-use TerrainPhonics\JoinedTerrain;
+use TerrainPhonics\{Atmosphere,JoinedTerrain};
 
 /** A spatial weather timeline. Each named square inherits the last conditions on the road actually taken. */
 final class JourneyClimate
 {
-	public const LIGHT = ['skyLight'=>[0,3], 'exposure'=>[.1,4], 'nightGlow'=>[0,1]];
-	public const SKY = ['azimuth'=>[0,360], 'elevation'=>[-12,88], 'starBrightness'=>[0,200],
+	public const NIGHT_DEFAULTS = ['moonPhase'=>Atmosphere::DEFAULT_MOON_PHASE, 'moonGlow'=>100., 'moonHalo'=>0.,
+		'aurora'=>0., 'auroraSkyDim'=>0., 'auroraWarmth'=>0.];
+	public const LIGHT = ['skyLight'=>[0,3], 'exposure'=>[.1,4], 'nightGlow'=>[0,1],
+		'moonPhase'=>[0,Atmosphere::SYNODIC_MONTH], 'moonGlow'=>[0,200], 'moonHalo'=>[0,200],
+		'aurora'=>[0,200], 'auroraSkyDim'=>[0,100], 'auroraWarmth'=>[0,100]];
+	private const PERIODS = ['azimuth'=>360., 'heading'=>360., 'moonPhase'=>Atmosphere::SYNODIC_MONTH];
+	public const SKY = ['azimuth'=>[0,360], 'elevation'=>[-90,88], 'starBrightness'=>[0,200],
 		'starTwinkle'=>[0,100], 'shootingStars'=>[0,60]] + self::LIGHT;
 	public const WEATHER = ['coverage'=>[0,100], 'altitude'=>[100,30000], 'shadow'=>[0,100],
 		'cloudLight'=>[0,100], 'stormDark'=>[0,100], 'wind'=>[0,150], 'heading'=>[0,360],
@@ -17,21 +22,23 @@ final class JourneyClimate
 	public readonly array $initial, $stages;
 
 	/** The editor, save files and recorded worlds all use the same validation path. */
-	public function __construct(array $plan, array $ids)
+	public function __construct(array $plan, array $ids, array $settings = [])
 	{
-		$this->initial = self::state($plan['initial'] ?? []);
+		$this->initial = self::state($plan['initial'] ?? [], $settings);
 		$stages = $plan['stages'] ?? [];
 		if(!is_array($stages) || array_diff(array_keys($stages), $ids))
 			throw new \InvalidArgumentException('Unknown weather boundary landscape.');
 		foreach($stages as &$rows) {
 			if(!is_array($rows) || !array_is_list($rows)) throw new \InvalidArgumentException('Invalid weather boundaries.');
 			$last = 0.;
+			$previous = $this->initial;
 			foreach($rows as &$row) {
 				$at = $row['at'] ?? null;
 				if((!is_float($at) && !is_int($at)) || !is_finite($at) || $at <= $last || $at > 100.)
 					throw new \InvalidArgumentException('Weather boundaries need distinct positions above 0% and up to 100%, in order.');
 				$last = (float)$at;
-				$row = ['at'=>$last, 'state'=>self::state($row['state'] ?? [])];
+				$previous = self::state($row['state'] ?? [], $previous);
+				$row = ['at'=>$last, 'state'=>$previous];
 			}
 			unset($row);
 		}
@@ -39,10 +46,12 @@ final class JourneyClimate
 		$this->stages = $stages;
 	}
 
-	private static function state(mixed $state): array
+	private static function state(mixed $state, array $fallback): array
 	{
 		if(!is_array($state) || !in_array($state['kind'] ?? null,['none','rain','snow'],true))
 			throw new \InvalidArgumentException('Choose a precipitation type.');
+		// Old journey plans carried these controls only in the landscape settings.
+		$state += array_intersect_key($fallback,self::NIGHT_DEFAULTS) + self::NIGHT_DEFAULTS;
 		$values=['kind'=>$state['kind']];
 		foreach(self::SKY + self::WEATHER as $k=>[$low,$high]) {
 			$v=$state[$k] ?? null;
@@ -96,11 +105,7 @@ final class JourneyClimate
 		$out=$a;
 		foreach($a as $k=>$v) {
 			if($v===$b[$k] || $k==='kind') continue;
-			$delta=$b[$k]-$v;
-			if($k==='azimuth' || $k==='heading') {
-				$delta=fmod($delta+540.,360.)-180.;
-				$out[$k]=fmod($v+$delta*$t+360.,360.);
-			} else $out[$k]=$v+$delta*$t;
+			$out[$k]=$v+($b[$k]-$v)*$t;
 		}
 		if($a['kind']!==$b['kind']) {
 			$start=$a['kind']==='none' ? 0. : $a['intensity'];
@@ -127,10 +132,27 @@ final class JourneyClimate
 	{
 		$last=0.;
 		foreach($this->stages[$id] ?? [] as $row) {
-			if($position <= $row['at']) return self::mix($before,$row['state'],($position-$last)/($row['at']-$last));
-			$before=$row['state']; $last=$row['at'];
+			$after=$row['state'];
+			// Keep both arms on continuous angles measured from their common entrance. Wrapping
+			// each arm separately would let the lateral blend flip when the arms diverge by 180°.
+			foreach(self::PERIODS as $key=>$period)
+				$after[$key]-=$period*floor(($after[$key]-$before[$key])/$period+.5);
+			if($position <= $row['at']) return self::mix($before,$after,($position-$last)/($row['at']-$last));
+			$before=$after; $last=$row['at'];
 		}
 		return $before;
+	}
+
+	private static function wrapped(array $state): array
+	{
+		foreach(self::PERIODS as $key=>$period) {
+			$value=$state[$key];
+			if($value<0. || $value>=$period) {
+				$value=fmod($value,$period);
+				$state[$key]=$value<0. ? $value+$period : $value;
+			}
+		}
+		return $state;
 	}
 
 	public static function exits(int $count): array { return $count===2 ? ['L','R'] : ['E']; }
@@ -140,13 +162,13 @@ final class JourneyClimate
 		$span=$recipe['join']['span'] ?? $recipe['worldSize'];
 		$half=$recipe['worldSize']/2;
 		$position=100.*($x+$half)/$span;
-		if(!$exits || $position<=100.) return $this->along($id,$entry,$position);
+		if(!$exits || $position<=100.) return self::wrapped($this->along($id,$entry,$position));
 		$before=$this->exitState($id,$entry);
 		$edge=JoinedTerrain::GAP/2;
-		if($x<=$edge) return $before;
+		if($x<=$edge) return self::wrapped($before);
 		$p=100.*($x-$edge)/$span;
-		if(count($exits)===1 || $z<=-$edge) return $this->along($exits[0],$before,$p);
-		if($z>=$edge) return $this->along($exits[1],$before,$p);
-		return self::mix($this->along($exits[0],$before,$p),$this->along($exits[1],$before,$p),($z+$edge)/(2.*$edge));
+		if(count($exits)===1 || $z<=-$edge) return self::wrapped($this->along($exits[0],$before,$p));
+		if($z>=$edge) return self::wrapped($this->along($exits[1],$before,$p));
+		return self::wrapped(self::mix($this->along($exits[0],$before,$p),$this->along($exits[1],$before,$p),($z+$edge)/(2.*$edge)));
 	}
 }
