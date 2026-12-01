@@ -96,6 +96,7 @@
     "shaders/material-fields.glsl",
     "shaders/material-noise.glsl",
     "shaders/moon-glow.frag",
+    "shaders/moon-sky.glsl",
     "shaders/moon.frag",
     "shaders/moon.vert",
     "shaders/night-light.glsl",

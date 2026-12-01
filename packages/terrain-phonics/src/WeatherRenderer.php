@@ -558,9 +558,11 @@ final class WeatherRenderer
 	 * @param int $width Render target width in pixels.
 	 * @param int $height Render target height in pixels.
 	 * @param float $exposure Scene exposure for the rendered weather.
+	 * @param ?\Closure $moon Called with the cloud program in use to give it the moon's light; null leaves the deck
+	 * unlit by the moon.
 	 * @return void No value.
 	 */
-	public function draw(Camera $camera, int $width, int $height, float $exposure): void
+	public function draw(Camera $camera, int $width, int $height, float $exposure, ?\Closure $moon = null): void
 	{
 		if(!$this->active) return;
 
@@ -582,6 +584,7 @@ final class WeatherRenderer
 				, str_replace(
 					'// WEATHER'
 					, file_get_contents($root . 'weather.glsl') . "\n" . file_get_contents($root . 'dither.glsl')
+						. "\n" . file_get_contents($root . 'moon-sky.glsl')
 					, file_get_contents($root . 'clouds.frag')
 				)
 			);
@@ -592,6 +595,9 @@ final class WeatherRenderer
 			glUniform3f($p->location('uEye'), ...$camera->position);
 			glUniform1f($p->location('uExposure'), $exposure);
 			glUniform1f($p->location('uDither'), $this->dither);
+
+			// The moon lights the deck at night.
+			if($moon) $moon($p);
 
 			// The sheet darkens with the land and glows around the top of each lit strike. A program that never
 			// flashed needs no reset.

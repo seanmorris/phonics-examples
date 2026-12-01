@@ -18,6 +18,15 @@ void main()
 	float fade=1.-smoothstep(35000.,60000.,length(vec3(vDelta,dy)));
 	float alpha=cloud.x*fade*smoothstep(0.,22.,abs(dy));
 	vec3 light=cloudRadiance(cloud.y,smoothstep(-20.,20.,dy));
+	// At night a moon above the horizon lights the underside a silvery gray, and thin cloud near the moon glows with
+	// the light it lets through.
+	if(uMoonLight.y > 0. && uDeck.w < 1.) {
+		vec3 toward=normalize(vec3(vDelta.x,uDeck.y-uEye.y,vDelta.y));
+		float angle=degrees(acos(clamp(dot(toward,uMoon),-1.,1.)));
+		float shine=uMoonLight.x*uMoonLight.y*(1.-uDeck.w)*smoothstep(-.03,.15,uMoon.y);
+		light+=shine*(vec3(.019,.02,.023)*(1.-.4*cloud.y)
+			+vec3(1.,.98,.95)*(.12*exp(-angle/2.)+.025*exp(-angle/10.))*(1.-.75*cloud.y));
+	}
 	vec3 shown=pow(1.-exp(-light*uExposure),vec3(1./2.2));
 	// While lightning is lit the cloud darkens as the land does, and each strike lights it again around its top:
 	// fully at the bolt, a quarter as much 1,400 meters away and almost nothing past three kilometers. Thin cloud

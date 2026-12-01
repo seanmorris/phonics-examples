@@ -289,7 +289,7 @@ final class Scene
 			: file_get_contents($root . 'patch-grid.glsl');
 
 		$optics = WaterAppearance::shaderSource() . "\n" . file_get_contents($root . 'weather.glsl')
-			. "\n" . file_get_contents($root . 'dither.glsl');
+			. "\n" . file_get_contents($root . 'dither.glsl') . "\n" . file_get_contents($root . 'moon-sky.glsl');
 		$lamps = SpotLights::shaderSource();
 		$dark = SpotLights::shaderSource(false);
 
@@ -2795,6 +2795,17 @@ final class Scene
 		$land = $environment;
 		$land['exposure'] *= $this->weatherRenderer?->exposure() ?? 1.;
 
+		// Cloud between the land and the moon takes away the moon's share of the night fill.
+		$cover = $this->weather ? $this->weather->controls()['coverage'] * .01 : 0.;
+
+		if($cover > 0.)
+		{
+			$moonlight = $this->atmosphere->moonlight();
+			$share = (.35 + ($moonlight - .35) * (1. - .75 * $cover)) / $moonlight;
+
+			foreach($land['nightAmbient'] as $c => $value) $land['nightAmbient'][$c] = $value * $share;
+		}
+
 		$materials = $this->regionalMaterials();
 		// On smaller targets and at the detailed setting the material shader runs at native resolution.
 		$this->selectMaterials($materials, $width * $height >= 1280 * 720 && $this->quality < 2.);
@@ -3029,6 +3040,7 @@ final class Scene
 		$waterProgram->use();
 		$this->water->appearance->bind($waterProgram);
 		$this->common($waterProgram, $camera, $width, $height, $land);
+		$this->moonUniforms($waterProgram, $environment);
 		$auroraUnit = $this->auroraReflection($waterProgram, $aurora, $land['exposure']);
 		[$wakeCount, $wakeBounds] = $this->waterUniforms($waterProgram, $time);
 		$lastCount = $lastBoundary = null;
@@ -3091,7 +3103,8 @@ final class Scene
 			glActiveTexture(GL_TEXTURE0);
 		}
 
-		$this->weatherRenderer?->draw($camera, $width, $height, $environment['exposure']);
+		$this->weatherRenderer?->draw($camera, $width, $height, $environment['exposure'],
+			fn(Program $p) => $this->moonUniforms($p, $environment));
 
 		if($waterProgram === $this->litWaterProgram && $this->waterDraws > 0) $this->litDrawn['water'] = true;
 
@@ -3494,6 +3507,25 @@ final class Scene
 	public function showsWater(): bool { return $this->waterDraws > 0; }
 
 	/**
+	 * Give a program that includes moon-sky.glsl the moon's light: its direction, lit share, brightness, size, glow
+	 * and halo. The brightness is zero while the moon is below the horizon.
+	 *
+	 * @param Program $program Program in use.
+	 * @param array $environment Atmosphere uniforms for the frame.
+	 * @return void No value.
+	 */
+	private function moonUniforms(Program $program, array $environment): void
+	{
+		$moon = $this->atmosphere->moon();
+		[$glow, $halo] = $this->atmosphere->moonLook();
+		$gain = $moon['direction'][1] < -.05 ? 0. : .35 + 3.65 * $environment['nightVisibility'];
+		$this->vector($program, 'uMoon', $moon['direction']);
+		glUniform4f($program->location('uMoonLight'), $moon['lit'], $gain, 2. * sin(.5 * $environment['angularRadius']),
+			$glow * .01 * (.5 + .5 * $environment['haze']));
+		$this->scalar($program, 'uMoonHalo', $halo * .01);
+	}
+
+	/**
 	 * Add the moon over the sky, the same size as the sun's disc, lit from the sun's direction.
 	 *
 	 * Its light is added, so by day it is a pale disc and its dark side shows the sky. It is brighter against the
@@ -3515,8 +3547,9 @@ final class Scene
 		$build = fn(string $fragment): Program => new Program(
 			file_get_contents($root . 'moon.vert')
 			, str_replace(
-				['// ATMOSPHERE','// DITHER']
-				, [AtmosphereRenderer::shaderSource(),file_get_contents($root . 'dither.glsl')]
+				['// ATMOSPHERE','// DITHER','// MOON']
+				, [AtmosphereRenderer::shaderSource(),file_get_contents($root . 'dither.glsl'),
+					file_get_contents($root . 'moon-sky.glsl')]
 				, file_get_contents($root . $fragment)
 			)
 		);
@@ -3545,8 +3578,7 @@ final class Scene
 		{
 			$p = $this->moonGlowProgram ??= $build('moon-glow.frag');
 			$set($p, tan(deg2rad(56.)) / $radius);
-			$this->scalar($p, 'uGlow', $glow * .01);
-			$this->scalar($p, 'uHalo', $halo * .01);
+			$this->moonUniforms($p, $environment);
 			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 		}
 
