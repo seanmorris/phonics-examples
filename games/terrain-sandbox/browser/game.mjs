@@ -4124,6 +4124,11 @@ function markup(journeyMarkup, grassMarkup)
 	${range('Twinkle · %', 'starTwinkle', 0, 100, 1, 0)}
 	${wide(range('Shooting stars · per min', 'shootingStars', 0, 60, 1, 0))}
 	<p class="terrain-note">Brighter stars appear earlier at dusk. Shooting stars are counted across the whole sky.</p>
+	<h2>Moon</h2>
+	${range('Moon phase · days', 'moonPhase', 0, 29.5, .1, 14.8)}
+	${range('Moon glow · %', 'moonGlow', 0, 200, 1, 100)}
+	${range('Moon halo · %', 'moonHalo', 0, 200, 1, 0)}
+	<p class="terrain-note">Days since new moon: 7.4 is first quarter, 14.8 full and 22.1 last quarter. The moon follows the sun: a full moon rises opposite it, and a crescent stays close to it, with its lit side toward the sun. Glow is the haze lit around the moon, stronger in hazier air. Halo is the 22° ring that thin, icy high cloud makes.</p>
 	<h2>Northern lights</h2>
 	${range('Northern lights · %', 'aurora', 0, 200, 1, 0)}
 	${range('Sky dim behind the light · %', 'auroraSkyDim', 0, 100, 1, 0)}

@@ -129,6 +129,12 @@ As the sun drops below the horizon, stars appear and a blue ambient light picks 
 
 In **Sky → Stars**, **Star brightness** also sets when the first stars appear. At 100% they begin fading in at sunset. At 200% the brightest are already visible before sunset. **Twinkle** varies each star’s brightness independently. **Shooting stars** sets the number of streaks per minute across the entire sky after sunset. Look up for a wider view. A value of zero turns either effect off.
 
+### Watch the moon
+
+In **Sky → Moon**, **Moon phase** sets the days since new moon: 7.4 is first quarter, 14.8 full and 22.1 last quarter. The moon follows the sun. A full moon rises opposite it, a waxing crescent hangs above the sunset with its lit side toward the sun, and a waning moon is still below the horizon in the evening. By day the moon shows as a pale disc. Moonlight brightens the night: under a full moon well above the horizon the land is as bright as before, and with a crescent, or with the moon down, it darkens to about a third of that. Animate the sun carries the moon with it, and the phase travels with the saved landscape.
+
+The moon is based on "FullMoon2010" by Gregory H. Revera, licensed under CC BY-SA 3.0.
+
 ### Watch the northern lights
 
 In **Sky → Northern lights**, **Northern lights** sets how strong the display is. **Alaska Range**, **Black Sand Coast** and **Boreal Lakes** start at 100%, and the other landforms at 0%. The curtains hang to the north after sunset and fade in as the sun sinks to 10° below the horizon. Set **Sun elevation** to −12° to see them at once. A display builds for a few minutes, surges, then breaks into pulsing patches, and starts again about every 12 minutes. Every five minutes the nearest curtain drifts overhead and back.

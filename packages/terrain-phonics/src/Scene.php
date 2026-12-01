@@ -33,6 +33,9 @@ final class Scene
 	public ?Weather $weather = null;
 	private ?WeatherRenderer $weatherRenderer = null;
 	private ?AuroraRenderer $auroraRenderer = null;
+	private ?Program $moonProgram = null, $moonGlowProgram = null;
+	/** @var list<int> The moon's image, uploaded the first time the moon is drawn. */
+	private array $moonImage = [];
 	private AtmosphereRenderer $atmosphereCache;
 	private TerrainShadows $terrainShadows;
 	private Lod $lod;
@@ -2976,6 +2979,11 @@ final class Scene
 
 			$this->scalar($this->starsProgram, 'uExposure', $environment['exposure']);
 			$this->scalar($this->starsProgram, 'uAirLayerCount', $environment['airLayerCount']);
+			$this->vector($this->starsProgram, 'uMoonDirection', $this->atmosphere->moon()['direction']);
+			$this->scalar($this->starsProgram, 'uMoonCosine', cos($environment['angularRadius']));
+			// A bright moon high in the sky washes out the faint stars, and the thin cloud of a halo hides most of them.
+			$this->scalar($this->starsProgram, 'uMoonWash', min(1.6, .85 * ($this->atmosphere->moonlight() - .35) / .65
+				+ .9 * min(1., $this->atmosphere->moonLook()[1] * .01)));
 
 			if($environment['airLayerCount'])
 			{
@@ -3004,6 +3012,8 @@ final class Scene
 				glDrawArrays(GL_TRIANGLE_STRIP, 2400, 4);
 			}
 		}
+
+		$this->drawMoon($camera, $width, $height, $environment);
 
 		if($aurora > 0. && $this->auroraRenderer)
 		{
@@ -3482,6 +3492,88 @@ final class Scene
 	 * @return bool Whether the previous view submitted water that can change with time.
 	 */
 	public function showsWater(): bool { return $this->waterDraws > 0; }
+
+	/**
+	 * Add the moon over the sky, the same size as the sun's disc, lit from the sun's direction.
+	 *
+	 * Its light is added, so by day it is a pale disc and its dark side shows the sky. It is brighter against the
+	 * night sky than by day, as an eye adapted to the dark sees it. Land, water and cloud drawn later hide it.
+	 *
+	 * @param Camera $camera Camera defining the viewpoint and projection.
+	 * @param int $width Render target width in pixels.
+	 * @param int $height Render target height in pixels.
+	 * @param array $environment Atmosphere uniforms for the frame.
+	 * @return void No value.
+	 */
+	private function drawMoon(Camera $camera, int $width, int $height, array $environment): void
+	{
+		$moon = $this->atmosphere->moon();
+
+		if($moon['direction'][1] < -.05) return;
+
+		$root = dirname(__DIR__) . '/shaders/';
+		$build = fn(string $fragment): Program => new Program(
+			file_get_contents($root . 'moon.vert')
+			, str_replace(
+				['// ATMOSPHERE','// DITHER']
+				, [AtmosphereRenderer::shaderSource(),file_get_contents($root . 'dither.glsl')]
+				, file_get_contents($root . $fragment)
+			)
+		);
+		$matrix = $camera->viewProjection($width, $height);
+		$radius = 2. * sin(.5 * $environment['angularRadius']);
+		$gain = .35 + 3.65 * $environment['nightVisibility'];
+		$set = function(Program $p, float $extent) use($camera, $width, $height, $environment, $matrix, $moon, $radius, $gain): void {
+			$p->use();
+			$this->common($p, $camera, $width, $height, $environment);
+			glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $matrix);
+			$this->vector($p, 'uMoon', $moon['direction']);
+			$this->vector($p, 'uMoonRight', $moon['right']);
+			$this->vector($p, 'uMoonUp', $moon['up']);
+			$this->scalar($p, 'uMoonRadius', $radius);
+			$this->scalar($p, 'uExtent', $extent);
+			$this->scalar($p, 'uMoonLit', $moon['lit']);
+			$this->scalar($p, 'uMoonGain', $gain);
+		};
+		glEnable(GL_BLEND);
+		glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+		glBindVertexArray($this->vao[0]);
+		[$glow, $halo] = $this->atmosphere->moonLook();
+
+		// The glow fades out by 34° from the moon and the halo's veil by 52°; the square reaches 56°.
+		if($glow > 0. || $halo > 0.)
+		{
+			$p = $this->moonGlowProgram ??= $build('moon-glow.frag');
+			$set($p, tan(deg2rad(56.)) / $radius);
+			$this->scalar($p, 'uGlow', $glow * .01);
+			$this->scalar($p, 'uHalo', $halo * .01);
+			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		}
+
+		$p = $this->moonProgram ??= $build('moon.frag');
+		$set($p, 1.15);
+		glActiveTexture(GL_TEXTURE1);
+		$previous = glGetIntegerv(GL_TEXTURE_BINDING_2D);
+
+		if(!$this->moonImage)
+		{
+			glGenTextures(1, $this->moonImage);
+			glBindTexture(GL_TEXTURE_2D, $this->moonImage[0]);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, 256, 256, 0, GL_RG, GL_UNSIGNED_BYTE,
+				file_get_contents(dirname(__DIR__) . '/textures/moon.rg8'));
+			glGenerateMipmap(GL_TEXTURE_2D);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		}
+		else glBindTexture(GL_TEXTURE_2D, $this->moonImage[0]);
+
+		glUniform1i($p->location('uMoonImage'), 1);
+		glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+		glBindTexture(GL_TEXTURE_2D, is_array($previous) ? (int)$previous[0] : $previous);
+		glActiveTexture(GL_TEXTURE0);
+	}
 
 	/**
 	 * Give the water program the northern lights' panorama to reflect, on texture unit 1.
@@ -4132,6 +4224,10 @@ final class Scene
 		$this->weatherRenderer = null;
 		$this->auroraRenderer?->close();
 		$this->auroraRenderer = null;
+		$this->moonProgram?->close();
+		$this->moonGlowProgram?->close();
+		$this->moonProgram = $this->moonGlowProgram = null;
+		$this->moonImage = [];
 		$this->skyProgram->restore();
 		$this->starsProgram->restore();
 		$this->waterProgram->restore();
@@ -4209,6 +4305,11 @@ final class Scene
 		$this->materialPrograms = [];
 		$this->weatherRenderer?->close();
 		$this->auroraRenderer?->close();
+		$this->moonProgram?->close();
+		$this->moonGlowProgram?->close();
+
+		if($this->moonImage) glDeleteTextures(1, $this->moonImage);
+
 		$this->skyProgram->close();
 		$this->starsProgram->close();
 		$this->waterProgram->close();

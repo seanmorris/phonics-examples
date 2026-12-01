@@ -23,6 +23,17 @@ final class Atmosphere
 	 * sunrise and sunset turn orange instead of yellow-green.
 	 */
 	public const DEFAULT_OZONE = [0.650e-6,1.881e-6,0.085e-6];
+	/** Days from one new moon to the next. */
+	public const SYNODIC_MONTH = 29.530589;
+	/** A full moon, half a synodic month after new. */
+	public const DEFAULT_MOON_PHASE = 14.7652945;
+	/**
+	 * The sky turns about a pole this many radians up in the north (-z), as it does at 55° latitude. The moon's
+	 * track is the great circle through the sun square to the pole's direction, standing in for the ecliptic.
+	 */
+	private const POLE_ELEVATION = .9599311;
+	/** The moon's orbit is tilted about 5° from the sun's track, so a new moon passes beside the sun, not over it. */
+	private const MOON_TILT = .0872665;
 	/** Scale of the sky's diffuse light on terrain; 1 is the single-scattering model's own irradiance. */
 	public const DEFAULT_SKY_LIGHT = 1.0;
 
@@ -32,6 +43,10 @@ final class Atmosphere
 	public Starfield $stars;
 	/** Northern lights' strength in percent: 0 for none, 100 for a typical display. */
 	private float $aurora = 0.;
+	/** Days since new moon, from 0 up to one synodic month; 14.77 is full. */
+	private float $moonPhase = self::DEFAULT_MOON_PHASE;
+	/** The glow and the 22° halo around the moon, in percent of their defaults: 100 and 0. */
+	private float $moonGlow = 100., $moonHalo = 0.;
 	/** The aurora's look in percent: how much sky behind its brightest light dims, and how warm its green is. */
 	private float $auroraSkyDim = 0., $auroraWarmth = 0.;
 	/** Most recently requested transmittance texture; bounded to one resolution per instance. */
@@ -389,6 +404,121 @@ final class Atmosphere
 	}
 
 	/**
+	 * Set the moon's phase.
+	 *
+	 * @param float $days Days since new moon, from 0 to one synodic month (29.53); 14.77 is full.
+	 * @return void No value.
+	 */
+	public function setMoonPhase(float $days): void
+	{
+		if(!is_finite($days) || $days < 0. || $days > self::SYNODIC_MONTH)
+		throw new \InvalidArgumentException('Moon phase must be from 0 to 29.53 days');
+
+		$this->moonPhase = $days;
+	}
+
+	/**
+	 * Set the light the air scatters around the moon.
+	 *
+	 * @param float $glow The glow from haze and thin cloud, in percent from 0 to 200; 100 is the default.
+	 * @param float $halo The 22° ring from ice crystals in thin high cloud, in percent from 0 to 200; 0 is the
+	 * default, and 100 a clear halo.
+	 * @return void No value.
+	 */
+	public function setMoonLook(float $glow, float $halo): void
+	{
+		foreach([$glow, $halo] as $value)
+		if(!is_finite($value) || $value < 0. || $value > 200.)
+		throw new \InvalidArgumentException('Moon glow and halo must be from 0 to 200 percent');
+
+		$this->moonGlow = $glow;
+		$this->moonHalo = $halo;
+	}
+
+	/**
+	 * Read the light the air scatters around the moon.
+	 *
+	 * @return array{0:float,1:float} Glow and halo, each in percent.
+	 */
+	public function moonLook(): array { return [$this->moonGlow, $this->moonHalo]; }
+
+	/**
+	 * Read the moon's phase.
+	 *
+	 * @return float Days since new moon.
+	 */
+	public function moonPhase(): float { return $this->moonPhase; }
+
+	/**
+	 * Find the moon from the sun and the phase.
+	 *
+	 * The moon travels a great circle through the sun, square to the direction of the sky's pole in the north, as it
+	 * travels close to the sun's yearly track. It sits behind the sun in the sky's daily turn by its phase angle,
+	 * 12.2° a day, and 5° toward the pole, so a full moon is opposite the sun, a crescent stays near it, and a new
+	 * moon passes beside it. The sun lights the moon from its own direction.
+	 *
+	 * @return array{direction:array{0:float,1:float,2:float},up:array{0:float,1:float,2:float},right:array{0:float,1:float,2:float},lit:float}
+	 * Unit direction from the eye, the disc's up (toward the pole) and right, both across the line of sight, and the
+	 * lit share of the disc from 0 at new to 1 at full.
+	 */
+	public function moon(): array
+	{
+		$sun = $this->parameters['sunDirection'];
+		$pole = [0., sin(self::POLE_ELEVATION), -cos(self::POLE_ELEVATION)];
+		// The track's own pole: the sky's pole made square to the sun, so the track passes through the sun.
+		$axis = $this->across($pole, $sun);
+		$angle = -2 * M_PI * $this->moonPhase / self::SYNODIC_MONTH;
+		[$c, $s] = [cos($angle), sin($angle)];
+		$cross = [$axis[1] * $sun[2] - $axis[2] * $sun[1], $axis[2] * $sun[0] - $axis[0] * $sun[2],
+			$axis[0] * $sun[1] - $axis[1] * $sun[0]];
+		$moon = [];
+
+		for($i = 0; $i < 3; $i++) $moon[$i] = $sun[$i] * $c + $cross[$i] * $s;
+
+		$up = $this->across($pole, $moon);
+		$moon = self::direction([
+			$moon[0] + self::MOON_TILT * $up[0], $moon[1] + self::MOON_TILT * $up[1], $moon[2] + self::MOON_TILT * $up[2],
+		]);
+		$up = $this->across($pole, $moon);
+		$right = [$moon[1] * $up[2] - $moon[2] * $up[1], $moon[2] * $up[0] - $moon[0] * $up[2],
+			$moon[0] * $up[1] - $moon[1] * $up[0]];
+		$facing = $sun[0] * $moon[0] + $sun[1] * $moon[1] + $sun[2] * $moon[2];
+
+		return ['direction' => $moon, 'up' => $up, 'right' => $right, 'lit' => (1. - $facing) / 2.];
+	}
+
+	/**
+	 * The part of a direction across a unit line of sight, made a unit vector. Along the line of sight itself, as
+	 * when the moon is at the pole, east (+x) stands in.
+	 */
+	private function across(array $direction, array $sight): array
+	{
+		foreach([$direction, [1., 0., 0.]] as $candidate)
+		{
+			$along = $candidate[0] * $sight[0] + $candidate[1] * $sight[1] + $candidate[2] * $sight[2];
+			$rest = [$candidate[0] - $along * $sight[0], $candidate[1] - $along * $sight[1], $candidate[2] - $along * $sight[2]];
+
+			if($rest[0] ** 2 + $rest[1] ** 2 + $rest[2] ** 2 > 1e-8) return self::direction($rest);
+		}
+
+		return self::direction([0., 0., -1.]);
+	}
+
+	/**
+	 * How much the moon lights the night: the night fill's share for this phase and the moon's height. A full moon
+	 * 9° or more up keeps the whole fill; a new moon, or one below the horizon, leaves 35% of it.
+	 *
+	 * @return float From .35 to 1.
+	 */
+	public function moonlight(): float
+	{
+		$moon = $this->moon();
+		$t = min(1., max(0., ($moon['direction'][1] + .03) / .18));
+
+		return .35 + .65 * $moon['lit'] * $t * $t * (3. - 2. * $t);
+	}
+
+	/**
 	 * Evaluate the night sky at the current solar elevation.
 	 *
 	 * @return float Visibility multiplier for the star field.
@@ -432,7 +562,7 @@ final class Atmosphere
 	 */
 	private function nightAmbient(): array
 	{
-		$strength = $this->nightVisibility() * $this->parameters['nightGlow'];
+		$strength = $this->nightVisibility() * $this->parameters['nightGlow'] * $this->moonlight();
 
 		return [.075 * $strength, .15 * $strength, .60 * $strength];
 	}

@@ -96,6 +96,9 @@
     "shaders/material-cache.frag",
     "shaders/material-fields.glsl",
     "shaders/material-noise.glsl",
+    "shaders/moon-glow.frag",
+    "shaders/moon.frag",
+    "shaders/moon.vert",
     "shaders/night-light.glsl",
     "shaders/patch-grid.glsl",
     "shaders/precipitation.frag",
@@ -161,6 +164,9 @@
     "shaders/material-cache.frag",
     "shaders/material-fields.glsl",
     "shaders/material-noise.glsl",
+    "shaders/moon-glow.frag",
+    "shaders/moon.frag",
+    "shaders/moon.vert",
     "shaders/night-light.glsl",
     "shaders/patch-grid.glsl",
     "shaders/precipitation.frag",
@@ -183,11 +189,13 @@
     "shaders/water.frag",
     "shaders/water.vert",
     "shaders/weather.glsl",
-    "textures/cloud-noise.r8"
+    "textures/cloud-noise.r8",
+    "textures/moon-license.txt",
+    "textures/moon.rg8"
   ],
   "integrity": {
     "autoload.php": "sha256-vSmUMMSIdBaV9zSGw3vX45YUc3LpyzWbEq/rSO+PzTc=",
-    "src/Atmosphere.php": "sha256-dOLrORuCAfGqO2RLxzmcb1uUiWWe+mVSGagjmspUReI=",
+    "src/Atmosphere.php": "sha256-2mcJo91xkUI4NSJIOp+T9qeE3P1vCVU6B/fvzn+5iXE=",
     "src/AtmosphereLayers.php": "sha256-uxFpEp/wjwSp1S48hvawm/nNVpWSzRr01WcX2fTv6AU=",
     "src/AtmosphereRenderer.php": "sha256-BBcbH7TW41C9v/OYUR6Yf8ZWPphPT548cmichNeoh4s=",
     "src/AuroraRenderer.php": "sha256-B0yb3Tqwja3XNT93Q0HZ8757fBGcqdoehfrbcryHx4w=",
@@ -215,7 +223,7 @@
     "src/RoadFill.php": "sha256-ZQTSb7l3L/RsT3VTGmrDwcycovNA0JcN59sNOcHVlBI=",
     "src/RoadMarkings.php": "sha256-IuoijO8bmw4CZkOt0mXMTGpZFkYmTgempoy4Hmh7Yc0=",
     "src/RoadsideDetail.php": "sha256-XJucK5imCDqC/RiBg/kM+34XY8wLljMuxYzswTeqVtw=",
-    "src/Scene.php": "sha256-lNCKmmef22uSwM5TX/L5yyes9lgj7myn8n8x/yH69Zk=",
+    "src/Scene.php": "sha256-q8uO+YjfP211nI0QaKp1BUD8KzZD3rRbFHCUoMSxBHI=",
     "src/SpotLights.php": "sha256-UV3N6+v9gGmuWMJpAMODcNQfgLrZFzQ+Vl7HMngnZlc=",
     "src/Starfield.php": "sha256-yrNA9TgYMPCyeNFtimW6/QL2mccUC6Ayavvm+ra38y4=",
     "src/SurfaceLayers.php": "sha256-+Kdq82GTdINNe8MoFcFCQbs7uwe/T40WodIArb95vZA=",
@@ -265,6 +273,9 @@
     "shaders/material-cache.frag": "sha256-OaTwGneJ+3ozXQjPn7gzuF+Oa2I82tZeMb1R+6JiUZs=",
     "shaders/material-fields.glsl": "sha256-zNVvCG26n61UXFxHcC/rZCI8Uc+wXRUXiOuVAZ/a/CY=",
     "shaders/material-noise.glsl": "sha256-3lZ01LQnmR6HiVeN9U1isCdABpGVvqHJ8FTyXyMkCfg=",
+    "shaders/moon-glow.frag": "sha256-7rPK08UK848OAoISKUuKBALWAUgh5exP8SiIk8w+RWY=",
+    "shaders/moon.frag": "sha256-E0XxS6XOR1eHsPre7Q6p0NXTro0cJVnrM/rckDln4Uw=",
+    "shaders/moon.vert": "sha256-dr/pgCWZgO+ibJsob1PpesTPddVxDY9QBqVvLV+wKBY=",
     "shaders/night-light.glsl": "sha256-NymIs4Po7Taqm0iOEZry8Qs4J1zMiHiHeu6iQPdTSLQ=",
     "shaders/patch-grid.glsl": "sha256-DZML0W9Y3jV3Mqd9X3lpij5VGcGEX9dUepnt8bBmapg=",
     "shaders/precipitation.frag": "sha256-x4zcicWy1F92ku+5Cm3Bzgi2NX4jOTHLFUpfORcRwWA=",
@@ -276,7 +287,7 @@
     "shaders/sky.vert": "sha256-SXzckrvME1jSTC/hdNaWcJbN8x2TpL8sPFsx837//2Y=",
     "shaders/spot-lights.glsl": "sha256-0xDbU0pGRn6qVgtHd2WAUiZRFwZjIRUH4aEhlWo3Q64=",
     "shaders/stars.frag": "sha256-shBuO4i7ryv5pIX99PxMIXriHcw4i8L0C+mKa1vl9RI=",
-    "shaders/stars.vert": "sha256-/2A/Glm/cQf8H87l27W9y3IAIpvWWgDK83PyxyN98w0=",
+    "shaders/stars.vert": "sha256-Az0FvICGcMJYxNhaorpVCPf+rqQ3KE8AcV1YB3U0s7w=",
     "shaders/surface-layers.glsl": "sha256-L4WpPSKGSOKh+DgluS71NfRr2IisqqeUtJTBK4VizmM=",
     "shaders/surface-samples.glsl": "sha256-Bmnoa0EUAaJHcVlpsU2OMYr+NHAQPQPLvtQkSarnO9Y=",
     "shaders/terrain.frag": "sha256-8TovNoTn0XfDhLNbnIMjXT6InejDAPRf9T5IkImwlyc=",
@@ -287,6 +298,8 @@
     "shaders/water.frag": "sha256-VRgHaNutIOLoytK5O8w10Y53gdQW0dHoAzyT6CDHMgw=",
     "shaders/water.vert": "sha256-eJ3adiIHgTVT/F2O/nB7wfqwnC71a6u9LugTVh8jmzs=",
     "shaders/weather.glsl": "sha256-Jh1rdcm1HFRK58rWRGPdj/pjN6j2RuHz7QxasbqQQJU=",
-    "textures/cloud-noise.r8": "sha256-Eko16789FESS13qMxJRtsRxHukcrWq9R8EuJAsbqPR8="
+    "textures/cloud-noise.r8": "sha256-Eko16789FESS13qMxJRtsRxHukcrWq9R8EuJAsbqPR8=",
+    "textures/moon-license.txt": "sha256-+7RlHAk16rvco/AbjyMm7PRSKIf+o2CbR0QssR2dk9I=",
+    "textures/moon.rg8": "sha256-5cRqd5ioRciMEbZwR3O2B2K0ulNUFkmS6UbXFuY8cOA="
   }
 }
