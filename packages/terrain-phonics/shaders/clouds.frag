@@ -3,6 +3,7 @@ precision highp float;
 // WEATHER
 uniform vec3 uEye;
 uniform float uExposure;
+uniform float uDither; // how much the night dither applies, from 0 by day to 1 at night
 uniform vec3 uFlash[4]; // where each lit strike leaves the cloud, as X and Z in meters, and how brightly it shines
 uniform int uFlashes;
 uniform vec3 uDim; // the share of its own light the cloud loses while lightning is lit
@@ -32,5 +33,5 @@ void main()
 		shown*=1.-uDim;
 		shown+=glow*(1.-shown);
 	}
-	color=vec4(shown,alpha);
+	color=vec4(terrainDither(shown,uDither),alpha);
 }

@@ -171,5 +171,6 @@ void main()
 	// The haze over distant water dims under a heavy deck, as it does over the land.
 	if(uDeck.x>0. && uSunDirection.y>.015) air=deckAir();
 	#endif
-	color = vec4(terrainToneMap(air*terrainAtmosphere(normalize(vRelative),uEye.y,length(vRelative),lit/air)),alpha * wet);
+	vec3 display = terrainToneMap(air*terrainAtmosphere(normalize(vRelative),uEye.y,length(vRelative),lit/air));
+	color = vec4(terrainDither(display, terrainNightDither(uSunDirection.y)),alpha * wet);
 }

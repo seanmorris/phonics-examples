@@ -9,7 +9,13 @@ float uSeed;
 float hash(float n) {
 	return texelFetch(uNoise, ivec2(int(mod(n + uSeed * 977., 4096.)), 0), 0).r;
 }
-float noise(float x) { float i = floor(x), f = fract(x); return mix(hash(i), hash(i + 1.), f * f * (3. - 2. * f)); }
+// Smooth noise whose contrast is the same everywhere. A plain blend of the two neighboring random values loses
+// contrast halfway between them, so every pattern pulses at the spacing of its random values; across an edge-on fold
+// that pulse shows as beads. Cosine and sine weights keep the sum of their squares at one, so the spread stays even.
+float noise(float x) {
+	float i = floor(x), f = fract(x), a = 1.5707963 * f * f * (3. - 2. * f);
+	return clamp(.5 + (hash(i) - .5) * cos(a) + (hash(i + 1.) - .5) * sin(a), 0., 1.);
+}
 void main() {
 	int row = int(gl_FragCoord.y);
 	uSeed = uSeeds[row];

@@ -285,7 +285,8 @@ final class Scene
 			? "#define CLIPMAP\n" . Clipmap::gridShader()
 			: file_get_contents($root . 'patch-grid.glsl');
 
-		$optics = WaterAppearance::shaderSource() . "\n" . file_get_contents($root . 'weather.glsl');
+		$optics = WaterAppearance::shaderSource() . "\n" . file_get_contents($root . 'weather.glsl')
+			. "\n" . file_get_contents($root . 'dither.glsl');
 		$lamps = SpotLights::shaderSource();
 		$dark = SpotLights::shaderSource(false);
 
@@ -303,7 +304,11 @@ final class Scene
 
 		$this->skyProgram = new Program(
 			file_get_contents($root . 'sky.vert')
-			, str_replace('// ATMOSPHERE', $atmosphere, file_get_contents($root . 'sky.frag'))
+			, str_replace(
+				['// ATMOSPHERE','// DITHER']
+				, [$atmosphere,file_get_contents($root . 'dither.glsl')]
+				, file_get_contents($root . 'sky.frag')
+			)
 		);
 
 		$this->starsProgram = new Program(

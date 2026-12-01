@@ -82,6 +82,7 @@
     "shaders/clip-grid.glsl",
     "shaders/clouds.frag",
     "shaders/clouds.vert",
+    "shaders/dither.glsl",
     "shaders/elevation.frag",
     "shaders/fireworks.frag",
     "shaders/fireworks.vert",

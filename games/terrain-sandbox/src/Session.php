@@ -1975,6 +1975,16 @@ final class Session
 				$this->download = $this->demo->export();
 				$this->downloadName = 'terrain-demo.json';
 				break;
+			case 'time':
+				// Set the scene clock, to show a recorded moment again: the sky, water and northern lights are
+				// functions of it.
+				$seconds = $action['seconds'] ?? null;
+				if(!is_int($seconds) && !is_float($seconds) || !is_finite((float)$seconds) || $seconds < 0)
+					throw new \InvalidArgumentException('Expected a nonnegative scene time in seconds.');
+				$this->time = (float)$seconds;
+				$this->chase->resetInterpolation();
+				$this->dirty = true;
+				break;
 			case 'pause':
 				$this->launches = 0;
 				$this->paused = !$this->paused;

@@ -21,8 +21,20 @@ use Phonics\Render\Program;
  */
 final class AuroraRenderer
 {
-	private const POINTS = 512, SMOOTH = 4, PATH_STEP = .25, CYCLE = 720., WARM_UP = 150., SUBSTEP = 1. / 30.;
+	private const POINTS = 512, PATH_STEP = .25, CYCLE = 720., WARM_UP = 150.;
+	/** The strings step 60 times a second of scene time, on ticks counted from time zero. */
+	private const TICKS_PER_SECOND = 60;
+	/** A jump forward longer than this, or any jump back, starts the strings again from a warm-up. */
+	private const LONGEST_CATCH_UP = 10.;
+	/** The ray clock's integration step, in seconds. */
+	private const RAY_STEP = .5;
 	private const NEAR_END = 600., FAR_START = 700., NEAR_BLUR = 11., FAR_BLUR = 3.;
+	/**
+	 * Straight pieces drawn between neighboring points, on screen and in the panorama. Where a curtain folds edge-on,
+	 * light gathers along the fold's outline, and the rays' lean carries that outline across piece after piece going
+	 * up, so each piece's corner shows as a bead. Sixteen pieces per point keep the beads under the blur.
+	 */
+	private const SCREEN_PIECES = 4, MAP_PIECES = 4;
 	/** The panorama of the sky that water reflects: 1024 pixels around, 256 from the horizon to the zenith. */
 	private const MAP_WIDTH = 1024, MAP_HEIGHT = 256;
 
@@ -54,8 +66,16 @@ final class AuroraRenderer
 	private array $strips = [], $vao = [];
 	private int $noise = 0, $stripFramebuffer = 0, $lightFramebuffer = 0, $columns = 0;
 	private string $size = '';
-	private float $time = 0., $rayTime = 0.;
-	private ?float $sceneTime = null;
+	/**
+	 * Scene time of the strings' last tick, the scene time drawn, and the ray clock. Everything is a function of
+	 * scene time alone, so a saved moment reloaded later shows the same display.
+	 */
+	private float $time = 0., $clock = 0., $rayTime = 0.;
+	private int $tick = 0;
+	/** @var array<int,float> The ray clock at the start of each activity cycle. */
+	private array $rayCycles = [];
+	/** @var array{0:int,1:int,2:float} Activity cycle, whole ray steps summed into it, and their sum. */
+	private array $raySum = [-1, 0, 0.];
 	private bool $closed = false, $ready = false;
 
 	/**
@@ -86,9 +106,7 @@ final class AuroraRenderer
 		if(!$this->ready) $this->create();
 
 		$this->resize($width, $height);
-		$dt = $this->sceneTime === null ? 0. : max(0., min(.05, $time - $this->sceneTime));
-		$this->sceneTime = $time;
-		$this->advance($dt);
+		$this->advance(max(0., $time));
 		$this->draw($camera, $width, $height, $reflect);
 
 		glBindFramebuffer(GL_FRAMEBUFFER, $parent);
@@ -281,19 +299,35 @@ final class AuroraRenderer
 		$p->use();
 		glUniform1f($p->location('uFold'), 1.2);
 		$this->ready = true;
+		$this->tick = PHP_INT_MIN;
+	}
 
-		// Let the folds develop before the first frame.
-		for($t = self::SUBSTEP; $t <= self::WARM_UP; $t += self::SUBSTEP)
+	/**
+	 * Start the strings from rest a warm-up before the given tick and step them to it. The strings forget how they
+	 * started within about 20 seconds, so after the warm-up their shape depends only on the time.
+	 */
+	private function warm(int $tick): void
+	{
+		foreach($this->state as $target)
 		{
-			$this->time = $t;
-			$this->step(self::SUBSTEP);
+			glBindFramebuffer(GL_FRAMEBUFFER, $target['framebuffer']);
+			glClearColor(0, 0, 0, 0);
+			glClear(GL_COLOR_BUFFER_BIT);
 		}
 
-		$this->rayTime = 0.;
+		for($this->tick = $tick - (int)(self::WARM_UP * self::TICKS_PER_SECOND); $this->tick < $tick;)
+		{
+			$this->tick++;
+			$this->time = $this->tick / self::TICKS_PER_SECOND;
+			$this->step(1. / self::TICKS_PER_SECOND);
+		}
+
+		// Resting paths a step before, at and after the time, on steps counted from time zero.
+		$base = floor($this->time / self::PATH_STEP) * self::PATH_STEP;
 
 		foreach([-1, 0, 1] as $offset)
 		{
-			$this->queuePath($this->time + $offset * self::PATH_STEP);
+			$this->queuePath($base + $offset * self::PATH_STEP);
 			$this->rotate();
 		}
 	}
@@ -383,25 +417,70 @@ final class AuroraRenderer
 		throw new \RuntimeException('Aurora light layers are not renderable');
 	}
 
-	/** Run the simulation forward in steps of at most a thirtieth of a second. */
-	private function advance(float $dt): void
+	/** Step the strings to the last tick at or before this scene time, and set the clocks drawn with. */
+	private function advance(float $time): void
 	{
-		$pieces = (int)ceil($dt / self::SUBSTEP);
+		$tick = (int)floor($time * self::TICKS_PER_SECOND + 1e-6);
+		$dt = max(0., $time - $this->clock);
 
-		for($n = 0; $n < $pieces; $n++)
+		if($tick < $this->tick || $tick - $this->tick > self::LONGEST_CATCH_UP * self::TICKS_PER_SECOND)
+		$this->warm($tick);
+		else while($this->tick < $tick)
 		{
-			$this->time += $dt / $pieces;
-			// Rays drift faster when the display is active; their own clock keeps the motion smooth as the pace changes.
-			$this->rayTime += $dt / $pieces * (.5 + .8 * $this->activity($this->time)[0]);
+			$this->tick++;
+			$this->time = $this->tick / self::TICKS_PER_SECOND;
 
 			while($this->time >= $this->pathTimes[1]) $this->rotate();
 
-			$this->step($dt / $pieces);
+			$this->step(1. / self::TICKS_PER_SECOND);
 		}
+
+		$this->clock = $time;
+		$this->rayTime = $this->rayClock($time);
 
 		// Spread the next path's passes over the frames left before it is needed.
 		$framesLeft = $dt > 0. ? ($this->pathTimes[1] - $this->time) / $dt : 1.;
 		$this->runQueued((int)ceil(count($this->queue) / max(1., $framesLeft)));
+	}
+
+	/**
+	 * The rays' own clock, which runs faster while the display is active so their drift speeds up and slows down
+	 * smoothly. It is the integral of that rate from time zero, summed in half-second steps from the start of each
+	 * activity cycle, so it is the same however the scene reached the time.
+	 */
+	private function rayClock(float $time): float
+	{
+		$rate = fn(float $t): float => .5 + .8 * $this->activity($t)[0];
+		$cells = (int)round(self::CYCLE / self::RAY_STEP);
+		$cycle = (int)floor(($time + 66.) / self::CYCLE);
+		$start = $cycle * self::CYCLE - 66.;
+
+		// The clock at the start of each cycle, from the full cycles before it.
+		if(!isset($this->rayCycles[$cycle]))
+		{
+			$this->rayCycles[0] ??= 0.;
+
+			for($c = max(array_keys($this->rayCycles)); $c < $cycle; $c++)
+			{
+				$sum = 0.;
+
+				for($n = 0; $n < $cells; $n++) $sum += self::RAY_STEP * $rate($c * self::CYCLE - 66. + $n * self::RAY_STEP);
+
+				$this->rayCycles[$c + 1] = $this->rayCycles[$c] + $sum;
+			}
+		}
+
+		[$at, $steps, $sum] = $this->raySum;
+
+		if($at !== $cycle || $start + $steps * self::RAY_STEP > $time) [$steps, $sum] = [0, 0.];
+
+		for(; $start + ($steps + 1) * self::RAY_STEP <= $time; $steps++)
+		$sum += self::RAY_STEP * $rate($start + $steps * self::RAY_STEP);
+
+		$this->raySum = [$cycle, $steps, $sum];
+		$within = $start + $steps * self::RAY_STEP;
+
+		return $this->rayCycles[$cycle] + $sum + ($time - $within) * $rate($within);
 	}
 
 	/** One step of every string: read one state texture, write the other. */
@@ -555,7 +634,7 @@ final class AuroraRenderer
 	 */
 	private function draw(Camera $camera, int $width, int $height, bool $reflect): void
 	{
-		[$level, $recovery] = $this->activity($this->time);
+		[$level, $recovery] = $this->activity($this->clock);
 		$n = count(self::CURTAINS);
 		$seeds = $lengths = [];
 
@@ -572,7 +651,7 @@ final class AuroraRenderer
 		$p->use();
 		glBindFramebuffer(GL_FRAMEBUFFER, $this->stripFramebuffer);
 		glViewport(0, 0, $this->columns, $n);
-		glUniform1f($p->location('uTime'), $this->time);
+		glUniform1f($p->location('uTime'), $this->clock);
 		glUniform1f($p->location('uRayTime'), $this->rayTime);
 		glUniform1f($p->location('uActivity'), $level);
 		glUniform1f($p->location('uRecovery'), $recovery);
@@ -602,7 +681,8 @@ final class AuroraRenderer
 		glViewport(0, 0, $light['width'], $light['height']);
 		glClearColor(0, 0, 0, 0);
 		glClear(GL_COLOR_BUFFER_BIT);
-		$this->curtains($this->programs['curtain'], $camera->viewProjection($width, $height), $level, $recovery, $seeds);
+		$this->curtains($this->programs['curtain'], $camera->viewProjection($width, $height), $level, $recovery, $seeds,
+			self::SCREEN_PIECES);
 
 		if($reflect)
 		{
@@ -617,7 +697,7 @@ final class AuroraRenderer
 			$p = $this->programs['map'];
 			$p->use();
 			glUniform2f($p->location('uMapSize'), $map['width'], $map['height']);
-			$this->curtains($p, null, $level, $recovery, $seeds);
+			$this->curtains($p, null, $level, $recovery, $seeds, self::MAP_PIECES);
 		}
 
 		glDisable(GL_BLEND);
@@ -656,9 +736,10 @@ final class AuroraRenderer
 	 * @param float $level Display activity.
 	 * @param float $recovery How far into recovery the display is.
 	 * @param list<float> $seeds Each curtain's seed.
+	 * @param int $pieces Straight pieces drawn between neighboring points.
 	 * @return void No value.
 	 */
-	private function curtains(Program $p, ?array $matrix, float $level, float $recovery, array $seeds): void
+	private function curtains(Program $p, ?array $matrix, float $level, float $recovery, array $seeds, int $pieces): void
 	{
 		$p->use();
 
@@ -671,15 +752,15 @@ final class AuroraRenderer
 
 		if($matrix !== null) glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $matrix);
 
-		glUniform1f($p->location('uTime'), $this->time);
+		glUniform1f($p->location('uTime'), $this->clock);
 		glUniform1f($p->location('uActivity'), $level);
 		glUniform1f($p->location('uRecovery'), $recovery);
 		glUniform1f($p->location('uRayTime'), $this->rayTime);
 		$span = $this->pathTimes[1] - $this->pathTimes[0];
-		glUniform1f($p->location('uBlend'), $span > 0. ? max(0., min(1., ($this->time - $this->pathTimes[0]) / $span)) : 1.);
+		glUniform1f($p->location('uBlend'), $span > 0. ? max(0., min(1., ($this->clock - $this->pathTimes[0]) / $span)) : 1.);
 		glUniform1i($p->location('uCount'), self::POINTS);
-		glUniform1i($p->location('uSmooth'), self::SMOOTH);
-		$drawn = (self::POINTS - 1) * self::SMOOTH + 1;
+		glUniform1i($p->location('uSmooth'), $pieces);
+		$drawn = (self::POINTS - 1) * $pieces + 1;
 
 		foreach(self::CURTAINS as $i => $c)
 		{

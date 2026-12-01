@@ -2758,6 +2758,12 @@ $clouds = new Session;
 input($clouds,['actions'=>[['type'=>'generate','preset'=>'alaska-range'],['type'=>'weather','preset'=>'rain']]]);
 expect($clouds->weather->controls()['altitude'] === 8500, 'A weather preset keeps the landscape\'s cloud deck height.');
 $clouds->close();
+$clock = new Session;
+input($clock,['actions'=>[['type'=>'time','seconds'=>386.8]]]);
+expect($clock->time === 386.8, 'The time action sets the scene clock.');
+input($clock,['actions'=>[['type'=>'time','seconds'=>-1]]]);
+expect($clock->time === 386.8, 'The time action refuses a negative time.');
+$clock->close();
 require __DIR__.'/support/air-patrol.php';
 require __DIR__.'/support/burst-acoustics.php';
 

@@ -1,5 +1,5 @@
 #version 300 es
-// No vertex buffers: each vertex finds its place on a Catmull-Rom curve through the simulated points. Every point is
+// No vertex buffers: each vertex finds its place on a smooth curve through the simulated points. Every point is
 // its resting path, blended between the two latest paths, plus the string's swing; all three live in float textures,
 // one row per curtain. Vertex 2n is the bottom and 2n+1 the top of drawn point n.
 uniform sampler2D uPathA, uPathB, uState;
@@ -19,9 +19,12 @@ void main() {
 	int i = min(n / uSmooth, uCount - 2);
 	float t = float(n - i * uSmooth) / float(uSmooth);
 	vec2 p0 = point(i - 1), p1 = point(i), p2 = point(i + 1), p3 = point(i + 2);
-	vec2 b = p2 - p0, c = 2. * p0 - 5. * p1 + 4. * p2 - p3, d = -p0 + 3. * p1 - 3. * p2 + p3;
-	vec2 base = p1 + .5 * (b * t + c * t * t + d * t * t * t);
-	vec2 tangent = normalize(b + 2. * c * t + 3. * d * t * t + vec2(1e-6, 0.));
+	// A uniform cubic B-spline: it passes near the points rather than through them, and its direction turns smoothly
+	// as well as changing smoothly. A curve whose turning jumped at each point would show where a curtain folds
+	// edge-on: the light gathered along the fold would bead at every point it crosses.
+	float s = 1. - t, t2 = t * t, t3 = t2 * t;
+	vec2 base = (s * s * s * p0 + (3. * t3 - 6. * t2 + 4.) * p1 + (-3. * t3 + 3. * t2 + 3. * t + 1.) * p2 + t3 * p3) / 6.;
+	vec2 tangent = normalize(-s * s * p0 + (3. * t2 - 4. * t) * p1 + (-3. * t2 + 2. * t + 1.) * p2 + t2 * p3 + vec2(1e-6, 0.));
 	float along = (float(i) + t) * uSpacing;
 	float altitude = mix(BOTTOM, TOP, float(gl_VertexID - 2 * n));
 	// Rays follow the magnetic field, which climbs toward the equator: the tops lean about 11 degrees toward the eye.
