@@ -35,11 +35,7 @@ final class AuroraRenderer
 	 * screen's resolution.
 	 */
 	private const EDGE_ON_BLUR = 48.;
-	/**
-	 * Straight pieces drawn between neighboring points, on screen and in the panorama. Where a curtain folds edge-on,
-	 * light gathers along the fold's outline, and the rays' lean carries that outline across piece after piece going
-	 * up, so each piece's corner shows as a bead. Sixteen pieces per point keep the beads under the blur.
-	 */
+	/** Straight pieces drawn between neighboring points of the curve, on screen and in the panorama. */
 	private const SCREEN_PIECES = 4, MAP_PIECES = 4;
 	/** The panorama of the sky that water reflects: 1024 pixels around, 256 from the horizon to the zenith. */
 	private const MAP_WIDTH = 1024, MAP_HEIGHT = 256;
@@ -67,14 +63,18 @@ final class AuroraRenderer
 	private array $programs = [];
 	/** @var array<string,array{texture:int,framebuffer:int,width:int,height:int}> */
 	private array $targets = [];
-	/** @var list<array{texture:int,framebuffer:int,width:int,height:int}> State ping-pong, scan ping-pong, paths. */
-	private array $state = [], $scan = [], $paths = [];
-	/** @var list<float> The time each of the three path textures describes. */
+	/** @var list<array{texture:int,framebuffer:int,width:int,height:int}> State ping-pong, scan ping-pong. */
+	private array $state = [], $scan = [];
+	/** @var list<array{layer:int,framebuffer:int,width:int,height:int}> The three layers of the path texture. */
+	private array $paths = [];
+	/** @var list<float> The time each of the three path layers describes. */
 	private array $pathTimes = [0., 0., 0.];
 	/** @var list<\Closure> Passes building the next path, spread over the frames before it is needed. */
 	private array $queue = [];
 	/** @var list<int> */
-	private array $strips = [], $vao = [];
+	private array $vao = [];
+	/** Texture arrays: the column strips, one layer for each of their three outputs, and the resting paths. */
+	private int $strips = 0, $pathLayers = 0;
 	private int $noise = 0, $stripFramebuffer = 0, $lightFramebuffer = 0, $columns = 0;
 	private string $size = '';
 	/**
@@ -107,12 +107,12 @@ final class AuroraRenderer
 
 		$parent = glGetIntegerv(GL_FRAMEBUFFER_BINDING);
 		$parent = is_array($parent) ? (int)$parent[0] : $parent;
-		$bound = $this->bindings(7);
 		glDisable(GL_DEPTH_TEST);
 		glDisable(GL_CULL_FACE);
 		glDisable(GL_SCISSOR_TEST);
 		glDisable(GL_BLEND);
 		glBindVertexArray(0);
+		glActiveTexture(GL_TEXTURE0);
 
 		if(!$this->ready) $this->create();
 
@@ -121,42 +121,6 @@ final class AuroraRenderer
 		$this->draw($camera, $width, $height, $reflect);
 
 		glBindFramebuffer(GL_FRAMEBUFFER, $parent);
-		$this->restoreBindings($bound);
-	}
-
-	/**
-	 * Read the 2D textures bound on the first units: the scene leaves some bound across frames.
-	 *
-	 * @param int $units How many units, from the first.
-	 * @return list<int> Texture name per unit.
-	 */
-	private function bindings(int $units): array
-	{
-		$bound = [];
-
-		for($i = 0; $i < $units; $i++)
-		{
-			glActiveTexture(GL_TEXTURE0 + $i);
-			$name = glGetIntegerv(GL_TEXTURE_BINDING_2D);
-			$bound[] = is_array($name) ? (int)$name[0] : $name;
-		}
-
-		return $bound;
-	}
-
-	/**
-	 * Put back the textures `bindings()` read, leaving the first unit active.
-	 *
-	 * @param list<int> $bound Texture name per unit.
-	 * @return void No value.
-	 */
-	private function restoreBindings(array $bound): void
-	{
-		for($i = count($bound) - 1; $i >= 0; $i--)
-		{
-			glActiveTexture(GL_TEXTURE0 + $i);
-			glBindTexture(GL_TEXTURE_2D, $bound[$i]);
-		}
 	}
 
 	/**
@@ -164,6 +128,9 @@ final class AuroraRenderer
 	 *
 	 * The caller sets a less-or-equal depth test with depth writes off: the pass sits on the far plane, so the land
 	 * and anything else already drawn hide it.
+	 *
+	 * Like `prepare()`, it uses only texture units 0 and 2 to 5, which the scene binds again for each of its own
+	 * programs, and leaves them changed.
 	 *
 	 * @param float $visibility Night visibility times the display's strength; zero draws nothing.
 	 * @param float $skyDim Share of the sky's own light hidden behind the brightest aurora, from 0 to 1.
@@ -174,19 +141,14 @@ final class AuroraRenderer
 	{
 		if($this->closed || !$this->ready || $visibility <= 0.) return;
 
-		$bound = $this->bindings(3);
 		$p = $this->programs['composite'];
 		$p->use();
+		glActiveTexture(GL_TEXTURE2);
+		glBindTexture(GL_TEXTURE_2D, $this->targets['quarter1']['texture']);
+		glActiveTexture(GL_TEXTURE3);
+		glBindTexture(GL_TEXTURE_2D, $this->targets['edgeOn1']['texture']);
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D, $this->targets['light0']['texture']);
-		glUniform1i($p->location('uLight'), 0);
-		glActiveTexture(GL_TEXTURE1);
-		glBindTexture(GL_TEXTURE_2D, $this->targets['quarter1']['texture']);
-		glUniform1i($p->location('uNear'), 1);
-		glActiveTexture(GL_TEXTURE2);
-		glBindTexture(GL_TEXTURE_2D, $this->targets['edgeOn1']['texture']);
-		glUniform1i($p->location('uEdgeOn'), 2);
-		glActiveTexture(GL_TEXTURE0);
 		glUniform1f($p->location('uVisibility'), $visibility);
 		glUniform1f($p->location('uSkyDim'), $skyDim);
 		glUniform1f($p->location('uWarmth'), $warmth);
@@ -195,7 +157,6 @@ final class AuroraRenderer
 		glBindVertexArray($this->vao[0]);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-		$this->restoreBindings($bound);
 	}
 
 	/**
@@ -238,8 +199,17 @@ final class AuroraRenderer
 		$read = fn(string $name): string => strtr(file_get_contents($root . $name), $tokens);
 		$pass = $read('aurora-pass.vert');
 
-		foreach(['step','steps','scan','nearest','place','columns','blur'] as $name)
+		foreach(['step','steps','scan','nearest','place','columns'] as $name)
 		$this->programs[$name] = new Program($pass, $read("aurora-$name.frag"));
+
+		// Every blur pass is its own program with its blur compiled in, so drawing it sets no uniforms.
+		foreach($this->blurs() as $name => [$sigma, $radius, $direction, $shrink])
+		$this->programs[$name] = new Program($pass, str_replace(
+			'// BLUR'
+			, sprintf("#define SIGMA %.4f\n#define RADIUS %d\n#define STEP vec2(%d., %d.)\n", $sigma, $radius, ...$direction)
+				. ($shrink ? "#define SHRINK\n" : '')
+			, $read('aurora-blur.frag')
+		));
 
 		$this->programs['curtain'] = new Program($read('aurora.vert'), $read('aurora.frag'));
 		$map = static fn(string $source): string => preg_replace('/^#version 300 es\n/', "#version 300 es\n#define SKY_MAP\n", $source);
@@ -250,9 +220,18 @@ final class AuroraRenderer
 		$this->state = [$this->target(self::POINTS, $n, GL_RGBA32F), $this->target(self::POINTS, $n, GL_RGBA32F)];
 		$this->scan = [$this->target(self::POINTS, $n, GL_RGBA32F), $this->target(self::POINTS, $n, GL_RGBA32F)];
 		$this->targets['nearest'] = $this->target(1, $n, GL_RGBA32F);
+		// The resting paths: three layers of one texture, so a curtain reads any two of them from one unit.
+		$this->pathLayers = $this->layered(self::POINTS, $n, 3, GL_RGBA32F, GL_NEAREST);
 		$this->paths = [];
 
-		for($i = 0; $i < 3; $i++) $this->paths[] = $this->target(self::POINTS, $n, GL_RGBA32F);
+		for($layer = 0; $layer < 3; $layer++)
+		{
+			$ids = [];
+			glGenFramebuffers(1, $ids);
+			glBindFramebuffer(GL_FRAMEBUFFER, $ids[0]);
+			glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, $this->pathLayers, 0, $layer);
+			$this->paths[] = ['layer' => $layer, 'framebuffer' => $ids[0], 'width' => self::POINTS, 'height' => $n];
+		}
 
 		foreach([...$this->state, ...$this->scan] as $target)
 		{
@@ -280,24 +259,16 @@ final class AuroraRenderer
 		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4096, 1, GL_RED, GL_FLOAT, pack('f*', ...$values));
 		$this->filter(GL_NEAREST);
 
-		// The column strips: what varies only along each curtain and with time, worked out once per frame.
-		$this->strips = [];
-		glGenTextures(3, $this->strips);
-
-		foreach($this->strips as $strip)
-		{
-			glBindTexture(GL_TEXTURE_2D, $strip);
-			glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA16F, $this->columns, $n);
-			$this->filter(GL_LINEAR);
-		}
-
+		// The column strips: what varies only along each curtain and with time, worked out once per frame. One
+		// texture with a layer for each of the pass's three outputs.
+		$this->strips = $this->layered($this->columns, $n, 3, GL_RGBA16F, GL_LINEAR);
 		$ids = [];
 		glGenFramebuffers(1, $ids);
 		$this->stripFramebuffer = $ids[0];
 		glBindFramebuffer(GL_FRAMEBUFFER, $this->stripFramebuffer);
 
-		foreach($this->strips as $i => $strip)
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + $i, GL_TEXTURE_2D, $strip, 0);
+		for($layer = 0; $layer < 3; $layer++)
+		glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + $layer, $this->strips, 0, $layer);
 
 		glDrawBuffers(3, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2]);
 
@@ -312,6 +283,7 @@ final class AuroraRenderer
 		$p = $this->programs['step'];
 		$p->use();
 		glUniform1f($p->location('uFold'), 1.2);
+		$this->constants();
 		$this->ready = true;
 		$this->tick = PHP_INT_MIN;
 	}
@@ -506,7 +478,6 @@ final class AuroraRenderer
 	{
 		$p = $this->programs['step'];
 		$p->use();
-		glUniform1i($p->location('uState'), 0);
 		glUniform1f($p->location('uTime'), $this->time);
 		glUniform1f($p->location('uDt'), $dt);
 		$walls = [];
@@ -524,12 +495,11 @@ final class AuroraRenderer
 		$this->state = [$this->state[1], $this->state[0]];
 	}
 
-	/** Draw a full-target triangle into a simulation target, reading one texture on unit 0. */
+	/** Draw a full-target triangle into a target, reading one texture on unit 0, which must be the active unit. */
 	private function run(array $target, ?int $source = null): void
 	{
 		glBindFramebuffer(GL_FRAMEBUFFER, $target['framebuffer']);
 		glViewport(0, 0, $target['width'], $target['height']);
-		glActiveTexture(GL_TEXTURE0);
 
 		if($source !== null) glBindTexture(GL_TEXTURE_2D, $source);
 
@@ -554,28 +524,24 @@ final class AuroraRenderer
 		$this->queue[] = function() use($reach): void {
 			$p = $this->programs['scan'];
 			$p->use();
-			glUniform1i($p->location('uSource'), 0);
 			glUniform1i($p->location('uReach'), $reach);
 			$this->run($this->scan[1], $this->scan[0]['texture']);
 			$this->scan = [$this->scan[1], $this->scan[0]];
 		};
 
 		$this->queue[] = function(): void {
-			$p = $this->programs['nearest'];
-			$p->use();
-			glUniform1i($p->location('uSource'), 0);
+			$this->programs['nearest']->use();
 			$this->run($this->targets['nearest'], $this->scan[0]['texture']);
 		};
 
 		$this->queue[] = function() use($t): void {
 			$p = $this->programs['place'];
 			$p->use();
-			glUniform1i($p->location('uSource'), 0);
-			glUniform1i($p->location('uNearest'), 1);
 			$distances = array_map(fn(array $c): float => $this->restDistance($c, $t), self::CURTAINS);
 			glUniform1fv($p->location('uDistance[0]'), count($distances), $distances);
-			glActiveTexture(GL_TEXTURE1);
+			glActiveTexture(GL_TEXTURE2);
 			glBindTexture(GL_TEXTURE_2D, $this->targets['nearest']['texture']);
+			glActiveTexture(GL_TEXTURE0);
 			$this->run($this->paths[2], $this->scan[0]['texture']);
 			$this->pathTimes[2] = $t;
 		};
@@ -653,139 +619,194 @@ final class AuroraRenderer
 	private function draw(Camera $camera, int $width, int $height, bool $reflect): void
 	{
 		[$level, $recovery] = $this->activity($this->clock);
-		$n = count(self::CURTAINS);
-		$seeds = $lengths = [];
 
-		foreach(self::CURTAINS as $i => $c)
-		{
-			$seeds[] = 1.7 * $i + .3;
-			$lengths[] = $c['length'];
-		}
-
+		// The textures the strip pass and the curtains read: the random table, the strips, the paths and the swing.
 		glActiveTexture(GL_TEXTURE3);
 		glBindTexture(GL_TEXTURE_2D, $this->noise);
+		glActiveTexture(GL_TEXTURE4);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, $this->strips);
+		glActiveTexture(GL_TEXTURE5);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, $this->pathLayers);
+		glActiveTexture(GL_TEXTURE2);
+		glBindTexture(GL_TEXTURE_2D, $this->state[0]['texture']);
+		glActiveTexture(GL_TEXTURE0);
 
 		$p = $this->programs['columns'];
 		$p->use();
 		glBindFramebuffer(GL_FRAMEBUFFER, $this->stripFramebuffer);
-		glViewport(0, 0, $this->columns, $n);
+		glViewport(0, 0, $this->columns, count(self::CURTAINS));
 		glUniform1f($p->location('uTime'), $this->clock);
 		glUniform1f($p->location('uRayTime'), $this->rayTime);
 		glUniform1f($p->location('uActivity'), $level);
 		glUniform1f($p->location('uRecovery'), $recovery);
-		glUniform1fv($p->location('uSeeds[0]'), $n, $seeds);
-		glUniform1fv($p->location('uLengths[0]'), $n, $lengths);
-		glUniform1i($p->location('uNoise'), 3);
 		glBindVertexArray($this->vao[0]);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 
-		foreach($this->strips as $i => $strip)
-		{
-			glActiveTexture(GL_TEXTURE4 + $i);
-			glBindTexture(GL_TEXTURE_2D, $strip);
-		}
-
-		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, $this->paths[0]['texture']);
-		glActiveTexture(GL_TEXTURE1);
-		glBindTexture(GL_TEXTURE_2D, $this->paths[1]['texture']);
-		glActiveTexture(GL_TEXTURE2);
-		glBindTexture(GL_TEXTURE_2D, $this->state[0]['texture']);
 		glEnable(GL_BLEND);
 		glBlendFunc(GL_ONE, GL_ONE);
-
 		$light = $this->targets['light0'];
 		glBindFramebuffer(GL_FRAMEBUFFER, $this->lightFramebuffer);
 		glViewport(0, 0, $light['width'], $light['height']);
 		glClearColor(0, 0, 0, 0);
 		glClear(GL_COLOR_BUFFER_BIT);
-		$this->curtains($this->programs['curtain'], $camera->viewProjection($width, $height), $level, $recovery, $seeds,
+		$this->curtains($this->programs['curtain'], $camera->viewProjection($width, $height), $level, $recovery,
 			self::SCREEN_PIECES);
 
 		if($reflect)
 		{
-			$map = $this->targets['map'] ??= $this->target(self::MAP_WIDTH, self::MAP_HEIGHT, GL_R11F_G11F_B10F);
-			$this->targets['mapBlur'] ??= $this->target(self::MAP_WIDTH, self::MAP_HEIGHT, GL_R11F_G11F_B10F);
-
-			// Azimuth repeats around the panorama, so its blur wraps too.
-			foreach([$map, $this->targets['mapBlur']] as $target)
-			{
-				glBindTexture(GL_TEXTURE_2D, $target['texture']);
-				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-			}
-
-			glBindTexture(GL_TEXTURE_2D, $this->state[0]['texture']);
+			$map = $this->targets['map'] ??= $this->panorama();
+			$this->targets['mapBlur'] ??= $this->panorama();
 			glBindFramebuffer(GL_FRAMEBUFFER, $map['framebuffer']);
 			glViewport(0, 0, $map['width'], $map['height']);
 			glClear(GL_COLOR_BUFFER_BIT);
-			$p = $this->programs['map'];
-			$p->use();
-			glUniform2f($p->location('uMapSize'), $map['width'], $map['height']);
-			$this->curtains($p, null, $level, $recovery, $seeds, self::MAP_PIECES);
+			$this->curtains($this->programs['map'], null, $level, $recovery, self::MAP_PIECES);
 		}
 
 		glDisable(GL_BLEND);
-
-		// Far light: across then down, about three screen pixels, so distant rays stay separate strands. Near light:
-		// shrink to quarter resolution first, one read averaging each 2 by 2 block, then blur across and down
-		// between neighboring texels, which the paired reads need; about eleven screen pixels.
-		$p = $this->programs['blur'];
-		$p->use();
-		glActiveTexture(GL_TEXTURE0);
-		glUniform1i($p->location('uSource'), 0);
 		$t = $this->targets;
-		$nearRadius = min(16, (int)ceil(3 * self::NEAR_BLUR / 4));
 		$passes = [
-			[$t['light0'], $t['light1'], [1, 0], self::FAR_BLUR / 2, 6],
-			[$t['light1'], $t['light0'], [0, 1], self::FAR_BLUR / 2, 6],
-			[$t['near'], $t['quarter1'], [0, 0], self::NEAR_BLUR / 4, 0],
-			[$t['quarter1'], $t['quarter0'], [1, 0], self::NEAR_BLUR / 4, $nearRadius],
-			[$t['quarter0'], $t['quarter1'], [0, 1], self::NEAR_BLUR / 4, $nearRadius],
-			// Edge-on light: shrink twice to an eighth, then blur across and down.
-			[$t['edgeOn'], $t['edgeOnQuarter'], [0, 0], 1., 0],
-			[$t['edgeOnQuarter'], $t['edgeOn1'], [0, 0], 1., 0],
-			[$t['edgeOn1'], $t['edgeOn0'], [1, 0], self::EDGE_ON_BLUR / 8, 16],
-			[$t['edgeOn0'], $t['edgeOn1'], [0, 1], self::EDGE_ON_BLUR / 8, 16],
+			['blur:far-x', $t['light0'], $t['light1']],
+			['blur:far-y', $t['light1'], $t['light0']],
+			['blur:shrink', $t['near'], $t['quarter1']],
+			['blur:near-x', $t['quarter1'], $t['quarter0']],
+			['blur:near-y', $t['quarter0'], $t['quarter1']],
+			['blur:shrink', $t['edgeOn'], $t['edgeOnQuarter']],
+			['blur:shrink', $t['edgeOnQuarter'], $t['edgeOn1']],
+			['blur:edge-x', $t['edgeOn1'], $t['edgeOn0']],
+			['blur:edge-y', $t['edgeOn0'], $t['edgeOn1']],
 		];
 
-		if($reflect)
-		array_push(
-			$passes
-			, [$t['map'], $t['mapBlur'], [1, 0], self::MAP_BLUR, 4]
-			, [$t['mapBlur'], $t['map'], [0, 1], self::MAP_BLUR, 4]
-		);
+		if($reflect) array_push($passes, ['blur:map-x', $t['map'], $t['mapBlur']], ['blur:map-y', $t['mapBlur'], $t['map']]);
 
-		foreach($passes as [$from, $to, $direction, $sigma, $radius])
+		$current = null;
+
+		foreach($passes as [$name, $from, $to])
 		{
-			glUniform1f($p->location('uSigma'), $sigma);
-			glUniform1i($p->location('uRadius'), $radius);
-			glUniform2f($p->location('uTarget'), $to['width'], $to['height']);
-			glUniform2f($p->location('uStep'), $direction[0], $direction[1]);
+			if($name !== $current) $this->programs[$name]->use();
+
+			$current = $name;
 			$this->run($to, $from['texture']);
 		}
 	}
 
 	/**
-	 * Draw every curtain with one of the two curtain programs; the textures it reads are already bound.
+	 * The blur passes, each compiled as its own program.
+	 *
+	 * Far light: across then down, about three screen pixels, so distant rays stay separate strands. Near light:
+	 * shrink to quarter resolution first, one read averaging each 2 by 2 block, then blur across and down between
+	 * neighboring texels, which the paired reads need; about eleven screen pixels. Edge-on light: shrink twice to an
+	 * eighth, then blur across and down. The panorama: across, wrapping, then down.
+	 *
+	 * @return array<string,array{0:float,1:int,2:array{0:int,1:int},3:bool}> Sigma and radius in source texels,
+	 * direction, and whether the pass halves the size.
+	 */
+	private function blurs(): array
+	{
+		$near = min(16, (int)ceil(3 * self::NEAR_BLUR / 4));
+
+		return [
+			'blur:far-x' => [self::FAR_BLUR / 2, 6, [1, 0], false],
+			'blur:far-y' => [self::FAR_BLUR / 2, 6, [0, 1], false],
+			'blur:shrink' => [1., 0, [0, 0], true],
+			'blur:near-x' => [self::NEAR_BLUR / 4, $near, [1, 0], false],
+			'blur:near-y' => [self::NEAR_BLUR / 4, $near, [0, 1], false],
+			'blur:edge-x' => [self::EDGE_ON_BLUR / 8, 16, [1, 0], false],
+			'blur:edge-y' => [self::EDGE_ON_BLUR / 8, 16, [0, 1], false],
+			'blur:map-x' => [self::MAP_BLUR, 4, [1, 0], false],
+			'blur:map-y' => [self::MAP_BLUR, 4, [0, 1], false],
+		];
+	}
+
+	/** A panorama target, whose azimuth repeats around it. */
+	private function panorama(): array
+	{
+		$target = $this->target(self::MAP_WIDTH, self::MAP_HEIGHT, GL_R11F_G11F_B10F);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+
+		return $target;
+	}
+
+	/**
+	 * Allocate a texture array.
+	 *
+	 * @return int GL texture name.
+	 */
+	private function layered(int $width, int $height, int $layers, int $format, int $filter): int
+	{
+		$ids = [];
+		glGenTextures(1, $ids);
+		glBindTexture(GL_TEXTURE_2D_ARRAY, $ids[0]);
+		glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, $format, $width, $height, $layers);
+		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, $filter);
+		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, $filter);
+		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+		return $ids[0];
+	}
+
+	/**
+	 * Set the uniforms that never change once, when the programs are made. The aurora uses texture units 0 and 2 to
+	 * 5 only: the scene binds those again for each of its own programs, so nothing it keeps bound is disturbed.
+	 */
+	private function constants(): void
+	{
+		$seeds = $lengths = $spacings = $gains = [];
+
+		foreach(self::CURTAINS as $i => $c)
+		{
+			$seeds[] = 1.7 * $i + .3;
+			$lengths[] = $c['length'];
+			$spacings[] = $c['length'] / (self::POINTS - 1);
+			$gains[] = $c['gain'] * .35;
+		}
+
+		$n = count(self::CURTAINS);
+		$p = $this->programs['columns'];
+		$p->use();
+		glUniform1fv($p->location('uSeeds[0]'), $n, $seeds);
+		glUniform1fv($p->location('uLengths[0]'), $n, $lengths);
+		glUniform1i($p->location('uNoise'), 3);
+		$p = $this->programs['place'];
+		$p->use();
+		glUniform1i($p->location('uNearest'), 2);
+
+		foreach(['curtain' => self::SCREEN_PIECES, 'map' => self::MAP_PIECES] as $name => $pieces)
+		{
+			$p = $this->programs[$name];
+			$p->use();
+			glUniform1i($p->location('uState'), 2);
+			glUniform1i($p->location('uNoise'), 3);
+			glUniform1i($p->location('uColumns'), 4);
+			glUniform1i($p->location('uPaths'), 5);
+			glUniform1i($p->location('uCount'), self::POINTS);
+			glUniform1i($p->location('uSmooth'), $pieces);
+			glUniform1fv($p->location('uSpacing[0]'), $n, $spacings);
+			glUniform1fv($p->location('uLength[0]'), $n, $lengths);
+			glUniform1fv($p->location('uSeed[0]'), $n, $seeds);
+			glUniform1fv($p->location('uGain[0]'), $n, $gains);
+		}
+
+		glUniform2f($this->programs['map']->location('uMapSize'), self::MAP_WIDTH, self::MAP_HEIGHT);
+		$p = $this->programs['composite'];
+		$p->use();
+		glUniform1i($p->location('uNear'), 2);
+		glUniform1i($p->location('uEdgeOn'), 3);
+	}
+
+	/**
+	 * Draw every curtain, one instance each, with one of the two curtain programs; the textures they read are bound.
 	 *
 	 * @param Program $p The screen program, or the panorama program.
 	 * @param ?array $matrix Eye-relative view and projection for the screen program; null for the panorama.
 	 * @param float $level Display activity.
 	 * @param float $recovery How far into recovery the display is.
-	 * @param list<float> $seeds Each curtain's seed.
 	 * @param int $pieces Straight pieces drawn between neighboring points.
 	 * @return void No value.
 	 */
-	private function curtains(Program $p, ?array $matrix, float $level, float $recovery, array $seeds, int $pieces): void
+	private function curtains(Program $p, ?array $matrix, float $level, float $recovery, int $pieces): void
 	{
 		$p->use();
-
-		foreach($this->strips as $i => $strip) glUniform1i($p->location("uColumns$i"), 4 + $i);
-
-		glUniform1i($p->location('uPathA'), 0);
-		glUniform1i($p->location('uPathB'), 1);
-		glUniform1i($p->location('uState'), 2);
-		glUniform1i($p->location('uNoise'), 3);
 
 		if($matrix !== null) glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $matrix);
 
@@ -795,19 +816,9 @@ final class AuroraRenderer
 		glUniform1f($p->location('uRayTime'), $this->rayTime);
 		$span = $this->pathTimes[1] - $this->pathTimes[0];
 		glUniform1f($p->location('uBlend'), $span > 0. ? max(0., min(1., ($this->clock - $this->pathTimes[0]) / $span)) : 1.);
-		glUniform1i($p->location('uCount'), self::POINTS);
-		glUniform1i($p->location('uSmooth'), $pieces);
-		$drawn = (self::POINTS - 1) * $pieces + 1;
-
-		foreach(self::CURTAINS as $i => $c)
-		{
-			glUniform1f($p->location('uSeed'), $seeds[$i]);
-			glUniform1f($p->location('uGain'), $c['gain'] * .35);
-			glUniform1i($p->location('uRow'), $i);
-			glUniform1f($p->location('uSpacing'), $c['length'] / (self::POINTS - 1));
-			glUniform1f($p->location('uLength'), $c['length']);
-			glDrawArrays(GL_TRIANGLE_STRIP, 0, $drawn * 2);
-		}
+		glUniform1i($p->location('uPathA'), $this->paths[0]['layer']);
+		glUniform1i($p->location('uPathB'), $this->paths[1]['layer']);
+		glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, ((self::POINTS - 1) * $pieces + 1) * 2, count(self::CURTAINS));
 	}
 
 	/** Delete the light layers, which follow the render target's size. */
@@ -835,13 +846,15 @@ final class AuroraRenderer
 
 		foreach($this->programs as $program) $program->close();
 
-		foreach([...$this->state, ...$this->scan, ...$this->paths, ...array_values($this->targets)] as $target)
+		foreach([...$this->state, ...$this->scan, ...array_values($this->targets)] as $target)
 		{
 			glDeleteFramebuffers(1, [$target['framebuffer']]);
 			glDeleteTextures(1, [$target['texture']]);
 		}
 
-		if($this->strips) glDeleteTextures(3, $this->strips);
+		foreach($this->paths as $path) glDeleteFramebuffers(1, [$path['framebuffer']]);
+
+		foreach([$this->strips, $this->pathLayers] as $texture) if($texture) glDeleteTextures(1, [$texture]);
 
 		if($this->noise) glDeleteTextures(1, [$this->noise]);
 
@@ -849,9 +862,9 @@ final class AuroraRenderer
 
 		if($this->vao) glDeleteVertexArrays(1, $this->vao);
 
-		$this->programs = $this->targets = $this->state = $this->scan = $this->paths = $this->strips = $this->vao = [];
+		$this->programs = $this->targets = $this->state = $this->scan = $this->paths = $this->vao = [];
 		$this->queue = [];
-		$this->noise = $this->stripFramebuffer = 0;
+		$this->noise = $this->stripFramebuffer = $this->strips = $this->pathLayers = 0;
 		$this->ready = false;
 	}
 }

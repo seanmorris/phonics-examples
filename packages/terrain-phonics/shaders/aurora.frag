@@ -1,16 +1,17 @@
 #version 300 es
 precision highp float;
 in vec3 vRelative; in vec3 vCoord; in vec2 vNormal; in float vColumnDistance;
+flat in int vRow; flat in float vSeed, vGain;
 layout(location = 0) out vec4 color;
 layout(location = 1) out vec4 nearColor;
 layout(location = 2) out vec4 edgeOnColor;
-uniform float uTime, uSeed, uGain, uActivity, uRecovery, uRayTime;
-uniform highp int uRow; // shared with the vertex shader, so the same precision
-uniform sampler2D uNoise, uColumns0, uColumns1, uColumns2;
+uniform float uTime, uActivity, uRecovery, uRayTime;
+uniform sampler2D uNoise;
+uniform highp sampler2DArray uColumns; // the column strips, one layer each
 uniform vec2 uMapSize; // the panorama's size in pixels, when drawing it
 // Random values come from a table of 4096 instead of a sine per lookup. Each curtain reads its own stretch of it.
 float hash(float n) {
-	return texelFetch(uNoise, ivec2(int(mod(n + uSeed * 977., 4096.)), 0), 0).r;
+	return texelFetch(uNoise, ivec2(int(mod(n + vSeed * 977., 4096.)), 0), 0).r;
 }
 float noise(float x) { float i = floor(x), f = fract(x); return mix(hash(i), hash(i + 1.), f * f * (3. - 2. * f)); }
 void main() {
@@ -24,8 +25,8 @@ void main() {
 		float du = fwidth(u);
 	// Everything that depends only on the position along the curtain and on time comes from the column strip,
 	// worked out once per frame: brightness, lower edge, coarse rays, ray reach, tall rays, pink, ripples, blue.
-	vec2 at = vec2((along * {{COLUMNS_MINUS_1}}. + .5) / {{COLUMNS}}., (float(uRow) + .5) / {{CURTAINS}}.);
-	vec4 c0 = texture(uColumns0, at), c1 = texture(uColumns1, at), c2 = texture(uColumns2, at);
+	vec2 at = vec2((along * {{COLUMNS_MINUS_1}}. + .5) / {{COLUMNS}}., (float(vRow) + .5) / {{CURTAINS}}.);
+	vec4 c0 = texture(uColumns, vec3(at, 0.)), c1 = texture(uColumns, vec3(at, 1.)), c2 = texture(uColumns, vec3(at, 2.));
 	// Where a pixel covers several strip points, as at an edge-on fold or far away, one lookup would pick a value at
 	// random and the columns would flicker. There the fine-grained patterns blend toward their averages instead.
 	float crowd = smoothstep(1., 4., fwidth(along) * {{COLUMNS}}.);
@@ -75,7 +76,7 @@ void main() {
 	vec3 light = (green + glow * edge) * vec3(.2, 1., .62) + red * vec3(1., .12, .16) + pink * vec3(1., .32, .85)
 		+ blue * vec3(.4, .38, 1.);
 	// Nothing reaches the strip's top edge.
-	vec3 emitted = light * strength * path * air * uGain * smoothstep(330., 285., altitude);
+	vec3 emitted = light * strength * path * air * vGain * smoothstep(330., 285., altitude);
 	// A sheet a few kilometers thick spans a degree or two up close, so near light is blurred much more than far.
 	// Decided per column, so a column is never blurred one way at its foot and another way higher up.
 	float distance = vColumnDistance;
