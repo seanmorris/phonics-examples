@@ -83,11 +83,16 @@ final class JourneyClimate
 		return $state;
 	}
 
-	private static function mix(array $a,array $b,float $t): array
+	private static function ease(float $t): float
 	{
-		if($t<=0.) return $a;
-		if($t>=1.) return $b;
-		$t=$t*$t*(3.-2.*$t);
+		return $t*$t*(3.-2.*$t);
+	}
+
+	private static function mix(array $a,array $b,float $position): array
+	{
+		if($position<=0.) return $a;
+		if($position>=1.) return $b;
+		$t=self::ease($position);
 		$out=$a;
 		foreach($a as $k=>$v) {
 			if($v===$b[$k] || $k==='kind') continue;
@@ -98,13 +103,21 @@ final class JourneyClimate
 			} else $out[$k]=$v+$delta*$t;
 		}
 		if($a['kind']!==$b['kind']) {
-			if($a['kind']==='none' || $b['kind']==='none') {
-				$out['kind']=$a['kind']==='none' ? $b['kind'] : $a['kind'];
-				$out['intensity']=$a['kind']==='none' ? $b['intensity']*$t : $a['intensity']*(1.-$t);
+			$start=$a['kind']==='none' ? 0. : $a['intensity'];
+			$end=$b['kind']==='none' ? 0. : $b['intensity'];
+			if($start>0. && $end>0.) {
+				// At a fork either input can itself be fading through zero. Weight the switch by
+				// strength so changing type on a dry arm cannot erase rain or snow from the other.
+				$switch=$start/($start+$end);
+				$dry=.05*min($switch,1.-$switch);
+				$outgoing=$position<$switch;
+				$distance=$outgoing ? $position : 1.-$position;
+				$leg=($outgoing ? $switch : 1.-$switch)-$dry;
+				$out['kind']=$outgoing ? $a['kind'] : $b['kind'];
+				$out['intensity']=($outgoing ? $start : $end)*self::ease(max(0.,1.-$distance/$leg));
 			} else {
-				// Switch particle sprites only at zero opacity when changing rain into snow or vice versa.
-				$out['kind']=$t<.5 ? $a['kind'] : $b['kind'];
-				$out['intensity']=$t<.5 ? $a['intensity']*(1.-2.*$t) : $b['intensity']*(2.*$t-1.);
+				$out['kind']=$start>0. ? $a['kind'] : $b['kind'];
+				$out['intensity']=$start*(1.-$t)+$end*$t;
 			}
 		}
 		return $out;

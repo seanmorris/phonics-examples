@@ -29,6 +29,53 @@ $x=$left[0]-.1*$span; // 40% along B, halfway through rain to snow.
 $faded=$sample($x,$left[1]);
 checkClimate(closeClimate($faded['intensity'],0.),'Particle type changes with precipitation faded out.');
 checkClimate($sample($x,$right[1])['kind']==='none','Forks have independent weather.');
+// A fork can sample an arm at exactly the point where its own precipitation changes type.
+$steadyRain=['stages'=>['B'=>[$row(80,$snow)]],'initial'=>$rain];
+$fork=new JourneyClimate($steadyRain,$net->order);
+$forkAt=fn($x,$z)=>$fork->at('A',['B','C'],$r,$fork->initial,$x,$z);
+$edge=JoinedTerrain::GAP/2;
+$before=$forkAt($x-.1,0.);
+$after=$forkAt($x+.1,0.);
+checkClimate($before['kind']==='rain' && $after['kind']==='rain'
+	&& abs($before['intensity']-50.)<.01 && abs($after['intensity']-50.)<.01,
+	'Crossing a change on one fork arm preserves the rain contributed by the other arm.');
+
+function checkParticleFade(callable $sample,string $outgoing,string $incoming,float $start,float $end): void
+{
+	checkClimate(closeClimate($sample(0.)['intensity'],$start),'Start at the authored strength.');
+	$last=$start;
+	$dry=0;
+	$arriving=false;
+	for($i=0;$i<=200;$i++) {
+		$state=$sample($i/200.);
+		$amount=$state['intensity'];
+		if($amount==0.) {
+			checkClimate(!$arriving,'The dry interval precedes incoming precipitation.');
+			$dry++;
+		} elseif($state['kind']===$outgoing) {
+			checkClimate(!$dry && $amount<=$last,'Outgoing precipitation fades monotonically.');
+		} else {
+			checkClimate($state['kind']===$incoming && $dry>1 && $amount>=$last,'Incoming precipitation builds after a dry interval.');
+			$arriving=true;
+		}
+		$last=$amount;
+	}
+	checkClimate($arriving && closeClimate($last,$end),'The new precipitation reaches its authored strength.');
+}
+$lightSnow=['intensity'=>40.]+$snow;
+$uneven=new JourneyClimate(['initial'=>$rain,'stages'=>['A'=>[$row(100,$lightSnow)]]],['A']);
+$along=fn($t)=>$uneven->at('A',[],$r,$uneven->initial,$west+$span*$t,0.);
+checkParticleFade($along,'rain','snow',100.,40.);
+checkParticleFade(fn($t)=>$along(1.-$t),'snow','rain',40.,100.);
+checkParticleFade(fn($t)=>$forkAt($left[0]+.4*$span,(2.*$t-1.)*$edge),'snow','rain',100.,100.);
+// Dry weather may retain an intensity in an authored plan, but contributes no particles.
+$dry=['intensity'=>75.]+$clear;
+foreach([[$dry,$lightSnow,20.],[$lightSnow,$dry,20.],[$lightSnow,$snow,70.]] as [$a,$b,$halfway]) {
+	$leg=new JourneyClimate(['initial'=>$a,'stages'=>['A'=>[$row(100,$b)]]],['A']);
+	$middle=$leg->at('A',[],$r,$leg->initial,$west+$span/2,0.);
+	checkClimate($middle['kind']==='snow' && closeClimate($middle['intensity'],$halfway),
+		'A dry endpoint or matching type uses the full interval.');
+}
 $arrivals=['B'=>'A'];
 $shift=$net->translation('A','B',$r);
 $br=(new Landscape($net->recipe('B',$span)))->recipe();
