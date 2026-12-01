@@ -3,6 +3,7 @@ precision highp float;
 in vec3 vRelative; in vec3 vCoord; in vec2 vNormal; in float vColumnDistance;
 layout(location = 0) out vec4 color;
 layout(location = 1) out vec4 nearColor;
+layout(location = 2) out vec4 edgeOnColor;
 uniform float uTime, uSeed, uGain, uActivity, uRecovery, uRayTime;
 uniform highp int uRow; // shared with the vertex shader, so the same precision
 uniform sampler2D uNoise, uColumns0, uColumns1, uColumns2;
@@ -79,9 +80,16 @@ void main() {
 	// Decided per column, so a column is never blurred one way at its foot and another way higher up.
 	float distance = vColumnDistance;
 	float far = smoothstep({{NEAR_END}}, {{FAR_START}}, distance);
+	// A real sheet is several kilometers thick, so where it turns edge-on its outline fades over that thickness
+	// instead of stopping at a line. Leaning rays carry the outline from fold to fold going up, so a thin sheet's
+	// outline steps. Light from the edge-on part goes one blur wider: near curtains to the widest layer, about the
+	// thickness of a sheet seen from the side, and far ones to the near layer.
+	float edgeOn = 1. - smoothstep(.08, .4, abs(facing));
 	#ifdef SKY_MAP
 	far = 1.;
+	edgeOn = 0.;
 	#endif
-	color = vec4(emitted * far, 0.);
-	nearColor = vec4(emitted * (1. - far), 0.);
+	color = vec4(emitted * far * (1. - edgeOn), 0.);
+	nearColor = vec4(emitted * ((1. - far) * (1. - edgeOn) + far * edgeOn), 0.);
+	edgeOnColor = vec4(emitted * (1. - far) * edgeOn, 0.);
 }

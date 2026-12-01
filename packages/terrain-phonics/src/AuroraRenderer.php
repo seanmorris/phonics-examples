@@ -30,6 +30,12 @@ final class AuroraRenderer
 	private const RAY_STEP = .5;
 	private const NEAR_END = 600., FAR_START = 700., NEAR_BLUR = 11., FAR_BLUR = 3.;
 	/**
+	 * The blur, in screen pixels, of light from near curtains where they turn edge-on: about the width of a sheet a
+	 * few kilometers thick seen from the side a couple of hundred kilometers away. It runs at an eighth of the
+	 * screen's resolution.
+	 */
+	private const EDGE_ON_BLUR = 48.;
+	/**
 	 * Straight pieces drawn between neighboring points, on screen and in the panorama. Where a curtain folds edge-on,
 	 * light gathers along the fold's outline, and the rays' lean carries that outline across piece after piece going
 	 * up, so each piece's corner shows as a bead. Sixteen pieces per point keep the beads under the blur.
@@ -37,6 +43,11 @@ final class AuroraRenderer
 	private const SCREEN_PIECES = 4, MAP_PIECES = 4;
 	/** The panorama of the sky that water reflects: 1024 pixels around, 256 from the horizon to the zenith. */
 	private const MAP_WIDTH = 1024, MAP_HEIGHT = 256;
+	/**
+	 * The panorama's blur in its own pixels. The rays lean, and a thin leaning line drawn this coarsely comes out as a
+	 * staircase that the ripples then stretch; blurring as the screen's light is blurred rounds the steps off.
+	 */
+	private const MAP_BLUR = 1.5;
 
 	/**
 	 * The curtains: where each rests, its length and placement in kilometers, how bright it is and how hard the
@@ -163,7 +174,7 @@ final class AuroraRenderer
 	{
 		if($this->closed || !$this->ready || $visibility <= 0.) return;
 
-		$bound = $this->bindings(2);
+		$bound = $this->bindings(3);
 		$p = $this->programs['composite'];
 		$p->use();
 		glActiveTexture(GL_TEXTURE0);
@@ -172,6 +183,9 @@ final class AuroraRenderer
 		glActiveTexture(GL_TEXTURE1);
 		glBindTexture(GL_TEXTURE_2D, $this->targets['quarter1']['texture']);
 		glUniform1i($p->location('uNear'), 1);
+		glActiveTexture(GL_TEXTURE2);
+		glBindTexture(GL_TEXTURE_2D, $this->targets['edgeOn1']['texture']);
+		glUniform1i($p->location('uEdgeOn'), 2);
 		glActiveTexture(GL_TEXTURE0);
 		glUniform1f($p->location('uVisibility'), $visibility);
 		glUniform1f($p->location('uSkyDim'), $skyDim);
@@ -399,19 +413,23 @@ final class AuroraRenderer
 		$w = (int)ceil($width / 2);
 		$h = (int)ceil($height / 2);
 
-		foreach(['light0' => [$w, $h], 'light1' => [$w, $h], 'near' => [$w, $h],
-			'quarter0' => [(int)ceil($w / 2), (int)ceil($h / 2)], 'quarter1' => [(int)ceil($w / 2), (int)ceil($h / 2)]]
-			as $name => [$tw, $th])
+		$quarter = [(int)ceil($w / 2), (int)ceil($h / 2)];
+		$eighth = [(int)ceil($w / 4), (int)ceil($h / 4)];
+
+		foreach(['light0' => [$w, $h], 'light1' => [$w, $h], 'near' => [$w, $h], 'quarter0' => $quarter,
+			'quarter1' => $quarter, 'edgeOn' => [$w, $h], 'edgeOnQuarter' => $quarter, 'edgeOn0' => $eighth,
+			'edgeOn1' => $eighth] as $name => [$tw, $th])
 		$this->targets[$name] = $this->target($tw, $th, GL_R11F_G11F_B10F);
 
-		// Far light and near light from one draw, through two outputs.
+		// Far, near and edge-on light from one draw, through three outputs.
 		$ids = [];
 		glGenFramebuffers(1, $ids);
 		$this->lightFramebuffer = $ids[0];
 		glBindFramebuffer(GL_FRAMEBUFFER, $this->lightFramebuffer);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, $this->targets['light0']['texture'], 0);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, $this->targets['near']['texture'], 0);
-		glDrawBuffers(2, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1]);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, $this->targets['edgeOn']['texture'], 0);
+		glDrawBuffers(3, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2]);
 
 		if(glCheckFramebufferStatus(GL_FRAMEBUFFER) !== GL_FRAMEBUFFER_COMPLETE)
 		throw new \RuntimeException('Aurora light layers are not renderable');
@@ -687,9 +705,15 @@ final class AuroraRenderer
 		if($reflect)
 		{
 			$map = $this->targets['map'] ??= $this->target(self::MAP_WIDTH, self::MAP_HEIGHT, GL_R11F_G11F_B10F);
-			// Azimuth repeats around the panorama.
-			glBindTexture(GL_TEXTURE_2D, $map['texture']);
-			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+			$this->targets['mapBlur'] ??= $this->target(self::MAP_WIDTH, self::MAP_HEIGHT, GL_R11F_G11F_B10F);
+
+			// Azimuth repeats around the panorama, so its blur wraps too.
+			foreach([$map, $this->targets['mapBlur']] as $target)
+			{
+				glBindTexture(GL_TEXTURE_2D, $target['texture']);
+				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+			}
+
 			glBindTexture(GL_TEXTURE_2D, $this->state[0]['texture']);
 			glBindFramebuffer(GL_FRAMEBUFFER, $map['framebuffer']);
 			glViewport(0, 0, $map['width'], $map['height']);
@@ -711,14 +735,27 @@ final class AuroraRenderer
 		glUniform1i($p->location('uSource'), 0);
 		$t = $this->targets;
 		$nearRadius = min(16, (int)ceil(3 * self::NEAR_BLUR / 4));
-
-		foreach([
+		$passes = [
 			[$t['light0'], $t['light1'], [1, 0], self::FAR_BLUR / 2, 6],
 			[$t['light1'], $t['light0'], [0, 1], self::FAR_BLUR / 2, 6],
 			[$t['near'], $t['quarter1'], [0, 0], self::NEAR_BLUR / 4, 0],
 			[$t['quarter1'], $t['quarter0'], [1, 0], self::NEAR_BLUR / 4, $nearRadius],
 			[$t['quarter0'], $t['quarter1'], [0, 1], self::NEAR_BLUR / 4, $nearRadius],
-		] as [$from, $to, $direction, $sigma, $radius])
+			// Edge-on light: shrink twice to an eighth, then blur across and down.
+			[$t['edgeOn'], $t['edgeOnQuarter'], [0, 0], 1., 0],
+			[$t['edgeOnQuarter'], $t['edgeOn1'], [0, 0], 1., 0],
+			[$t['edgeOn1'], $t['edgeOn0'], [1, 0], self::EDGE_ON_BLUR / 8, 16],
+			[$t['edgeOn0'], $t['edgeOn1'], [0, 1], self::EDGE_ON_BLUR / 8, 16],
+		];
+
+		if($reflect)
+		array_push(
+			$passes
+			, [$t['map'], $t['mapBlur'], [1, 0], self::MAP_BLUR, 4]
+			, [$t['mapBlur'], $t['map'], [0, 1], self::MAP_BLUR, 4]
+		);
+
+		foreach($passes as [$from, $to, $direction, $sigma, $radius])
 		{
 			glUniform1f($p->location('uSigma'), $sigma);
 			glUniform1i($p->location('uRadius'), $radius);
@@ -776,7 +813,7 @@ final class AuroraRenderer
 	/** Delete the light layers, which follow the render target's size. */
 	private function releaseLight(): void
 	{
-		foreach(['light0','light1','near','quarter0','quarter1'] as $name)
+		foreach(['light0','light1','near','quarter0','quarter1','edgeOn','edgeOnQuarter','edgeOn0','edgeOn1'] as $name)
 		{
 			if(!isset($this->targets[$name])) continue;
 
