@@ -5897,6 +5897,37 @@ async function dragWeatherLine(page, index, from, to, editable = true)
 	await page.mouse.up();
 }
 
+test('Lab number arrows stop repeating on mouse release', async({page, browserName}) => {
+	test.skip(browserName !== 'chromium', 'Uses the native Chromium spin button hit area.');
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/);
+	await load(page, fixture());
+	await labPage(page, 'Grass');
+	const input = page.getByRole('spinbutton', {name: 'Starts above the water · ft', exact: true});
+	await input.scrollIntoViewIfNeeded();
+	const value = () => input.evaluate(node => node.valueAsNumber);
+	const box = await input.boundingBox();
+	const x = box.x + box.width - 17, y = box.y + box.height / 2;
+	const start = await value();
+	await page.mouse.click(x, y - 4);
+	await expect.poll(value).toBeCloseTo(start + .1);
+	await page.waitForTimeout(700);
+	expect(await value()).toBeCloseTo(start + .1);
+
+	await page.mouse.move(x, y + 4);
+	await page.mouse.down();
+	try {
+		await expect.poll(value).toBeLessThan(start - .1);
+	} finally {
+		await page.mouse.up();
+	}
+	const released = await value();
+	await page.waitForTimeout(700);
+	expect(await value()).toBe(released);
+	await input.press('ArrowUp');
+	expect(await value()).toBeCloseTo(released + .1);
+});
+
 test('the Lab remembers visibility of the bottom-left status box', async({page}) => {
 	await page.goto('/games/terrain-sandbox/');
 	const box = page.locator('.terrain-hud');

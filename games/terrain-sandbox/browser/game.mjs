@@ -639,6 +639,13 @@ export function activate({module, canvas, session, services})
 	// The Lab slides in from the right edge and out again. Its open attribute still says whether it is open, so the
 	// rest of the page reads and sets that as before. A change made that way takes effect at once, without the slide.
 	const lab = frame.querySelector('.terrain-panel');
+
+	// SDL cancels mouseup on document. A native number spinner needs its default release
+	// action to commit the edit and stop auto-repeat.
+	lab.addEventListener('mouseup', event => {
+		if(event.button === 0 && event.target instanceof HTMLInputElement && event.target.type === 'number')
+			event.stopPropagation();
+	}, {signal});
 	let labLeaving = 0;
 
 	const closeLab = () => {
