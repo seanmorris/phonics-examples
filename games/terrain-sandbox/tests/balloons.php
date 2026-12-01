@@ -90,7 +90,8 @@ check(count($impact) === 1 && $impact[0][2] < 36
 $first = array_values(unpack('g*',substr($trails->instances(),0,FlightTrails::STRIDE)));
 check($first[8] === 1.0 && abs($first[2] + 2.45) < 1e-4 && abs($first[0]-2.65) < 1e-4 && $first[6] > $first[2],
 	'Smoke starts at the tail of the projectile on the left wing');
-for($i=0; $i<150; $i++)
+// Long enough for the blast's last smoke to fade.
+for($i=0; $i<ceil((FlightTrails::BLAST_LIFE + .1)/$dt); $i++)
 {
 	$trails->step($dt,$pose,$pose);
 	$smoke->step($dt,$pose,false,true,$land,0,true,$trails);

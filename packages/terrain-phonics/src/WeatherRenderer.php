@@ -100,6 +100,8 @@ final class WeatherRenderer
 	 * @param array $eye Eye position in meters.
 	 * @param float $exposure The scene's exposure, which a flash's light on the land is set against.
 	 * @param array $forward The unit direction the eye looks in. A strike darkens the scene only when in front of it.
+	 * @param list<array{0:float,1:float,2:float,3:float}> $flashes Blasts that may light the land, each where it went
+	 * off and the seconds since, as Scene::$flashes.
 	 * @return void No value.
 	 */
 	public function prepare(
@@ -111,6 +113,7 @@ final class WeatherRenderer
 		, array $eye = [0., 0., 0.]
 		, float $exposure = 1.
 		, array $forward = [0., 0., -1.]
+		, array $flashes = []
 	): void {
 		$this->controls = $c = $weather->controls();
 
@@ -125,7 +128,7 @@ final class WeatherRenderer
 		$salute = $ground ? $weather->finaleShells($time) : [];
 
 		$this->active = $c['coverage'] > 0 || ($c['kind'] !== 'none' && $c['intensity'] > 0) || max($this->ground) > 0.
-			|| $flying || $salute;
+			|| $flying || $salute || $flashes;
 
 		$this->strikes = $this->light = $this->next = $this->shells = [];
 		$this->exposure = $exposure;
@@ -143,6 +146,7 @@ final class WeatherRenderer
 
 		if($salute) $this->placeShells($salute, [$event[1],$event[3]], $event[2], $event[4]);
 		if($flying) $this->show($ground, $flying);
+		if($flashes) $this->flash($flashes);
 
 		if(!$this->texture && $c['coverage'] > 0)
 		{
@@ -278,6 +282,32 @@ final class WeatherRenderer
 	 * @param array $flying Shells from Fireworks::flying().
 	 * @return void No value.
 	 */
+	/**
+	 * Let the brightest blast light the land, unless lightning or a brighter fireworks burst already does.
+	 *
+	 * A blast's flash is white-hot for a few hundredths of a second and peaks a half again as bright as a shell's
+	 * burst; the fireball then glows warmly, a quarter as bright, until about half a second.
+	 *
+	 * @param list<array{0:float,1:float,2:float,3:float}> $flashes Where each blast went off and the seconds since.
+	 * @return void No value.
+	 */
+	private function flash(array $flashes): void
+	{
+		// Lightning's light carries no color of its own; it keeps the light.
+		if($this->light && !isset($this->light[3])) return;
+
+		foreach($flashes as [$x,$y,$z,$age])
+		{
+			if($age < 0.) continue;
+
+			$fire = $age < .5 ? (1. - max(0., ($age - .12) / .38)) * min(1., $age / .03) : 0.;
+			$power = 1.5 * exp(-$age / .05) + .25 * $fire;
+
+			if($power > ($this->light[2] ?? .02))
+			$this->light = $this->next = ['blast:' . round($x) . ':' . round($z), [$x, $y + 1.2, $z], $power, [1., .78, .5]];
+		}
+	}
+
 	private function show(Landscape $ground, array $flying): void
 	{
 		$c = $this->controls;

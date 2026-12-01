@@ -34,6 +34,7 @@ use TerrainSandbox\Jet;
 use TerrainSandbox\VehicleModel;
 use TerrainSandbox\TracerBatch;
 use TerrainSandbox\TrailRenderer;
+use TerrainSandbox\BlastRenderer;
 use TerrainSandbox\FlightLights;
 use TerrainSandbox\DisplayUnits;
 use TerrainSandbox\Session;
@@ -79,6 +80,7 @@ $session->cancelJourneyArrival = $scene->discardArrival(...);
 $models = [];
 $tracers = null;
 $trailRenderer = null;
+$blastRenderer = null;
 $flightLights = null; $lightSources=[];
 $beacon = $arrow = null;
 $arrowBearing = null;
@@ -476,7 +478,7 @@ $engine->start(
 	static function(Engine $engine, float $alpha) use (
 		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
-		&$carLamps, &$carModel, &$spotLights, &$shotAlpha, &$trailRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
+		&$carLamps, &$carModel, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
 		$pauseMenu, &$displayTerrain, $journeyAtlas, $atlasResult
 	): void {
 		$tape = $liveSession->demo;
@@ -631,6 +633,10 @@ $engine->start(
 			if(!$session->skidMarks->tiles && $skidRenderer) { $skidRenderer->close(); $skidRenderer=null; }
 			$engine->device->begin([.15,.25,.35,1]);
 			$traffic=[]; $lightSources=[];
+			// Projectile blasts: the newest flashes may light the land, and every blast is drawn after the trails.
+			$blastSource = match($session->mode) { 'jet' => $session->flightTrails, 'car' => $session->airPatrol->smoke, default => null };
+			$blasts = $blastSource?->blasts($session->mode === 'car' && $sample ? 1. : $shotAlpha) ?? [];
+			$scene->flashes = array_values(array_filter($blasts, static fn(array $b): bool => $b[3] < .6));
 			$scene->render($viewCamera, $width, $height, $session->time,
 				drawOpaque: !$session->skidMarks->tiles && $session->mode === 'fly' && $session->course->count() === 0 && !$curveSigns->count && !$journeySigns->count && !($events['balloons'] ?? $session->balloons->targets())
 					&& !($events['beachBalls'] ?? $session->balloons->beachBalls->states()) ? null
@@ -642,6 +648,18 @@ $engine->start(
 			if($session->mode==='car' && $session->airPatrol->smoke?->active())
 				($trailRenderer ??= new TrailRenderer)->draw($session->airPatrol->smoke,$sample ? 1. : $shotAlpha,$viewCamera,$width,$height,
 					$session->atmosphere->uniforms()['nightVisibility'],closeExhaust:true);
+			if($blasts) {
+				// Smoke near the ground drifts at half the wind that carries the cloud deck. Heading zero is north (-z).
+				$weather = $session->weather->controls();
+				$heading = deg2rad($weather['heading']);
+				$drift = .5 * $weather['wind'] * .44704;
+				// Economical detail draws them more cheaply; changing to or from it builds the renderer again.
+				$economical = $scene->quality < 1.;
+				if($blastRenderer?->economical() === !$economical) { $blastRenderer->close(); $blastRenderer = null; }
+				($blastRenderer ??= new BlastRenderer($economical))->draw($blasts,$viewCamera,$width,$height,
+					$session->atmosphere->uniforms()['nightVisibility'],[$drift*sin($heading),0.,-$drift*cos($heading)],
+					$sample ? $playback->terrain : $session->landscape,$session->water->level());
+			}
 			foreach($visibleSites as $site) ($beacon ??= new DeliveryBeacon)->smoke($site,$viewCamera,$width,$height,$session->time);
 			if($lightSources) ($flightLights ??= new FlightLights)->draw($lightSources,$viewCamera,$width,$height,$session->time,$session->atmosphere->uniforms()['nightVisibility']);
 			if($target !== null) ($arrow ??= new NavigationArrow)->draw($target,$arrowBearing,$viewCamera,$width,$height);
@@ -734,7 +752,7 @@ $engine->start(
 			$statusPending = $urgentStatus = false;
 		}
 	},
-	static function() use ($engine, $session, $scene, &$playback, $stopSearchTimer, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$checkpointHud, $pauseMenu, $journeyAtlas, $window, &$verificationTimer): void {
+	static function() use ($engine, $session, $scene, &$playback, $stopSearchTimer, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$blastRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$checkpointHud, $pauseMenu, $journeyAtlas, $window, &$verificationTimer): void {
 		if($verificationTimer !== null) $window->clearInterval($verificationTimer);
 		$journeyAtlas->cancel();
 		$stopSearchTimer();
@@ -742,6 +760,7 @@ $engine->start(
 		foreach($models as $model) $model->close();
 		$tracers?->close(); $tracers = null;
 		$trailRenderer?->close(); $trailRenderer = null;
+		$blastRenderer?->close(); $blastRenderer = null;
 		$flightLights?->close(); $flightLights = null;
 		$skidRenderer?->close(); $skidRenderer=null;
 		$shadow?->close();
@@ -755,11 +774,12 @@ $engine->start(
 		$playback?->close();
 		$scene->close(); $session->close();
 	},
-	static function() use ($scene, $session, &$playback, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$dirty, &$checkpointHud, $pauseMenu): void {
+	static function() use ($scene, $session, &$playback, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$blastRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$dirty, &$checkpointHud, $pauseMenu): void {
 		foreach($models as $model) $model->close();
 		$models = [];
 		$tracers?->close(); $tracers = null;
 		$trailRenderer?->close(); $trailRenderer = null;
+		$blastRenderer?->close(); $blastRenderer = null;
 		$flightLights?->close(); $flightLights = null;
 		// The lost context took the shadow's program and grid with it; the next frame that needs it builds them again.
 		$skidRenderer?->close(); $skidRenderer=null;

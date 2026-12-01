@@ -8,7 +8,9 @@ final class FlightTrails
 	// Two vec4 endpoints (position and birth time), followed by kind, lifetime and opacity.
 	public const STRIDE = 44;
 	public const SMOKE_LIFE = 1.85;
-	private const VAPOR_LIFE = .78, BURST_LIFE = .95;
+	private const VAPOR_LIFE = .78;
+	/** A blast's flash, fireball and smoke: its last smoke puffs fade by seven and a half seconds. */
+	public const BLAST_LIFE = 7.5;
 	private array $smoke = [], $vapor = [], $bursts = [];
 	private float $now = 0.0, $stepStart = 0.0, $density = 0.0;
 	private int $tick = 0;
@@ -22,7 +24,8 @@ final class FlightTrails
 		return $points;
 	}
 	private const FLASH_HOLD = .080;
-	public const LODGED_LIFE = self::BURST_LIFE - .080;
+	/** How long a seeker stays lodged in the car after its blast, unless the car leaves the fireball first. */
+	public const LODGED_LIFE = .87;
 
 	public function showsLodgedSeeker(): bool { return $this->carFlash!==null; }
 
@@ -32,10 +35,48 @@ final class FlightTrails
 
 	public function active(): bool { return (bool)($this->vapor || $this->smoke || $this->bursts); }
 
+	/** Every live record: smoke, vapor, then bursts, each STRIDE bytes. */
 	public function instances(): string
 	{
-		return implode('',array_column($this->smoke,1)) . implode('',array_column($this->vapor,1))
-			. implode('',array_column($this->bursts,1));
+		return $this->trailInstances() . implode('',array_column($this->bursts,1));
+	}
+
+	/** The smoke and vapor records the trail renderer draws; blasts are drawn on their own. */
+	public function trailInstances(): string
+	{
+		return implode('',array_column($this->smoke,1)) . implode('',array_column($this->vapor,1));
+	}
+
+	/**
+	 * The blasts alive at a point within the last step: where each is now, a car flash moving with the car until it
+	 * lets go, and how long ago it went off.
+	 *
+	 * @param float $alpha Share of the last step elapsed.
+	 * @return list<array{0:float,1:float,2:float,3:float}> X, height, Z and age in seconds.
+	 */
+	public function blasts(float $alpha): array
+	{
+		$clock = $this->timeAt($alpha);
+		$blasts = [];
+
+		foreach(array_column($this->bursts,1) as $bytes)
+		foreach(str_split($bytes,self::STRIDE) as $record)
+		{
+			[,$x,$y,$z,$birth,$ex,$ey,$ez,$end,,,$start] = unpack('g*',$record);
+			$age = $clock - $birth;
+
+			if($age < 0. || $age >= self::BLAST_LIFE) continue;
+
+			if($end > $start)
+			{
+				$t = max(0.,min(1.,($clock-$start)/($end-$start)));
+				[$x,$y,$z] = [$x+($ex-$x)*$t,$y+($ey-$y)*$t,$z+($ez-$z)*$t];
+			}
+
+			$blasts[] = [$x,$y,$z,$age];
+		}
+
+		return $blasts;
 	}
 
 	public function timeAt(float $alpha): float
@@ -59,7 +100,7 @@ final class FlightTrails
 		$this->tick++;
 		$this->expire($this->vapor,self::VAPOR_LIFE);
 		$this->expire($this->smoke,self::SMOKE_LIFE);
-		$this->expire($this->bursts,self::BURST_LIFE);
+		$this->expire($this->bursts,self::BLAST_LIFE);
 
 	}
 
@@ -101,7 +142,7 @@ final class FlightTrails
 		if($end>$start) {
 			$t=($end-$start)/($this->now-$start);
 			foreach($nose as $i=>$v) $center[$i]+=$t*($v-$from[$i]);
-			$this->bursts[$tick][1]=pack('g*',$from[0],$from[1],$from[2],$birth,$center[0],$center[1],$center[2],$end,2.,self::BURST_LIFE,$start);
+			$this->bursts[$tick][1]=pack('g*',$from[0],$from[1],$from[2],$birth,$center[0],$center[1],$center[2],$end,2.,self::BLAST_LIFE,$start);
 			$this->revision++;
 		}
 		// At speed the driver can leave the fireball well before its last puff fades.
@@ -188,7 +229,7 @@ final class FlightTrails
 		[$x,$y,$z] = $point;
 		$birth = min($this->now,$this->stepStart+$duration);
 		$this->bursts[$this->tick] ??= [$this->now,''];
-		$this->bursts[$this->tick][1] .= pack('g*',$x,$y,$z,$birth,$x,$y,$z,$birth,2.0,self::BURST_LIFE,$birth);
+		$this->bursts[$this->tick][1] .= pack('g*',$x,$y,$z,$birth,$x,$y,$z,$birth,2.0,self::BLAST_LIFE,$birth);
 		$this->revision++;
 	}
 }
