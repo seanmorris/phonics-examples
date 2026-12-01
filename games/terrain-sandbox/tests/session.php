@@ -246,6 +246,7 @@ foreach([
 		&& in_array($layer,array_column($fresh->activeLayers()->layers,'id'),true)
 		&& $fresh->status()['surfacePreset'] === $preset && $fresh->atmosphere->layers()[0]['name'] === $air,
 		"$preset opens above its own ground with its materials, surface name and air.");
+	expect($fresh->weather->controls()['altitude'] === Session::presetCloudFeet($preset), "$preset sets its own cloud deck height.");
 	$restored = new Session;
 	$restored->load($fresh->save());
 	expect($restored->landscape->recipe() === $fresh->landscape->recipe()
@@ -2753,6 +2754,10 @@ $bolt = $covered->status()['weather']['controls'];
 expect($bolt['lightning'] === 0 && $bolt['boltColor'] === '#ff8800', 'Choosing rain ends the storm and keeps the strike\'s shape');
 $covered->close();
 
+$clouds = new Session;
+input($clouds,['actions'=>[['type'=>'generate','preset'=>'alaska-range'],['type'=>'weather','preset'=>'rain']]]);
+expect($clouds->weather->controls()['altitude'] === 8500, 'A weather preset keeps the landscape\'s cloud deck height.');
+$clouds->close();
 require __DIR__.'/support/air-patrol.php';
 require __DIR__.'/support/burst-acoustics.php';
 

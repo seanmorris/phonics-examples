@@ -30,6 +30,10 @@ final class Atmosphere
 	private array $parameters;
 	private AtmosphereLayers $air;
 	public Starfield $stars;
+	/** Northern lights' strength in percent: 0 for none, 100 for a typical display. */
+	private float $aurora = 0.;
+	/** The aurora's look in percent: how much sky behind its brightest light dims, and how warm its green is. */
+	private float $auroraSkyDim = 0., $auroraWarmth = 0.;
 	/** Most recently requested transmittance texture; bounded to one resolution per instance. */
 	private ?array $lut = null;
 	/** Signature and generation of the last numerical texture. */
@@ -327,6 +331,61 @@ final class Atmosphere
 			'transmittanceSize' => [$this->lut['width'] ?? 0,$this->lut['height'] ?? 0]
 			, 'lutGeneration' => $this->lutGeneration
 		];
+	}
+
+	/**
+	 * Set the northern lights' strength.
+	 *
+	 * @param float $strength Percent, from 0 (none) to 200; 100 is a typical display.
+	 * @return void No value.
+	 */
+	public function setAurora(float $strength): void
+	{
+		if(!is_finite($strength) || $strength < 0. || $strength > 200.)
+		throw new \InvalidArgumentException('Aurora strength must be from 0 to 200 percent');
+
+		$this->aurora = $strength;
+	}
+
+	/**
+	 * Read the northern lights' strength.
+	 *
+	 * @return float Percent, from 0 to 200.
+	 */
+	public function aurora(): float { return $this->aurora; }
+
+	/**
+	 * Set the northern lights' look.
+	 *
+	 * @param float $skyDim Percent of the sky's own light hidden behind the brightest aurora, from 0 to 100.
+	 * @param float $warmth How far the green leans toward yellow-green, in percent from 0 to 100.
+	 * @return void No value.
+	 */
+	public function setAuroraLook(float $skyDim, float $warmth): void
+	{
+		foreach([$skyDim, $warmth] as $value)
+		if(!is_finite($value) || $value < 0. || $value > 100.)
+		throw new \InvalidArgumentException('Aurora look values must be from 0 to 100 percent');
+
+		$this->auroraSkyDim = $skyDim;
+		$this->auroraWarmth = $warmth;
+	}
+
+	/**
+	 * Read the northern lights' look.
+	 *
+	 * @return array{0:float,1:float} Sky dim and warmth, each in percent.
+	 */
+	public function auroraLook(): array { return [$this->auroraSkyDim, $this->auroraWarmth]; }
+
+	/**
+	 * How bright the northern lights show now: their strength, faded in through dusk like the night fill.
+	 *
+	 * @return float Zero by day or with no aurora, 1 for a typical display in full night.
+	 */
+	public function auroraVisibility(): float
+	{
+		return $this->aurora > 0. ? $this->nightVisibility() * $this->aurora * .01 : 0.;
 	}
 
 	/**

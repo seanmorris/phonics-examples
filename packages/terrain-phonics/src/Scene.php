@@ -32,6 +32,7 @@ final class Scene
 
 	public ?Weather $weather = null;
 	private ?WeatherRenderer $weatherRenderer = null;
+	private ?AuroraRenderer $auroraRenderer = null;
 	private AtmosphereRenderer $atmosphereCache;
 	private TerrainShadows $terrainShadows;
 	private Lod $lod;
@@ -2796,6 +2797,11 @@ final class Scene
 			$this->materialFields->update($camera->position, $materials, $this->vao[0]);
 		}
 
+		// The northern lights draw into their own layers before the frame's own drawing starts.
+		$aurora = $this->atmosphere->auroraVisibility();
+
+		if($aurora > 0.) ($this->auroraRenderer ??= new AuroraRenderer)->prepare($camera, $width, $height, $time);
+
 		glViewport(0, 0, $width, $height);
 		glDisable(GL_SCISSOR_TEST);
 		glDisable(GL_BLEND);
@@ -2978,6 +2984,13 @@ final class Scene
 				$this->scalar($this->starsProgram, 'uMeteorAge', $meteor[1]);
 				glDrawArrays(GL_TRIANGLE_STRIP, 2400, 4);
 			}
+		}
+
+		if($aurora > 0. && $this->auroraRenderer)
+		{
+			[$skyDim, $warmth] = $this->atmosphere->auroraLook();
+			$this->auroraRenderer->composite($aurora, $skyDim * .01, $warmth * .01);
+			glBindVertexArray($this->vao[0]);
 		}
 
 		glDepthMask(true);
@@ -4062,6 +4075,8 @@ final class Scene
 		$this->boundEnvironment = [];
 		$this->weatherRenderer?->close();
 		$this->weatherRenderer = null;
+		$this->auroraRenderer?->close();
+		$this->auroraRenderer = null;
 		$this->skyProgram->restore();
 		$this->starsProgram->restore();
 		$this->waterProgram->restore();
@@ -4138,6 +4153,7 @@ final class Scene
 		foreach($this->materialPrograms as $set) foreach($set as $program) $program->close();
 		$this->materialPrograms = [];
 		$this->weatherRenderer?->close();
+		$this->auroraRenderer?->close();
 		$this->skyProgram->close();
 		$this->starsProgram->close();
 		$this->waterProgram->close();

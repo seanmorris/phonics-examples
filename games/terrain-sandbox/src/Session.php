@@ -111,7 +111,7 @@ final class Session
 	public float $time = 0;
 	private const SKY_DEFAULTS = ['azimuth' => 125.0, 'elevation' => 35.0, 'haze' => 1.0,
 		'skyColor' => Atmosphere::DEFAULT_SKY_COLOR, 'hazeColor' => Atmosphere::DEFAULT_HAZE_COLOR,
-		'skyLight' => Atmosphere::DEFAULT_SKY_LIGHT] + Starfield::DEFAULTS;
+		'skyLight' => Atmosphere::DEFAULT_SKY_LIGHT, 'aurora' => 0., 'auroraSkyDim' => 0., 'auroraWarmth' => 0.] + Starfield::DEFAULTS;
 	private const LIMESTONE_SKY = ['azimuth' => 106.0, 'elevation' => 36.0, 'haze' => .7];
 	/** Editor defaults in feet above sea level and optical depth per mile. */
 	private const PRESET_AIR = [
@@ -203,7 +203,7 @@ final class Session
 		],
 		'alaska-range' => TerrainAppearance::PRESET_DEFAULTS['alaska-range'] + [
 			'azimuth'=>232., 'elevation'=>27., 'haze'=>.55, 'skyColor'=>'#436995', 'hazeColor'=>'#d3dae0',
-			'waterColor'=>'#536e74', 'waterTransparency'=>.55, 'waterFogDensity'=>.16, 'waterChoppiness'=>18.,
+			'waterColor'=>'#536e74', 'waterTransparency'=>.55, 'waterFogDensity'=>.16, 'waterChoppiness'=>18., 'aurora'=>100.,
 		],
 		'chalk-headlands' => TerrainAppearance::PRESET_DEFAULTS['chalk-headlands'] + [
 			'azimuth'=>212., 'elevation'=>33., 'haze'=>.78, 'skyColor'=>'#6084a2', 'hazeColor'=>'#e0ded3',
@@ -248,7 +248,7 @@ final class Session
 		'black-sand-coast' => TerrainAppearance::PRESET_DEFAULTS['black-sand-coast'] + [
 			'azimuth'=>305., 'elevation'=>22., 'haze'=>.70, 'skyColor'=>'#6a8fb5', 'hazeColor'=>'#cfd8de',
 			'waterColor'=>'#22414e', 'waterTransparency'=>.60, 'waterReflectivity'=>.60,
-			'waterFogDensity'=>.12, 'waterChoppiness'=>36.,
+			'waterFogDensity'=>.12, 'waterChoppiness'=>36., 'aurora'=>100.,
 		],
 		// A low side sun throws the hulls' shadows across the corridors.
 		'yardang-desert' => TerrainAppearance::PRESET_DEFAULTS['yardang-desert'] + [
@@ -264,7 +264,7 @@ final class Session
 		'boreal-lakes' => TerrainAppearance::PRESET_DEFAULTS['boreal-lakes'] + [
 			'azimuth'=>225., 'elevation'=>30., 'haze'=>.55, 'skyColor'=>'#4f86c6', 'hazeColor'=>'#d6e2ea',
 			'waterColor'=>'#1d3a4c', 'waterTransparency'=>.55, 'waterReflectivity'=>.70,
-			'waterFogDensity'=>.15, 'waterChoppiness'=>4.,
+			'waterFogDensity'=>.15, 'waterChoppiness'=>4., 'aurora'=>100.,
 		],
 		// An afternoon sun over the sea lights the coast, and the shallow water is clear and blue-green.
 		'paamayim-nekudotayim' => TerrainAppearance::PRESET_DEFAULTS['paamayim-nekudotayim'] + [
@@ -1703,7 +1703,7 @@ final class Session
 			'circuitGradePreference'=>[0,100], 'circuitCausewayDepth'=>[0,20000],
 			'circuitStartTolerance'=>[0,20000], 'circuitTurnRadius'=>[1,INF],
 			'azimuth' => [0,360],'elevation' => [-12,88],'haze' => [0,5],'exposure' => [.1,4], 'nightGlow' => [0,1],
-			'skyLight' => [0.,3.], 'starBrightness'=>[0.,200.], 'starTwinkle'=>[0.,100.], 'shootingStars'=>[0.,60.],
+			'skyLight' => [0.,3.], 'aurora' => [0.,200.], 'auroraSkyDim' => [0.,100.], 'auroraWarmth' => [0.,100.], 'starBrightness'=>[0.,200.], 'starTwinkle'=>[0.,100.], 'shootingStars'=>[0.,60.],
 			'quality' => [.5,2],'grass' => [0,2],'speed' => [5,300],'gateAltitude' => [0.0,400.0],
 			'balloonAltitude' => [12.0,1200.0], 'gateWidth' => [0.0,300.0],'gateHeight' => [0.0,150.0],
 			'waterLevel' => [-10000,10000],'waterChoppiness' => [0,300]];
@@ -1761,12 +1761,15 @@ final class Session
 		if(isset(Starfield::DEFAULTS[$name]))
 			$this->setStars(new Starfield($this->settings['starBrightness'],$this->settings['starTwinkle'],$this->settings['shootingStars']));
 		if($name === 'nightGlow') $this->atmosphere->setNightGlow($value);
+		if($name === 'aurora') $this->atmosphere->setAurora($value);
+		if($name === 'auroraSkyDim' || $name === 'auroraWarmth')
+			$this->atmosphere->setAuroraLook($this->settings['auroraSkyDim'], $this->settings['auroraWarmth']);
 		if($name === 'skyColor') $this->atmosphere->setSkyColor($value);
 		if($name === 'hazeColor') $this->atmosphere->setHazeColor($value);
 		if($name === 'skyLight') $this->atmosphere->setSkyLight($value);
 		if($name === 'exposure') $this->atmosphere->setExposure($value);
 		if($name === 'azimuth' || $name === 'elevation') $this->sun();
-		$this->dirty = $this->dirty || in_array($name,['quality','grass','exposure','nightGlow','haze','azimuth','elevation','clock',
+		$this->dirty = $this->dirty || in_array($name,['quality','grass','exposure','nightGlow','aurora','auroraSkyDim','auroraWarmth','haze','azimuth','elevation','clock',
 			'skyColor','hazeColor','skyLight'],true);
 	}
 
@@ -1842,9 +1845,28 @@ final class Session
 		]];
 	}
 
+	/**
+	 * Cloud deck heights in feet above the water for landscapes whose land rises past the usual 3,500 feet: 1,500 feet
+	 * above the height nine tenths of the land stays under, rounded up to 500 feet, so only the highest peaks reach
+	 * through the deck.
+	 */
+	private const PRESET_CLOUD_FEET = ['canyon'=>4500, 'basalt-fjords'=>4500, 'amber-dunes'=>4500, 'cinder-highlands'=>4000,
+		'high-desert-steppe'=>5000, 'alaska-range'=>8500, 'tepui-highlands'=>5000, 'emerald-ridges'=>4000,
+		'black-sand-coast'=>4000, 'paamayim-nekudotayim'=>5000];
+
+	/** A landscape's default cloud deck height in feet above the water. */
+	public static function presetCloudFeet(string $preset): int
+	{
+		return self::PRESET_CLOUD_FEET[$preset] ?? Weather::DEFAULTS['altitude'];
+	}
+
 	/** Keep authored colors and lighting when moving between preset defaults. */
 	private function switchPresetLook(string $previous, string $next): void
 	{
+		// The cloud deck follows the landscape unless it was moved by hand.
+		$cloud = $this->weather->controls()['altitude'];
+		if($cloud == self::presetCloudFeet($previous) && $cloud != self::presetCloudFeet($next))
+			$this->weather->edit(['altitude' => self::presetCloudFeet($next)], $this->time);
 		if($this->atmosphereOrigin === 'preset') $this->usePresetAtmosphere($next);
 		$changes = $this->presetLookChanges($previous, $next);
 		if(!$changes) return;
@@ -2196,7 +2218,9 @@ final class Session
 				}
 				$this->replace($next);
 				$this->switchPresetLook($previous, $preset);
+				// A new landscape starts with clear weather under its own cloud deck.
 				$this->weather->restore((new Weather)->snapshot(),$this->time);
+				$this->weather->edit(['altitude' => self::presetCloudFeet($preset)], $this->time);
 				$this->resetCamera();
 				$this->message = 'Generated ' . $recipe['preset'] . ' terrain. Detail streams in as you fly.';
 				if($this->course->count() > 0) $this->message .= ' The new landscape starts without gates.';

@@ -4124,6 +4124,11 @@ function markup(journeyMarkup, grassMarkup)
 	${range('Twinkle · %', 'starTwinkle', 0, 100, 1, 0)}
 	${wide(range('Shooting stars · per min', 'shootingStars', 0, 60, 1, 0))}
 	<p class="terrain-note">Brighter stars appear earlier at dusk. Shooting stars are counted across the whole sky.</p>
+	<h2>Northern lights</h2>
+	${range('Northern lights · %', 'aurora', 0, 200, 1, 0)}
+	${range('Sky dim behind the light · %', 'auroraSkyDim', 0, 100, 1, 0)}
+	${range('Warmth · %', 'auroraWarmth', 0, 100, 1, 0)}
+	<p class="terrain-note">Curtains of light hang to the north after dusk. A display builds, surges and fades over about 12 minutes, and now and then an arc drifts overhead. Sky dim darkens the sky behind the brightest light so the green reads cleaner; Warmth leans the green toward yellow.</p>
 	<h2>Atmospheric layers</h2>
 	<p class="terrain-note">Layers follow the landform preset until you edit them. Use negative heights below sea level. Haze thins at both boundaries and builds with distance through the layer.</p>
 	<div data-air-list></div><div class="terrain-row"><button type="button" data-air-add disabled>Add atmosphere layer</button>
