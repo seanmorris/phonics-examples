@@ -646,6 +646,7 @@ export function activate({module, canvas, session, services})
 		if(event.button === 0 && event.target instanceof HTMLInputElement && event.target.type === 'number')
 			event.stopPropagation();
 	}, {signal});
+
 	let labLeaving = 0;
 
 	const closeLab = () => {
@@ -1395,11 +1396,16 @@ export function activate({module, canvas, session, services})
 	}
 
 	statusBox.hidden = !showStatus.checked;
+
 	showStatus.addEventListener('change', () => {
 		statusBox.hidden = !showStatus.checked;
-		try {
+
+		try
+		{
 			localStorage.setItem(STATUS_BOX_PREFERENCE, showStatus.checked ? '1' : '0');
-		} catch {
+		}
+		catch
+		{
 			/* The choice then lasts for this visit. */
 		}
 	}, {signal});

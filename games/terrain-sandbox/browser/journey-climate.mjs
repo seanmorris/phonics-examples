@@ -7,6 +7,7 @@ const labels = {
 	, starBrightness: 'Star brightness · %'
 	, starTwinkle: 'Star twinkle · %'
 	, shootingStars: 'Shooting stars / min'
+
 	, moonPhase: 'Moon phase · days since new moon'
 	, moonGlow: 'Moon glow · %'
 	, moonHalo: 'Moon halo · %'

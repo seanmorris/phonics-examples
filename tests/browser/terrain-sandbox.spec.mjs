@@ -5905,6 +5905,7 @@ test('Lab number arrows stop repeating on mouse release', async({page, browserNa
 	await labPage(page, 'Grass');
 	const input = page.getByRole('spinbutton', {name: 'Starts above the water · ft', exact: true});
 	await input.scrollIntoViewIfNeeded();
+
 	const value = () => input.evaluate(node => node.valueAsNumber);
 	const box = await input.boundingBox();
 	const x = box.x + box.width - 17, y = box.y + box.height / 2;
@@ -5916,11 +5917,16 @@ test('Lab number arrows stop repeating on mouse release', async({page, browserNa
 
 	await page.mouse.move(x, y + 4);
 	await page.mouse.down();
-	try {
+
+	try
+	{
 		await expect.poll(value).toBeLessThan(start - .1);
-	} finally {
+	}
+	finally
+	{
 		await page.mouse.up();
 	}
+
 	const released = await value();
 	await page.waitForTimeout(700);
 	expect(await value()).toBe(released);
@@ -5936,6 +5942,7 @@ test('the Lab remembers visibility of the bottom-left status box', async({page})
 	await expect(box).toBeVisible();
 	await toggle.uncheck();
 	await expect(box).toBeHidden();
+
 	await page.reload();
 	await expect(await field(page, '[data-show-status]')).not.toBeChecked();
 	await expect(box).toBeHidden();
@@ -5957,13 +5964,16 @@ test('journey weather boundaries can be plotted, applied and restored', async({p
 	const editor = page.locator('[data-journey-climate]');
 	await editor.locator('summary').click();
 	await editor.locator('[data-enable]').check();
+
 	const setSky = async values => {
-		for(const [key,value] of Object.entries(values)) {
+		for(const [key,value] of Object.entries(values))
+		{
 			const input = editor.locator('[data-field=' + key + ']');
 			await input.fill(String(value));
 			await input.press('Tab');
 		}
 	};
+
 	await setSky({moonPhase: 29, moonGlow: 40, moonHalo: 0, aurora: 0, auroraSkyDim: 20, auroraWarmth: 10});
 	const elevation = editor.locator('[data-field=elevation]');
 	await elevation.fill('-47');
@@ -5975,6 +5985,7 @@ test('journey weather boundaries can be plotted, applied and restored', async({p
 	await setSky({moonPhase: 1, moonGlow: 160, moonHalo: 80, aurora: 150, auroraSkyDim: 80, auroraWarmth: 70});
 	await elevation.fill('-25');
 	await elevation.press('Tab');
+
 	await editor.locator('[data-preset]').selectOption('rain');
 	await editor.locator('[data-apply]').click();
 	await expect.poll(async() => (await status(page)).settings.elevation).toBeCloseTo(-36);
