@@ -114,9 +114,21 @@ final class AuroraRenderer
 		glBindVertexArray(0);
 		glActiveTexture(GL_TEXTURE0);
 
-		if(!$this->ready) $this->create();
+		// Without float targets to draw into, the aurora turns itself off rather than stop the scene.
+		try
+		{
+			if(!$this->ready) $this->create();
 
-		$this->resize($width, $height);
+			$this->resize($width, $height);
+		}
+		catch(\RuntimeException)
+		{
+			$this->close();
+			glBindFramebuffer(GL_FRAMEBUFFER, $parent);
+
+			return;
+		}
+
 		$this->advance(max(0., $time));
 		$this->draw($camera, $width, $height, $reflect);
 
