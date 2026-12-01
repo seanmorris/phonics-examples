@@ -23,6 +23,8 @@ final class AuroraRenderer
 {
 	private const POINTS = 512, SMOOTH = 4, PATH_STEP = .25, CYCLE = 720., WARM_UP = 150., SUBSTEP = 1. / 30.;
 	private const NEAR_END = 600., FAR_START = 700., NEAR_BLUR = 11., FAR_BLUR = 3.;
+	/** The panorama of the sky that water reflects: 1024 pixels around, 256 from the horizon to the zenith. */
+	private const MAP_WIDTH = 1024, MAP_HEIGHT = 256;
 
 	/**
 	 * The curtains: where each rests, its length and placement in kilometers, how bright it is and how hard the
@@ -65,9 +67,10 @@ final class AuroraRenderer
 	 * @param int $width Render target width in pixels.
 	 * @param int $height Render target height in pixels.
 	 * @param float $time Scene time in seconds; a jump backward or a long pause steps nothing.
+	 * @param bool $reflect Whether to draw the panorama water reflects, from `reflection()`.
 	 * @return void No value.
 	 */
-	public function prepare(Camera $camera, int $width, int $height, float $time): void
+	public function prepare(Camera $camera, int $width, int $height, float $time, bool $reflect = false): void
 	{
 		if($this->closed) return;
 
@@ -86,7 +89,7 @@ final class AuroraRenderer
 		$dt = $this->sceneTime === null ? 0. : max(0., min(.05, $time - $this->sceneTime));
 		$this->sceneTime = $time;
 		$this->advance($dt);
-		$this->draw($camera, $width, $height);
+		$this->draw($camera, $width, $height, $reflect);
 
 		glBindFramebuffer(GL_FRAMEBUFFER, $parent);
 		$this->restoreBindings($bound);
@@ -164,6 +167,19 @@ final class AuroraRenderer
 	}
 
 	/**
+	 * The panorama of the aurora's light that water reflects, drawn by the last `prepare()` asked to reflect.
+	 *
+	 * Azimuth runs across it with north in the middle and south at both edges, so it repeats across; elevation runs
+	 * up from the horizon at the bottom to the zenith at the top. Its light is in the units `composite()` maps.
+	 *
+	 * @return int GL texture name, or zero before the first reflecting frame.
+	 */
+	public function reflection(): int
+	{
+		return $this->ready ? ($this->targets['map']['texture'] ?? 0) : 0;
+	}
+
+	/**
 	 * Release every GL object for good.
 	 *
 	 * @return void No value.
@@ -194,6 +210,8 @@ final class AuroraRenderer
 		$this->programs[$name] = new Program($pass, $read("aurora-$name.frag"));
 
 		$this->programs['curtain'] = new Program($read('aurora.vert'), $read('aurora.frag'));
+		$map = static fn(string $source): string => preg_replace('/^#version 300 es\n/', "#version 300 es\n#define SKY_MAP\n", $source);
+		$this->programs['map'] = new Program($map($read('aurora.vert')), $map($read('aurora.frag')));
 		$this->programs['composite'] = new Program($read('aurora-composite.vert'), $read('aurora-composite.frag'));
 
 		$n = count(self::CURTAINS);
@@ -531,8 +549,11 @@ final class AuroraRenderer
 		return [$level, $recovery];
 	}
 
-	/** Fill the column strips, draw the curtains into the two light layers, and blur both. */
-	private function draw(Camera $camera, int $width, int $height): void
+	/**
+	 * Fill the column strips, draw the curtains into the two light layers and, for water, into the panorama, and
+	 * blur the light layers.
+	 */
+	private function draw(Camera $camera, int $width, int $height, bool $reflect): void
 	{
 		[$level, $recovery] = $this->activity($this->time);
 		$n = count(self::CURTAINS);
@@ -561,22 +582,10 @@ final class AuroraRenderer
 		glBindVertexArray($this->vao[0]);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 
-		$light = $this->targets['light0'];
-		glBindFramebuffer(GL_FRAMEBUFFER, $this->lightFramebuffer);
-		glViewport(0, 0, $light['width'], $light['height']);
-		glClearColor(0, 0, 0, 0);
-		glClear(GL_COLOR_BUFFER_BIT);
-		glEnable(GL_BLEND);
-		glBlendFunc(GL_ONE, GL_ONE);
-
-		$p = $this->programs['curtain'];
-		$p->use();
-
 		foreach($this->strips as $i => $strip)
 		{
 			glActiveTexture(GL_TEXTURE4 + $i);
 			glBindTexture(GL_TEXTURE_2D, $strip);
-			glUniform1i($p->location("uColumns$i"), 4 + $i);
 		}
 
 		glActiveTexture(GL_TEXTURE0);
@@ -585,29 +594,30 @@ final class AuroraRenderer
 		glBindTexture(GL_TEXTURE_2D, $this->paths[1]['texture']);
 		glActiveTexture(GL_TEXTURE2);
 		glBindTexture(GL_TEXTURE_2D, $this->state[0]['texture']);
-		glUniform1i($p->location('uPathA'), 0);
-		glUniform1i($p->location('uPathB'), 1);
-		glUniform1i($p->location('uState'), 2);
-		glUniform1i($p->location('uNoise'), 3);
-		glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $camera->viewProjection($width, $height));
-		glUniform1f($p->location('uTime'), $this->time);
-		glUniform1f($p->location('uActivity'), $level);
-		glUniform1f($p->location('uRecovery'), $recovery);
-		glUniform1f($p->location('uRayTime'), $this->rayTime);
-		$span = $this->pathTimes[1] - $this->pathTimes[0];
-		glUniform1f($p->location('uBlend'), $span > 0. ? max(0., min(1., ($this->time - $this->pathTimes[0]) / $span)) : 1.);
-		glUniform1i($p->location('uCount'), self::POINTS);
-		glUniform1i($p->location('uSmooth'), self::SMOOTH);
-		$drawn = (self::POINTS - 1) * self::SMOOTH + 1;
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_ONE, GL_ONE);
 
-		foreach(self::CURTAINS as $i => $c)
+		$light = $this->targets['light0'];
+		glBindFramebuffer(GL_FRAMEBUFFER, $this->lightFramebuffer);
+		glViewport(0, 0, $light['width'], $light['height']);
+		glClearColor(0, 0, 0, 0);
+		glClear(GL_COLOR_BUFFER_BIT);
+		$this->curtains($this->programs['curtain'], $camera->viewProjection($width, $height), $level, $recovery, $seeds);
+
+		if($reflect)
 		{
-			glUniform1f($p->location('uSeed'), $seeds[$i]);
-			glUniform1f($p->location('uGain'), $c['gain'] * .35);
-			glUniform1i($p->location('uRow'), $i);
-			glUniform1f($p->location('uSpacing'), $c['length'] / (self::POINTS - 1));
-			glUniform1f($p->location('uLength'), $c['length']);
-			glDrawArrays(GL_TRIANGLE_STRIP, 0, $drawn * 2);
+			$map = $this->targets['map'] ??= $this->target(self::MAP_WIDTH, self::MAP_HEIGHT, GL_R11F_G11F_B10F);
+			// Azimuth repeats around the panorama.
+			glBindTexture(GL_TEXTURE_2D, $map['texture']);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+			glBindTexture(GL_TEXTURE_2D, $this->state[0]['texture']);
+			glBindFramebuffer(GL_FRAMEBUFFER, $map['framebuffer']);
+			glViewport(0, 0, $map['width'], $map['height']);
+			glClear(GL_COLOR_BUFFER_BIT);
+			$p = $this->programs['map'];
+			$p->use();
+			glUniform2f($p->location('uMapSize'), $map['width'], $map['height']);
+			$this->curtains($p, null, $level, $recovery, $seeds);
 		}
 
 		glDisable(GL_BLEND);
@@ -635,6 +645,50 @@ final class AuroraRenderer
 			glUniform2f($p->location('uTarget'), $to['width'], $to['height']);
 			glUniform2f($p->location('uStep'), $direction[0], $direction[1]);
 			$this->run($to, $from['texture']);
+		}
+	}
+
+	/**
+	 * Draw every curtain with one of the two curtain programs; the textures it reads are already bound.
+	 *
+	 * @param Program $p The screen program, or the panorama program.
+	 * @param ?array $matrix Eye-relative view and projection for the screen program; null for the panorama.
+	 * @param float $level Display activity.
+	 * @param float $recovery How far into recovery the display is.
+	 * @param list<float> $seeds Each curtain's seed.
+	 * @return void No value.
+	 */
+	private function curtains(Program $p, ?array $matrix, float $level, float $recovery, array $seeds): void
+	{
+		$p->use();
+
+		foreach($this->strips as $i => $strip) glUniform1i($p->location("uColumns$i"), 4 + $i);
+
+		glUniform1i($p->location('uPathA'), 0);
+		glUniform1i($p->location('uPathB'), 1);
+		glUniform1i($p->location('uState'), 2);
+		glUniform1i($p->location('uNoise'), 3);
+
+		if($matrix !== null) glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $matrix);
+
+		glUniform1f($p->location('uTime'), $this->time);
+		glUniform1f($p->location('uActivity'), $level);
+		glUniform1f($p->location('uRecovery'), $recovery);
+		glUniform1f($p->location('uRayTime'), $this->rayTime);
+		$span = $this->pathTimes[1] - $this->pathTimes[0];
+		glUniform1f($p->location('uBlend'), $span > 0. ? max(0., min(1., ($this->time - $this->pathTimes[0]) / $span)) : 1.);
+		glUniform1i($p->location('uCount'), self::POINTS);
+		glUniform1i($p->location('uSmooth'), self::SMOOTH);
+		$drawn = (self::POINTS - 1) * self::SMOOTH + 1;
+
+		foreach(self::CURTAINS as $i => $c)
+		{
+			glUniform1f($p->location('uSeed'), $seeds[$i]);
+			glUniform1f($p->location('uGain'), $c['gain'] * .35);
+			glUniform1i($p->location('uRow'), $i);
+			glUniform1f($p->location('uSpacing'), $c['length'] / (self::POINTS - 1));
+			glUniform1f($p->location('uLength'), $c['length']);
+			glDrawArrays(GL_TRIANGLE_STRIP, 0, $drawn * 2);
 		}
 	}
 

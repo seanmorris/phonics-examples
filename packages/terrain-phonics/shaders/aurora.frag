@@ -6,12 +6,19 @@ layout(location = 1) out vec4 nearColor;
 uniform float uTime, uSeed, uGain, uActivity, uRecovery, uRayTime;
 uniform highp int uRow; // shared with the vertex shader, so the same precision
 uniform sampler2D uNoise, uColumns0, uColumns1, uColumns2;
+uniform vec2 uMapSize; // the panorama's size in pixels, when drawing it
 // Random values come from a table of 4096 instead of a sine per lookup. Each curtain reads its own stretch of it.
 float hash(float n) {
 	return texelFetch(uNoise, ivec2(int(mod(n + uSeed * 977., 4096.)), 0), 0).r;
 }
 float noise(float x) { float i = floor(x), f = fract(x); return mix(hash(i), hash(i + 1.), f * f * (3. - 2. * f)); }
 void main() {
+	#ifdef SKY_MAP
+	// A triangle whose corners lie on both sides of the seam would stretch across the whole panorama. Keep only the
+	// pixels whose own direction lands where they are drawn.
+	vec3 toward = normalize(vRelative);
+	if(abs(atan(toward.x, -toward.z) / 3.14159265 - (gl_FragCoord.x / uMapSize.x * 2. - 1.)) > .05) discard;
+	#endif
 	float u = vCoord.x, altitude = vCoord.y, along = vCoord.z;
 		float du = fwidth(u);
 	// Everything that depends only on the position along the curtain and on time comes from the column strip,
@@ -72,6 +79,9 @@ void main() {
 	// Decided per column, so a column is never blurred one way at its foot and another way higher up.
 	float distance = vColumnDistance;
 	float far = smoothstep({{NEAR_END}}, {{FAR_START}}, distance);
+	#ifdef SKY_MAP
+	far = 1.;
+	#endif
 	color = vec4(emitted * far, 0.);
 	nearColor = vec4(emitted * (1. - far), 0.);
 }

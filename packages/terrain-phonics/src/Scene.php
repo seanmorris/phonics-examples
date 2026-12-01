@@ -2800,7 +2800,9 @@ final class Scene
 		// The northern lights draw into their own layers before the frame's own drawing starts.
 		$aurora = $this->atmosphere->auroraVisibility();
 
-		if($aurora > 0.) ($this->auroraRenderer ??= new AuroraRenderer)->prepare($camera, $width, $height, $time);
+		// Water drawn last frame reflects them too.
+		if($aurora > 0.)
+		($this->auroraRenderer ??= new AuroraRenderer)->prepare($camera, $width, $height, $time, $this->waterDraws > 0);
 
 		glViewport(0, 0, $width, $height);
 		glDisable(GL_SCISSOR_TEST);
@@ -3000,6 +3002,7 @@ final class Scene
 		$waterProgram->use();
 		$this->water->appearance->bind($waterProgram);
 		$this->common($waterProgram, $camera, $width, $height, $land);
+		$auroraUnit = $this->auroraReflection($waterProgram, $aurora, $land['exposure']);
 		[$wakeCount, $wakeBounds] = $this->waterUniforms($waterProgram, $time);
 		$lastCount = $lastBoundary = null;
 		$wakeLocation = $waterProgram->location('uFrameWakeCount');
@@ -3052,6 +3055,13 @@ final class Scene
 			}
 
 			$patch['mesh']->draw($this->bindPatch($uPatch, $uEdges, $uCorners, $n, $lastBoundary));
+		}
+
+		if($auroraUnit !== null)
+		{
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture(GL_TEXTURE_2D, $auroraUnit);
+			glActiveTexture(GL_TEXTURE0);
 		}
 
 		$this->weatherRenderer?->draw($camera, $width, $height, $environment['exposure']);
@@ -3455,6 +3465,34 @@ final class Scene
 	 * @return bool Whether the previous view submitted water that can change with time.
 	 */
 	public function showsWater(): bool { return $this->waterDraws > 0; }
+
+	/**
+	 * Give the water program the northern lights' panorama to reflect, on texture unit 1.
+	 *
+	 * The aurora's light is mapped to the screen by its own curve, which starts out 1.4 times steeper than the
+	 * scene's; the gain converts it to the scene's units at this exposure, so faint reflections match the sky.
+	 *
+	 * @param Program $program Water program in use.
+	 * @param float $aurora The aurora's visibility now; zero turns the reflection off.
+	 * @param float $exposure The exposure the water is drawn with.
+	 * @return ?int The texture that was bound on unit 1, to put back after the water, or null if nothing changed.
+	 */
+	private function auroraReflection(Program $program, float $aurora, float $exposure): ?int
+	{
+		$map = $aurora > 0. ? $this->auroraRenderer?->reflection() ?? 0 : 0;
+		$this->scalar($program, 'uAuroraGain', $map ? 1.4 * $aurora / max($exposure, 1e-6) : 0.);
+
+		if(!$map) return null;
+
+		$this->scalar($program, 'uAuroraWarmth', $this->atmosphere->auroraLook()[1] * .01);
+		glActiveTexture(GL_TEXTURE1);
+		$previous = glGetIntegerv(GL_TEXTURE_BINDING_2D);
+		glBindTexture(GL_TEXTURE_2D, $map);
+		glUniform1i($program->location('uAuroraMap'), 1);
+		glActiveTexture(GL_TEXTURE0);
+
+		return is_array($previous) ? (int)$previous[0] : $previous;
+	}
 
 	/**
 	 * Whether preparation or LOD animation still requires frames.

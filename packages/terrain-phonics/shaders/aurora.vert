@@ -33,5 +33,11 @@ void main() {
 	// The distance to this column's lower edge, about 100 km up: the same at its bottom and top vertex.
 	vColumnDistance = sqrt(dot(base, base) + 1e4);
 	// The eye-relative view and projection works in any unit for direction; the curtain sits on the far plane.
+	#ifdef SKY_MAP
+	// The panorama the water reflects: azimuth across, with north in the middle and the seam due south, and
+	// elevation from the horizon at the bottom to the zenith at the top.
+	gl_Position = vec4(atan(p.x, -p.z) / 3.14159265, asin(clamp(p.y / length(p), -1., 1.)) / 1.57079633 * 2. - 1., 0., 1.);
+	#else
 	gl_Position = (uViewProjection * vec4(p, 1.)).xyww;
+	#endif
 }
