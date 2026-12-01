@@ -2805,9 +2805,21 @@ final class Scene
 		// The northern lights draw into their own layers before the frame's own drawing starts.
 		$aurora = $this->atmosphere->auroraVisibility();
 
-		// Water drawn last frame reflects them too.
+		// Water drawn last frame reflects them too. Economical detail draws them more cheaply; changing to or from it
+		// starts them again at the same moment, since the display is a function of the time.
 		if($aurora > 0.)
-		($this->auroraRenderer ??= new AuroraRenderer)->prepare($camera, $width, $height, $time, $this->waterDraws > 0);
+		{
+			$economical = $this->quality < 1.;
+
+			if($this->auroraRenderer && $this->auroraRenderer->economical() !== $economical)
+			{
+				$this->auroraRenderer->close();
+				$this->auroraRenderer = null;
+			}
+
+			($this->auroraRenderer ??= new AuroraRenderer($economical))
+				->prepare($camera, $width, $height, $time, $this->waterDraws > 0);
+		}
 
 		glViewport(0, 0, $width, $height);
 		glDisable(GL_SCISSOR_TEST);

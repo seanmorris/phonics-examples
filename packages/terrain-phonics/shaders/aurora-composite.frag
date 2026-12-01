@@ -7,11 +7,14 @@ in vec2 vScreen;
 out vec4 color;
 uniform sampler2D uLight, uNear, uEdgeOn;
 uniform float uVisibility;
+uniform float uEdgeOnShown; // 1 while the edge-on layer is drawn
 // How much the sky behind the brightest light dims, from 0 to 1, and how far the green leans toward yellow-green.
 uniform float uSkyDim, uWarmth;
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
 void main() {
-	vec3 x = (texture(uLight, vScreen).rgb + texture(uNear, vScreen).rgb + texture(uEdgeOn, vScreen).rgb) * uVisibility;
+	vec3 x = texture(uLight, vScreen).rgb + texture(uNear, vScreen).rgb;
+	if(uEdgeOnShown > .5) x += texture(uEdgeOn, vScreen).rgb;
+	x *= uVisibility;
 	float g = x.g;
 	x.r += .22 * uWarmth * g;
 	x.b = max(x.b - .18 * uWarmth * g, 0.);

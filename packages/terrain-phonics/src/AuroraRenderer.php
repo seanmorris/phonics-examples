@@ -90,6 +90,24 @@ final class AuroraRenderer
 	private bool $closed = false, $ready = false;
 
 	/**
+	 * Choose how much the aurora draws.
+	 *
+	 * @param bool $economical True for the scene's economical detail: light drawn at a quarter of the viewport's
+	 * resolution instead of half, no separate blur for far light, edge-on light blurred with the near light instead of
+	 * a layer of its own, and a column strip half as long. False draws everything at full detail.
+	 */
+	public function __construct(private readonly bool $economical = false)
+	{
+	}
+
+	/**
+	 * Whether this renderer draws at economical detail.
+	 *
+	 * @return bool True for economical detail.
+	 */
+	public function economical(): bool { return $this->economical; }
+
+	/**
 	 * Step the curtains to the scene's time and draw their light into the blurred layers.
 	 *
 	 * Call before the frame's own drawing starts: it binds its own framebuffers and returns to the one bound before.
@@ -157,8 +175,12 @@ final class AuroraRenderer
 		$p->use();
 		glActiveTexture(GL_TEXTURE2);
 		glBindTexture(GL_TEXTURE_2D, $this->targets['quarter1']['texture']);
-		glActiveTexture(GL_TEXTURE3);
-		glBindTexture(GL_TEXTURE_2D, $this->targets['edgeOn1']['texture']);
+		if(!$this->economical)
+		{
+			glActiveTexture(GL_TEXTURE3);
+			glBindTexture(GL_TEXTURE_2D, $this->targets['edgeOn1']['texture']);
+		}
+
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D, $this->targets['light0']['texture']);
 		glUniform1f($p->location('uVisibility'), $visibility);
@@ -201,7 +223,7 @@ final class AuroraRenderer
 	private function create(): void
 	{
 		$root = dirname(__DIR__) . '/shaders/';
-		$this->columns = min(16384, (int)glGetIntegerv(GL_MAX_TEXTURE_SIZE));
+		$this->columns = min($this->economical ? 8192 : 16384, (int)glGetIntegerv(GL_MAX_TEXTURE_SIZE));
 		$tokens = [
 			'{{CURTAINS}}' => (string)count(self::CURTAINS), '{{COLUMNS_MINUS_1}}' => (string)($this->columns - 1),
 			'{{COLUMNS}}' => (string)$this->columns, '{{NEAR_END}}' => sprintf('%.1f', self::NEAR_END),
@@ -385,7 +407,10 @@ final class AuroraRenderer
 		}
 	}
 
-	/** Make the light layers match the render target: half its size, and a quarter for the near light's blur. */
+	/**
+	 * Make the light layers match the render target: half its size, or a quarter at economical detail, and half
+	 * that again for the near light's blur.
+	 */
 	private function resize(int $width, int $height): void
 	{
 		$size = $width . 'x' . $height;
@@ -394,26 +419,32 @@ final class AuroraRenderer
 
 		$this->releaseLight();
 		$this->size = $size;
-		$w = (int)ceil($width / 2);
-		$h = (int)ceil($height / 2);
+		$scale = $this->economical ? 4 : 2;
+		$w = (int)ceil($width / $scale);
+		$h = (int)ceil($height / $scale);
+		$half = [(int)ceil($w / 2), (int)ceil($h / 2)];
+		$quarter = [(int)ceil($w / 4), (int)ceil($h / 4)];
+		$layers = ['light0' => [$w, $h], 'near' => [$w, $h], 'quarter0' => $half, 'quarter1' => $half];
 
-		$quarter = [(int)ceil($w / 2), (int)ceil($h / 2)];
-		$eighth = [(int)ceil($w / 4), (int)ceil($h / 4)];
+		if(!$this->economical)
+		$layers += ['light1' => [$w, $h], 'edgeOn' => [$w, $h], 'edgeOnQuarter' => $half, 'edgeOn0' => $quarter,
+			'edgeOn1' => $quarter];
 
-		foreach(['light0' => [$w, $h], 'light1' => [$w, $h], 'near' => [$w, $h], 'quarter0' => $quarter,
-			'quarter1' => $quarter, 'edgeOn' => [$w, $h], 'edgeOnQuarter' => $quarter, 'edgeOn0' => $eighth,
-			'edgeOn1' => $eighth] as $name => [$tw, $th])
-		$this->targets[$name] = $this->target($tw, $th, GL_R11F_G11F_B10F);
+		foreach($layers as $name => [$tw, $th]) $this->targets[$name] = $this->target($tw, $th, GL_R11F_G11F_B10F);
 
-		// Far, near and edge-on light from one draw, through three outputs.
+		// Far, near and edge-on light from one draw, through three outputs; two at economical detail.
 		$ids = [];
 		glGenFramebuffers(1, $ids);
 		$this->lightFramebuffer = $ids[0];
 		glBindFramebuffer(GL_FRAMEBUFFER, $this->lightFramebuffer);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, $this->targets['light0']['texture'], 0);
 		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, $this->targets['near']['texture'], 0);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, $this->targets['edgeOn']['texture'], 0);
-		glDrawBuffers(3, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2]);
+		if($this->economical) glDrawBuffers(2, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1]);
+		else
+		{
+			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, $this->targets['edgeOn']['texture'], 0);
+			glDrawBuffers(3, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2]);
+		}
 
 		if(glCheckFramebufferStatus(GL_FRAMEBUFFER) !== GL_FRAMEBUFFER_COMPLETE)
 		throw new \RuntimeException('Aurora light layers are not renderable');
@@ -677,16 +708,22 @@ final class AuroraRenderer
 		glDisable(GL_BLEND);
 		$t = $this->targets;
 		$passes = [
-			['blur:far-x', $t['light0'], $t['light1']],
-			['blur:far-y', $t['light1'], $t['light0']],
 			['blur:shrink', $t['near'], $t['quarter1']],
 			['blur:near-x', $t['quarter1'], $t['quarter0']],
 			['blur:near-y', $t['quarter0'], $t['quarter1']],
-			['blur:shrink', $t['edgeOn'], $t['edgeOnQuarter']],
-			['blur:shrink', $t['edgeOnQuarter'], $t['edgeOn1']],
-			['blur:edge-x', $t['edgeOn1'], $t['edgeOn0']],
-			['blur:edge-y', $t['edgeOn0'], $t['edgeOn1']],
 		];
+
+		// At economical detail a quarter-resolution pixel is already about as soft as the far blur.
+		if(!$this->economical)
+		array_push(
+			$passes
+			, ['blur:far-x', $t['light0'], $t['light1']]
+			, ['blur:far-y', $t['light1'], $t['light0']]
+			, ['blur:shrink', $t['edgeOn'], $t['edgeOnQuarter']]
+			, ['blur:shrink', $t['edgeOnQuarter'], $t['edgeOn1']]
+			, ['blur:edge-x', $t['edgeOn1'], $t['edgeOn0']]
+			, ['blur:edge-y', $t['edgeOn0'], $t['edgeOn1']]
+		);
 
 		if($reflect) array_push($passes, ['blur:map-x', $t['map'], $t['mapBlur']], ['blur:map-y', $t['mapBlur'], $t['map']]);
 
@@ -714,14 +751,16 @@ final class AuroraRenderer
 	 */
 	private function blurs(): array
 	{
-		$near = min(16, (int)ceil(3 * self::NEAR_BLUR / 4));
+		// The near blur runs at a quarter of the screen's resolution, or an eighth at economical detail.
+		$nearSigma = self::NEAR_BLUR / ($this->economical ? 8 : 4);
+		$near = min(16, (int)ceil(3 * $nearSigma));
 
 		return [
 			'blur:far-x' => [self::FAR_BLUR / 2, 6, [1, 0], false],
 			'blur:far-y' => [self::FAR_BLUR / 2, 6, [0, 1], false],
 			'blur:shrink' => [1., 0, [0, 0], true],
-			'blur:near-x' => [self::NEAR_BLUR / 4, $near, [1, 0], false],
-			'blur:near-y' => [self::NEAR_BLUR / 4, $near, [0, 1], false],
+			'blur:near-x' => [$nearSigma, $near, [1, 0], false],
+			'blur:near-y' => [$nearSigma, $near, [0, 1], false],
 			'blur:edge-x' => [self::EDGE_ON_BLUR / 8, 16, [1, 0], false],
 			'blur:edge-y' => [self::EDGE_ON_BLUR / 8, 16, [0, 1], false],
 			'blur:map-x' => [self::MAP_BLUR, 4, [1, 0], false],
@@ -804,6 +843,10 @@ final class AuroraRenderer
 		$p->use();
 		glUniform1i($p->location('uNear'), 2);
 		glUniform1i($p->location('uEdgeOn'), 3);
+		glUniform1f($p->location('uEdgeOnShown'), $this->economical ? 0. : 1.);
+		$p = $this->programs['curtain'];
+		$p->use();
+		glUniform1f($p->location('uEdgeOnLayer'), $this->economical ? 0. : 1.);
 	}
 
 	/**

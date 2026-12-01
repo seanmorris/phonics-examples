@@ -6,6 +6,7 @@ layout(location = 0) out vec4 color;
 layout(location = 1) out vec4 nearColor;
 layout(location = 2) out vec4 edgeOnColor;
 uniform float uTime, uActivity, uRecovery, uRayTime;
+uniform float uEdgeOnLayer; // 1 while the edge-on layer is drawn; at 0 its light goes to the near layer
 uniform sampler2D uNoise;
 uniform highp sampler2DArray uColumns; // the column strips, one layer each
 uniform vec2 uMapSize; // the panorama's size in pixels, when drawing it
@@ -91,6 +92,6 @@ void main() {
 	edgeOn = 0.;
 	#endif
 	color = vec4(emitted * far * (1. - edgeOn), 0.);
-	nearColor = vec4(emitted * ((1. - far) * (1. - edgeOn) + far * edgeOn), 0.);
-	edgeOnColor = vec4(emitted * (1. - far) * edgeOn, 0.);
+	nearColor = vec4(emitted * ((1. - far) * (1. - edgeOn * uEdgeOnLayer) + far * edgeOn), 0.);
+	edgeOnColor = vec4(emitted * (1. - far) * edgeOn * uEdgeOnLayer, 0.);
 }
