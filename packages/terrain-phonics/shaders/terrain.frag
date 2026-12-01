@@ -126,13 +126,13 @@ float localSunlight(vec2 world, float footprint, float broad)
 }
 #endif
 // MATERIAL NOISE
+// MATERIAL STACK
 // Fine light and dark mottling for the ground near the eye. Two layers of value noise, the second turned and finer, so
 // it never repeats; a product of sine waves here tiled the whole world with a woven pattern.
 float grain(vec2 p)
 {
 	return 1.6 * (smoothNoise(p) - .5) + .9 * (smoothNoise(mat2(.8,-.6,.6,.8) * p * 2.3 + 7.1) - .5);
 }
-// MATERIAL STACK
 #ifdef MATERIAL_REFLECTION
 vec3 dielectricReflection(vec3 diffuse,vec3 normal,vec2 finish,float painted,vec3 direct,float shadow)
 {

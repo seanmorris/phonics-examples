@@ -196,7 +196,7 @@
     "shaders/stars.vert": "sha256-/2A/Glm/cQf8H87l27W9y3IAIpvWWgDK83PyxyN98w0=",
     "shaders/surface-layers.glsl": "sha256-L4WpPSKGSOKh+DgluS71NfRr2IisqqeUtJTBK4VizmM=",
     "shaders/surface-samples.glsl": "sha256-Bmnoa0EUAaJHcVlpsU2OMYr+NHAQPQPLvtQkSarnO9Y=",
-    "shaders/terrain.frag": "sha256-Q/O9ehWqtRjw2b6Fs8S7UrAJqjiRkowdY2V0qRl7dr8=",
+    "shaders/terrain.frag": "sha256-czdAp3i/vpozFwnr8zDbIXufTynY3gBOolk0fPZDBks=",
     "shaders/terrain.vert": "sha256-seqmMQqCOL/d7SQWbNPGlzqdll+1Tccn22fqXPSlDq8=",
     "shaders/triangle-shadows.frag": "sha256-/v45KRO08ZNSxt0qXqmBPZqE2zzoK3t/H2UlVBgQv3c=",
     "shaders/water-functions.glsl": "sha256-5ZmtI2UbPYyvsEufMkX7E1LCbcEjjVyKfWIPwDkRuPo=",
