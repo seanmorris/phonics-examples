@@ -6,6 +6,12 @@ uniform mat4 uViewProjection;
 uniform float uPixelScale, uStarVisibility, uStarAltitude;
 uniform float uStarGain, uTwinkle, uStarTime, uMeteorAge;
 uniform int uMeteorId;
+// The moon hides the stars behind it: its direction and the cosine of its angular radius (both zero with no moon).
+uniform vec3 uMoonDirection;
+uniform float uMoonCosine;
+// How much a bright moon, and the thin cloud of a halo, wash the faint stars out: 0 for none, up to 1.6, across the
+// sky and more in the moon's glare. Bright stars hold out longest.
+uniform float uMoonWash;
 flat out int vMeteor;
 out vec2 vTrail;
 out vec3 vColor;
@@ -80,5 +86,7 @@ void main()
 		gain *= 1.+uTwinkle*mix(.94,.58,height)*wave;
 	}
 	vColor = sqrt(1.0 - exp(-uExposure * gain * tint * (0.10 + 2.0 * magnitude)));
-	vOpacity = visibility(height);
+	float nearMoon = exp(-acos(clamp(dot(ray, uMoonDirection), -1.0, 1.0)) / 0.14);
+	float washed = clamp(uMoonWash * (0.6 * (1.0 - magnitude) + 0.4 * nearMoon), 0.0, 1.0);
+	vOpacity = dot(ray, uMoonDirection) > uMoonCosine ? 0.0 : visibility(height) * (1.0 - washed);
 }

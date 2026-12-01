@@ -4,6 +4,7 @@ namespace TerrainSandbox;
 
 use TerrainPhonics\Camera;
 use TerrainPhonics\Landscape;
+use TerrainPhonics\Water;
 
 /** A pilot for the same F5 airframe the player flies. The car provides a course and a formation station. */
 final class AirPatrol
@@ -14,7 +15,7 @@ final class AirPatrol
 	private const MANEUVER_RATE = 2.;
 	private const TERRAIN_PROBE_SECONDS=.18, DESCENT_HALF_LIFE=.65, FORMATION_HEIGHT=18.;
 	public const ROAD_MEMORY=1.25;
-	private const WRECK_CLEAR_DISTANCE=500.;
+	private const DISABLED_CLEAR_DISTANCE=500.;
 	private const RETURN_FRAMING=.55, FOLLOW_HALF_LIFE=.08, EASE_IN=.14;
 	private const FLASH_HOLD=.16, GLANCE_END=.50; // Seconds since impact.
 	private float $elapsed = 0., $slow = 0., $side = 1., $circleRemaining = 0.;
@@ -168,8 +169,12 @@ final class AirPatrol
 	}
 
 	/** True while the aircraft or its departure needs a new frame. */
-	public function step(float $dt,array $car,callable $eye,float $aspect,Landscape $land,float $water,?array $beforeCar=null): bool
+	public function step(float $dt,array $car,callable $eye,float $aspect,Landscape $land,float|Water $water,
+		?array $beforeCar=null,float $time=0.): bool
 	{
+		// A disabled plane floats on the waves themselves; everything else keeps clear of the mean level.
+		$sea=$water;
+		if($water instanceof Water) $water=$water->level();
 		$this->carImpact=null;
 		$travel=$car['yaw']-$car['drift']; $roadBearing=null;
 		$survey=$this->probeIn<=$dt;
@@ -198,17 +203,18 @@ final class AirPatrol
 		}
 		if($this->phase==='glide' || $this->phase==='slide') {
 			$p=$this->previous=$this->jet->state();
-			$moving=$this->phase==='glide' || $p['speed']>0.;
+			$floating=$this->phase==='slide' && $this->jet->floating($land,$sea,$time);
+			$moving=$this->phase==='glide' || $p['speed']>0. || $floating;
 			if($moving) {
 				$this->elapsed+=$dt;
-				$phase=$this->jet->landUnpowered($dt,$land,$water,$this->phase==='slide',$this->elapsed) ? 'slide' : 'glide';
+				$phase=$this->jet->landUnpowered($dt,$land,$sea,$this->phase==='slide',$this->elapsed,$time) ? 'slide' : 'glide';
 				if($phase!==$this->phase) { $this->phase=$phase; $this->elapsed=0.; }
 			}
 			$next=$this->jet->state();
 			$fading=$this->smoke?->active() ?? false;
 			if($moving || $fading) $this->advanceSeeker($dt,$car,$next,$this->phase,$land,$water,$beforeCar,$eye,$aspect);
-			if($this->phase==='slide' && $next['speed']===0.
-				&& hypot($next['x']-$car['x'],$next['z']-$car['z'])>self::WRECK_CLEAR_DISTANCE && !self::visible($next,$eye(),$aspect)) {
+			if($this->phase==='slide' && ($next['speed']===0. || $floating && hypot($next['vx'],$next['vz'])<.001)
+				&& hypot($next['x']-$car['x'],$next['z']-$car['z'])>self::DISABLED_CLEAR_DISTANCE && !self::visible($next,$eye(),$aspect)) {
 				$this->phase='idle'; $this->elapsed=12.; $this->jet=$this->previous=$this->seeker=$this->smoke=null;
 				return true;
 			}

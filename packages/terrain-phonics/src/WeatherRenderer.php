@@ -75,6 +75,8 @@ final class WeatherRenderer
 	private float $seen = 0.;
 	private array $deck = [], $offset = [], $ground = [], $controls = [];
 	private float $time = 0., $sea = 0.;
+	/** How much the clouds dither, from 0 by day to 1 once the sun is a degree below the horizon. */
+	private float $dither = 0.;
 
 	/**
 	 * Disable weather drawing for the current view.
@@ -114,6 +116,8 @@ final class WeatherRenderer
 
 		$this->time = $time;
 		$this->sea = $sea;
+		$night = max(0., min(1., -$sunY / .01745));
+		$this->dither = $night * $night * (3. - 2. * $night);
 		$this->ground = $weather->ground($time);
 		$flying = $ground !== null ? Fireworks::flying($weather, $time) : [];
 
@@ -554,9 +558,11 @@ final class WeatherRenderer
 	 * @param int $width Render target width in pixels.
 	 * @param int $height Render target height in pixels.
 	 * @param float $exposure Scene exposure for the rendered weather.
+	 * @param ?\Closure $moon Called with the cloud program in use to give it the moon's light; null leaves the deck
+	 * unlit by the moon.
 	 * @return void No value.
 	 */
-	public function draw(Camera $camera, int $width, int $height, float $exposure): void
+	public function draw(Camera $camera, int $width, int $height, float $exposure, ?\Closure $moon = null): void
 	{
 		if(!$this->active) return;
 
@@ -577,7 +583,8 @@ final class WeatherRenderer
 				file_get_contents($root . 'clouds.vert')
 				, str_replace(
 					'// WEATHER'
-					, file_get_contents($root . 'weather.glsl')
+					, file_get_contents($root . 'weather.glsl') . "\n" . file_get_contents($root . 'dither.glsl')
+						. "\n" . file_get_contents($root . 'moon-sky.glsl')
 					, file_get_contents($root . 'clouds.frag')
 				)
 			);
@@ -587,6 +594,10 @@ final class WeatherRenderer
 			glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $matrix);
 			glUniform3f($p->location('uEye'), ...$camera->position);
 			glUniform1f($p->location('uExposure'), $exposure);
+			glUniform1f($p->location('uDither'), $this->dither);
+
+			// The moon lights the deck at night.
+			if($moon) $moon($p);
 
 			// The sheet darkens with the land and glows around the top of each lit strike. A program that never
 			// flashed needs no reset.

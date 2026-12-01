@@ -603,7 +603,8 @@ $engine->start(
 		$wavesChanged = $scene->showsWater() && $session->time !== $lastRenderedTime;
 		$statusPending = $statusPending || $work || $wavesChanged || !$session->paused;
 		$dirty = $dirty || $prepared || $session->dirty || $wavesChanged || $session->weather->moving($session->time,$lastRenderedTime)
-			|| $session->atmosphere->starsMoving($session->time,$lastRenderedTime);
+			|| $session->atmosphere->starsMoving($session->time,$lastRenderedTime)
+			|| ($session->time !== $lastRenderedTime && $session->atmosphere->auroraVisibility() > 0.);
 		$editor = $session->roadEditor;
 		if(($packet = $editor->encodedPacket($session)) !== null) $roadStatus($packet);
 		$mapCamera = $editor->open ? [$viewCamera->position[0], $viewCamera->position[2],

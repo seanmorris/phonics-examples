@@ -1,0 +1,17 @@
+Image Information:
+* title:	FullMoon2010
+* source:	https://commons.wikimedia.org/wiki/File:FullMoon2010.jpg
+* author:	Gregory H. Revera
+* taken:	22 October 2010, Madison, Alabama, USA, through a Celestron 9.25 Schmidt-Cassegrain telescope
+
+Image License:
+* license type:	CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)
+* requirements:	The author must be credited, changes must be indicated, and adaptations must be shared under the same license.
+
+Changes:
+moon.rg8 is the photograph with its background removed, scaled to 256 by 256 pixels, and stored as raw 8-bit
+luminance and alpha, bottom row first. moon.rg8 is licensed under CC BY-SA 3.0.
+
+Credit:
+The moon is based on "FullMoon2010" (https://commons.wikimedia.org/wiki/File:FullMoon2010.jpg) by Gregory H. Revera,
+licensed under CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/).

@@ -403,7 +403,7 @@ foreach([[.02,'KeyD',false,false],[.53,'KeyD',false,false],[1.55,'KeyA',true,fal
 		$previousPose=$shot['pose'] ?? null;
 		if(($patrol['repelled'] ?? false) && $wonAt===null) {
 			$wonAt=$game->demo->duration(); $hitPatrol=$patrol;
-			expect($game->airPatrol->pose(.25)['power']===0.,'The afterburner goes dark on the first interpolated crash frame.');
+			expect($game->airPatrol->pose(.25)['power']===0.,'The afterburner goes dark on the first interpolated frame after the hit.');
 			expect($shot['impact']===[$patrol['pose']['x'],$patrol['pose']['y'],$patrol['pose']['z']] &&
 				$patrol['phase']==='glide' && $patrol['pose']['power']===0. && $game->airPatrol->carImpact===null,'The return bursts on the F5 and cuts its engines.');
 			// The jet has already flown this tick. Compare its new velocity with the displacement up to contact.
@@ -478,7 +478,7 @@ foreach([[.02,'KeyD',false,false],[.53,'KeyD',false,false],[1.55,'KeyA',true,fal
 					$puffs=$puffs || $kind===5.; $streak=$streak || $kind===4.;
 				}
 			} else {
-				expect($state['phase']==='slide' && $p['y']>=.82,'The downed aircraft remains on its belly when the nearby driver looks away.');
+				expect($state['phase']==='slide' && $p['y']>=.82,'The disabled plane remains on its belly when the nearby driver looks away.');
 				if($touch===null) {
 					$flightPath=atan2($prev['vy'],hypot($prev['vx'],$prev['vz']));
 					expect($flightPath<0. && $prev['pitch']-$flightPath>deg2rad(15.) && $p['pitch']>deg2rad(12.),
@@ -492,10 +492,10 @@ foreach([[.02,'KeyD',false,false],[.53,'KeyD',false,false],[1.55,'KeyA',true,fal
 			'The powerless aircraft sheds separate puffs with the exhaust streak off, flares, slides and stops.');
 		$fast['x']=$p['x']; $fast['z']=$p['z']+650.; $watch->position=[$fast['x'],$p['y'],$fast['z']]; $watch->yaw=0.;
 		$away->step(1/60,$fast,fn()=>$watch,16/9,$land,-10.);
-		expect($away->pose()!==null,'A distant wreck stays as long as the camera can see it.');
+		expect($away->pose()!==null,'A distant disabled plane stays as long as the camera can see it.');
 		$watch->yaw=M_PI;
 		$away->step(1/60,$fast,fn()=>$watch,16/9,$land,-10.);
-		expect($away->pose()===null && $away->snapshot()['repelled'],'A stopped, distant wreck despawns once offscreen.');
+		expect($away->pose()===null && $away->snapshot()['repelled'],'A stopped, distant disabled plane despawns once offscreen.');
 		for($tick=0;$tick<750;$tick++) $away->step(1/60,$fast,fn()=>$watch,16/9,$land,-10.);
 		$fast['x']=$fast['z']=$fast['yaw']=$fast['drift']=0.; $watch->position=[0.,3.,-7.];
 		$fast['speed']=0.; $away->step(1/60,$fast,fn()=>$watch,16/9,$land,-10.);
@@ -1009,13 +1009,13 @@ foreach(['car','ground'] as $object) {
 
 // Match the surge to the first visible puff. Check that it decays before the next cough and does not accumulate.
 foreach([30,60,120] as $hz) {
-	$wreck=new Jet;
-	$wreck->resumeFlight(array_replace($checkpoint['pose'],['x'=>0.,'y'=>25.,'z'=>0.,'yaw'=>0.,'roll'=>.3,
+	$disabled=new Jet;
+	$disabled->resumeFlight(array_replace($checkpoint['pose'],['x'=>0.,'y'=>25.,'z'=>0.,'yaw'=>0.,'roll'=>.3,
 		'pitch'=>0.,'speed'=>80.,'power'=>0.,'vx'=>0.,'vy'=>0.,'vz'=>80.]));
 	$effects=new FlightTrails; $firstPuff=null; $surge=0.;
 	for($i=1;$i<8*$hz;$i++) {
-		$t=$i/$hz; $before=$wreck->state();
-		$touch=$wreck->landUnpowered(1./$hz,$land,-10.,false,$t); $p=$wreck->state();
+		$t=$i/$hz; $before=$disabled->state();
+		$touch=$disabled->landUnpowered(1./$hz,$land,-10.,false,$t); $p=$disabled->state();
 		$effects->step(1./$hz,null,null);
 		$effects->damagedExhaust($before,$p,$t,1./$hz);
 		if($effects->instances()!=='') $firstPuff??=$t;
@@ -1029,30 +1029,30 @@ foreach([30,60,120] as $hz) {
 	$flightPath=atan2($before['vy'],hypot($before['vx'],$before['vz']));
 	expect($before['pitch']-$flightPath>deg2rad(15.) && $p['pitch']>deg2rad(12.),"The nose stays high through touchdown at $hz Hz.");
 	for($i=1;$i<=$hz;$i++) {
-		$touch=$wreck->landUnpowered(1./$hz,$land,-10.,$touch,$t+$i/$hz);
+		$touch=$disabled->landUnpowered(1./$hz,$land,-10.,$touch,$t+$i/$hz);
 		expect($touch,"The aircraft stays in contact as its nose lowers at $hz Hz.");
 	}
-	expect(abs($wreck->state()['pitch'])<deg2rad(1.),"The nose lowers to the surface during the belly slide at $hz Hz.");
+	expect(abs($disabled->state()['pitch'])<deg2rad(1.),"The nose lowers to the surface during the belly slide at $hz Hz.");
 }
 
 // A raised roadbed gives a reproducible canyon wall with a level approach, a steep face and a flat top.
 $cut=new Landscape(['worldSize'=>512,'spacing'=>2.,'heightScale'=>0.,'detailAmplitude'=>0.,'waterLevel'=>-4.]);
 $cut->queue(['type'=>'road','points'=>[[-200,40,10],[200,40,10]],'width'=>60,'shoulder'=>4,'crown'=>0.]); $cut->commit();
 foreach([30,60,120] as $hz) foreach([[.83,0.],[.83,20.],[18.,0.],[85.,0.]] as [$height,$sideSpeed]) {
-	$wreck=new Jet;
-	$wreck->resumeFlight(array_replace($checkpoint['pose'],['x'=>-60.,'y'=>$height,'z'=>-56.,'vx'=>$sideSpeed,
+	$disabled=new Jet;
+	$disabled->resumeFlight(array_replace($checkpoint['pose'],['x'=>-60.,'y'=>$height,'z'=>-56.,'vx'=>$sideSpeed,
 		'vz'=>80.,'vy'=>0.,'speed'=>hypot(80.,$sideSpeed),'power'=>0.,'yaw'=>atan2($sideSpeed,80.),'pitch'=>0.,'roll'=>0.]));
 	$grounded=$height===.83; $highest=$height;
 	for($i=0;$i<12*$hz;$i++) {
-		$grounded=$wreck->landUnpowered(1/$hz,$cut,-4.,$grounded);
-		$p=$wreck->state(); $highest=max($highest,$p['y']);
+		$grounded=$disabled->landUnpowered(1/$hz,$cut,-4.,$grounded);
+		$p=$disabled->state(); $highest=max($highest,$p['y']);
 		if($p['speed']===0.) break;
 	}
-	expect($highest<=$height+.02, "A canyon face cannot lift the wreck at $hz Hz.");
+	expect($highest<=$height+.02, "A canyon face cannot lift the disabled plane at $hz Hz.");
 	if($height===85.) expect($p['z']>70.,'A gliding jet above the rim clears the canyon wall.');
 	else {
 		expect($p['z']<-25. && $p['y']<1. && $p['speed']===0. && $grounded,'A wall strike settles at the foot of the face.');
-		expect($sideSpeed===0. ? abs($p['x']+60.)<.01 : $p['x']>-45., 'Only a glancing strike carries the wreck along the wall.');
+		expect($sideSpeed===0. ? abs($p['x']+60.)<.01 : $p['x']>-45., 'Only a glancing strike carries the disabled plane along the wall.');
 	}
 }
 $cut->close();
@@ -1061,17 +1061,45 @@ $cut->close();
 $canyon=new Session;
 $canyon->input(['actions'=>[['type'=>'generate','preset'=>'canyon','seed'=>'first-light']]],1/60,16/9);
 $ground=$canyon->landscape; $startY=$ground->height(-453.,1933.)+4.;
-$wreck=new Jet;
-$wreck->resumeFlight(array_replace($checkpoint['pose'],['x'=>-453.,'y'=>$startY,'z'=>1933.,'vx'=>-53.,
+$disabled=new Jet;
+$disabled->resumeFlight(array_replace($checkpoint['pose'],['x'=>-453.,'y'=>$startY,'z'=>1933.,'vx'=>-53.,
 	'vz'=>53.,'vy'=>-1.,'speed'=>75.,'power'=>0.,'yaw'=>-M_PI/4,'pitch'=>0.,'roll'=>0.]));
 $grounded=false; $peak=$startY;
 for($i=0;$i<1200;$i++) {
-	$grounded=$wreck->landUnpowered(1/60,$ground,$canyon->water->level(),$grounded);
-	$p=$wreck->state(); $peak=max($peak,$p['y']);
+	$grounded=$disabled->landUnpowered(1/60,$ground,$canyon->water->level(),$grounded);
+	$p=$disabled->state(); $peak=max($peak,$p['y']);
 	if($p['speed']===0.) break;
 }
-expect($peak<$startY+1. && $grounded && $p['speed']===0.,'The wreck settles below the canyon shelf without gaining altitude.');
+expect($peak<$startY+1. && $grounded && $p['speed']===0.,'The disabled plane settles below the canyon shelf without gaining altitude.');
 $canyon->close();
+
+// A disabled plane that comes down on waves floats on them: every belly skid stays on or above the surface under it,
+// it stays down rather than gliding again as a wave falls away, and after it stops it goes on riding the waves.
+$shallows=new Landscape($flat);
+$sea=new TerrainPhonics\Water($shallows->height(0.,0.)+12.,TerrainPhonics\Water::windSea([1,.35],.38,7),1.);
+$disabled=new Jet;
+$disabled->resumeFlight(array_replace($checkpoint['pose'],['x'=>0.,'y'=>$sea->level()+25.,'z'=>0.,'yaw'=>0.,'roll'=>0.,
+	'pitch'=>0.,'speed'=>80.,'power'=>0.,'vx'=>0.,'vy'=>0.,'vz'=>80.]));
+$down=false; $under=0.; $lifts=0; $heights=[];
+for($i=1;$i<=60*40;$i++) {
+	$t=$i/60;
+	$wasDown=$down;
+	$down=$disabled->landUnpowered(1/60,$shallows,$sea,$down,$t,$t);
+	if($wasDown && !$down) $lifts++;
+	if(!$down) continue;
+	$p=$disabled->state();
+	$axes=VehicleModel::basis($p);
+	foreach([[0.,-.83,-2.30],[0.,-.49,-6.27],[0.,-.20,8.],[-4.17,-.48,-2.16],[4.17,-.48,-2.16]] as [$x,$y,$z]) {
+		$px=$p['x']+$axes[0]*$x+$axes[3]*$y+$axes[6]*$z;
+		$pz=$p['z']+$axes[2]*$x+$axes[5]*$y+$axes[8]*$z;
+		$under=max($under,$sea->sample($px,$pz,$t)['height']-($p['y']+$axes[1]*$x+$axes[4]*$y+$axes[7]*$z));
+	}
+	if(hypot($p['vx'],$p['vz'])<.001) $heights[]=$p['y'];
+}
+expect($down && $lifts===0 && $under<.05 && count($heights)>600 && max($heights)-min($heights)>.2
+	&& $disabled->floating($shallows,$sea,$t),
+	'A disabled plane on the waves floats with its belly on the surface and goes on riding them after it stops.');
+$shallows->close();
 
 // Drive over a raised hill with high ground across the pilot's approach. The same escort climbs and rejoins.
 $pilot->resume($checkpoint); $car=$driver; $p=$pilot->pose();

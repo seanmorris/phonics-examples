@@ -373,6 +373,6 @@ void main()
 	#else
 	vec3 aerial = terrainAtmosphere(normalize(vRelative), uEye.y, length(vRelative), lit);
 	#endif
-	color = vec4(terrainToneMap(aerial),alpha);
+	color = vec4(terrainDither(terrainToneMap(aerial), terrainNightDither(uSunDirection.y)),alpha);
 	#endif
 }

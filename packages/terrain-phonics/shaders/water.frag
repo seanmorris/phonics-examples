@@ -78,6 +78,22 @@ vec3 waterFacingNormal(vec3 normal, vec3 view)
 	return normalize(normal + view * max(0.0,0.001 - dot(normal,view)));
 }
 
+// The northern lights' panorama (azimuth across with north in the middle, elevation up from the horizon), how
+// bright its light is in this scene's units (zero without an aurora), and how warm its green is.
+uniform sampler2D uAuroraMap;
+uniform float uAuroraGain, uAuroraWarmth;
+
+vec3 waterAurora(vec3 ray)
+{
+	if(uAuroraGain <= 0. || ray.y <= 0.) return vec3(0.);
+	vec2 at = vec2(atan(ray.x, -ray.z) / 6.28318531 + .5, asin(min(ray.y, 1.)) / 1.57079633);
+	vec3 light = texture(uAuroraMap, at).rgb;
+	float g = light.g;
+	light.r += .22 * uAuroraWarmth * g;
+	light.b = max(light.b - .18 * uAuroraWarmth * g, 0.);
+	return light * uAuroraGain;
+}
+
 vec3 waterEnvironmentReflection(vec3 ray, float altitude, float angularFootprint, vec3 body, float illumination)
 {
 	// Below-horizon water sees an approximate lit water/environment field, not an unlit planet silhouette.
@@ -87,7 +103,13 @@ vec3 waterEnvironmentReflection(vec3 ray, float altitude, float angularFootprint
 	vec3 lower = mix(body,vec3(0.035,0.075,0.11),0.45) * (vec3(illumination) + uNightAmbient);
 	vec3 reflected = mix(lower,upper,smoothstep(-0.12,0.04,ray.y));
 	// Keep the solar disk on the true reflection direction, with its existing pixel-footprint filter.
-	vec3 result = reflected + terrainSolarDisk(ray,altitude,terrainTransmittance(altitude,ray.y),angularFootprint);
+	vec3 result = reflected + terrainSolarDisk(ray,altitude,terrainTransmittance(altitude,ray.y),angularFootprint)
+		+ waterAurora(ray);
+	// The moon and the light around it; ripples break the disc into a glitter path. On screen the disc is close to
+	// white already, but a real moon is far brighter than the night around it, and each glint in the path is a tiny
+	// image of it, so the reflected disc carries six times its displayed brightness.
+	if(ray.y > 0.)
+	result += 6. * terrainMoonDisc(ray, angularFootprint) + terrainMoonScatter(ray);
 	#ifdef TERRAIN_WEATHER
 	if(uDeck.x>0. && ray.y>0.) {
 		vec2 cloud=cloudsOnRay(vWorld,ray);
@@ -154,5 +176,6 @@ void main()
 	// The haze over distant water dims under a heavy deck, as it does over the land.
 	if(uDeck.x>0. && uSunDirection.y>.015) air=deckAir();
 	#endif
-	color = vec4(terrainToneMap(air*terrainAtmosphere(normalize(vRelative),uEye.y,length(vRelative),lit/air)),alpha * wet);
+	vec3 display = terrainToneMap(air*terrainAtmosphere(normalize(vRelative),uEye.y,length(vRelative),lit/air));
+	color = vec4(terrainDither(display, terrainNightDither(uSunDirection.y)),alpha * wet);
 }
