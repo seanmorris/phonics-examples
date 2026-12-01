@@ -2996,8 +2996,9 @@ final class Scene
 
 			$this->scalar($this->starsProgram, 'uExposure', $environment['exposure']);
 			$this->scalar($this->starsProgram, 'uAirLayerCount', $environment['airLayerCount']);
-			$this->vector($this->starsProgram, 'uMoonDirection', $this->atmosphere->moon()['direction']);
-			$this->scalar($this->starsProgram, 'uMoonCosine', cos($environment['angularRadius']));
+			$moon = $this->atmosphere->moon();
+			$this->vector($this->starsProgram, 'uMoonDirection', $moon['direction']);
+			$this->scalar($this->starsProgram, 'uMoonCosine', cos($moon['angularRadius']));
 			// A bright moon high in the sky washes out the faint stars, and the thin cloud of a halo hides most of them.
 			$this->scalar($this->starsProgram, 'uMoonWash', min(1.6, .85 * ($this->atmosphere->moonlight() - .35) / .65
 				+ .9 * min(1., $this->atmosphere->moonLook()[1] * .01)));
@@ -3524,9 +3525,9 @@ final class Scene
 	{
 		$moon = $this->atmosphere->moon();
 		[$glow, $halo] = $this->atmosphere->moonLook();
-		$gain = $moon['direction'][1] < -.05 ? 0. : .35 + 3.65 * $environment['nightVisibility'];
+		$gain = $moon['direction'][1] + $moon['angularRadius'] < $this->moonHorizon ? 0. : .35 + 3.65 * $environment['nightVisibility'];
 		$this->vector($program, 'uMoon', $moon['direction']);
-		glUniform4f($program->location('uMoonLight'), $moon['lit'], $gain, 2. * sin(.5 * $environment['angularRadius']),
+		glUniform4f($program->location('uMoonLight'), $moon['lit'], $gain, 2. * sin(.5 * $moon['angularRadius']),
 			$glow * .01 * (.5 + .5 * $environment['haze']));
 		$this->scalar($program, 'uMoonHalo', $halo * .01);
 		$this->vector($program, 'uMoonAir', $this->moonAir[1]);
@@ -3548,7 +3549,7 @@ final class Scene
 		$key = round($altitude / 5.) . ':' . round($up * 2000.);
 
 		if($key !== $this->moonAir[0])
-		$this->moonAir = [$key, $up < -.05 ? [0., 0., 0.] : $this->atmosphere->transmittance($altitude, $up, 32)];
+		$this->moonAir = [$key, $this->atmosphere->transmittance($altitude, $up, 32)];
 
 		$radius = $environment['planetRadius'];
 		$this->moonHorizon = -sqrt(max(0., 1. - ($radius / ($radius + max(0., $altitude))) ** 2));
@@ -3570,7 +3571,7 @@ final class Scene
 	{
 		$moon = $this->atmosphere->moon();
 
-		if($moon['direction'][1] < -.05) return;
+		if($moon['direction'][1] + $moon['angularRadius'] < $this->moonHorizon) return;
 
 		$root = dirname(__DIR__) . '/shaders/';
 		$build = fn(string $fragment): Program => new Program(
@@ -3583,7 +3584,7 @@ final class Scene
 			)
 		);
 		$matrix = $camera->viewProjection($width, $height);
-		$radius = 2. * sin(.5 * $environment['angularRadius']);
+		$radius = 2. * sin(.5 * $moon['angularRadius']);
 		$gain = .35 + 3.65 * $environment['nightVisibility'];
 		$set = function(Program $p, float $extent) use($camera, $width, $height, $environment, $matrix, $moon, $radius, $gain): void {
 			$p->use();

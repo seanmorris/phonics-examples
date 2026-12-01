@@ -229,6 +229,11 @@ void terrainIntegrateAtmosphere(vec3 direction, float eyeAltitude, float distanc
 	transmittance = terrainAtmosphereAttenuation(opticalDepth) * exp(-airDepth);
 }
 
+vec3 terrainSolarRadiance(vec3 transmittance, float chordRadius)
+{
+	return transmittance * uSunIntensity / (TERRAIN_PI * chordRadius * chordRadius);
+}
+
 vec3 terrainSolarDisk(vec3 ray, float altitude, vec3 transmittance, float angularFootprint)
 {
 	bool ground;
@@ -249,7 +254,7 @@ vec3 terrainSolarDisk(vec3 ray, float altitude, vec3 transmittance, float angula
 		float area = inner * inner + inner * width + 0.3 * width * width;
 		coverage = (1.0 - smoothstep(inner,outer,length(ray - uSunDirection))) * radius * radius / area;
 	}
-	return transmittance * coverage * uSunIntensity / (TERRAIN_PI * radius * radius);
+	return coverage * terrainSolarRadiance(transmittance, radius);
 }
 
 vec3 skyRadiance(vec3 ray, float altitude, float angularFootprint, bool includeSolarDisk)

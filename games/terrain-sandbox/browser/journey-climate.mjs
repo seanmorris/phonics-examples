@@ -8,6 +8,8 @@ const labels = {
 	, starTwinkle: 'Star twinkle · %'
 	, shootingStars: 'Shooting stars / min'
 
+	, diskSize: 'Sun and moon size · %'
+	, horizonMagnification: 'Extra size at horizon · %'
 	, moonPhase: 'Moon phase · days since new moon'
 	, moonGlow: 'Moon glow · %'
 	, moonHalo: 'Moon halo · %'

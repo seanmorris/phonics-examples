@@ -89,12 +89,14 @@ $arrivals=JourneyClimate::checkedArrivals($arrivals,$net);
 checkClimate($copy->entrance('D',$net,$arrivals)['kind']==='none','Saved rejoin remembers the other arm.');
 $session=new Session(JourneyRoad::recipe('coast',['canyon'],$span));
 $month=Atmosphere::SYNODIC_MONTH;
-$waning=['moonPhase'=>$month-1.,'moonGlow'=>40.,'moonHalo'=>0.,'aurora'=>0.,'auroraSkyDim'=>20.,'auroraWarmth'=>10.,'elevation'=>-47.]+$clear;
-$waxing=['moonPhase'=>1.,'moonGlow'=>160.,'moonHalo'=>80.,'aurora'=>150.,'auroraSkyDim'=>80.,'auroraWarmth'=>70.,'elevation'=>-25.]+$rain;
+$waning=['diskSize'=>50.,'horizonMagnification'=>20.,'moonPhase'=>$month-1.,'moonGlow'=>40.,'moonHalo'=>0.,'aurora'=>0.,'auroraSkyDim'=>20.,'auroraWarmth'=>10.,'elevation'=>-47.]+$clear;
+$waxing=['diskSize'=>150.,'horizonMagnification'=>100.,'moonPhase'=>1.,'moonGlow'=>160.,'moonHalo'=>80.,'aurora'=>150.,'auroraSkyDim'=>80.,'auroraWarmth'=>70.,'elevation'=>-25.]+$rain;
 $direct=['initial'=>$waning,'stages'=>['W'=>[$row(50,$waxing)]]];
 $action=['type'=>'journey-climate','generation'=>$session->generation,'climate'=>$direct];
 $session->camera->position=[$west+.25*$span,40.,0.];
 $session->input(['actions'=>[$action]],0.,1.);
+checkClimate($session->settings['diskSize']===100. && $session->settings['horizonMagnification']===60.,
+	'Both disk settings interpolate along the road.');
 checkClimate(closeClimate($session->atmosphere->moonPhase(),0.) && $session->atmosphere->moonLook()===[100.,40.]
 	&& $session->atmosphere->aurora()===75. && $session->atmosphere->auroraLook()===[50.,40.]
 	&& $session->settings['elevation']===-36.,'All six night controls reach the renderer, crossing new moon at midnight settings.');

@@ -5934,6 +5934,74 @@ test('Lab number arrows stop repeating on mouse release', async({page, browserNa
 	expect(await value()).toBeCloseTo(released + .1);
 });
 
+test('the sun has a solid core and partially covered edge pixels', async({page}) => {
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/);
+
+	for(const width of [640,1280])
+	{
+		await page.setViewportSize({width, height: width * 5 / 8});
+		const doc = fixture();
+		Object.assign(doc.settings, {exposure: .3, haze: .12, azimuth: 180, elevation: 32});
+		doc.camera = {position: [0,300,0], yaw: 0, pitch: 32 * Math.PI / 180};
+		await load(page, doc);
+		const exposure = await field(page, '[data-value="exposure"]');
+
+		// Read the actual sky pass before any canvas or screenshot resampling can soften a hard edge.
+		await canvas(page).evaluate(el => {
+			const gl = el.getContext('webgl2'), draw = gl.drawArrays;
+			window.solarPixels = null;
+
+			gl.drawArrays = function(mode, first, count) {
+				draw.call(this, mode, first, count);
+
+				if(count !== 3 || !gl.getUniformLocation(gl.getParameter(gl.CURRENT_PROGRAM), 'uSkyDim')) return;
+
+				gl.drawArrays = draw;
+				const [, , w, h] = gl.getParameter(gl.VIEWPORT), pixels = new Uint8Array(64 * 64 * 4);
+				gl.readPixels(Math.floor(w/2)-32, Math.floor(h/2)-32, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+
+				const red = pixels.filter((_, i) => i % 4 === 0);
+				const sky = red[0];
+				window.solarPixels = {
+					core: red.filter(r => r >= 250).length
+					, edge: red.filter(r => r > sky + .1 * (255 - sky) && r < 247).length
+				};
+			};
+		});
+
+		await exposure.press('ArrowUp');
+		await page.waitForFunction(() => window.solarPixels);
+		const pixels = await page.evaluate(() => window.solarPixels);
+		expect(pixels.core).toBeGreaterThan(1);
+		expect(pixels.edge).toBeGreaterThan(3);
+	}
+});
+
+test('the Sky tab groups the sun and moon and saves their size sliders', async({page}) => {
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/);
+	await load(page, fixture());
+	const size = await field(page, '[data-value="diskSize"]');
+	const horizon = page.locator('[data-value="horizonMagnification"]');
+
+	await expect(page.locator('#terrain-section-sky h2')).toHaveText([
+		'Sun & Moon', 'Stars', 'Light & Haze', 'Northern Lights', 'Layers'
+	]);
+
+	await expect(size).toHaveValue('100');
+	await expect(horizon).toHaveValue('0');
+	await size.press('End');
+	await horizon.press('End');
+	await expect.poll(async() => (await status(page)).settings.horizonMagnification).toBe(200);
+	const world = await save(page);
+	expect(world.settings).toMatchObject({diskSize: 300, horizonMagnification: 200});
+
+	await load(page, world);
+	await expect(size).toHaveValue('300');
+	await expect(horizon).toHaveValue('200');
+});
+
 test('the Lab remembers visibility of the bottom-left status box', async({page}) => {
 	await page.goto('/games/terrain-sandbox/');
 	const box = page.locator('.terrain-hud');

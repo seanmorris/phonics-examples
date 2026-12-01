@@ -114,7 +114,7 @@ final class Session
 	public float $time = 0;
 	private const SKY_DEFAULTS = ['azimuth' => 125.0, 'elevation' => 35.0, 'haze' => 1.0,
 		'skyColor' => Atmosphere::DEFAULT_SKY_COLOR, 'hazeColor' => Atmosphere::DEFAULT_HAZE_COLOR,
-		'skyLight' => Atmosphere::DEFAULT_SKY_LIGHT] + JourneyClimate::NIGHT_DEFAULTS
+		'skyLight' => Atmosphere::DEFAULT_SKY_LIGHT] + JourneyClimate::SKY_DEFAULTS
 		+ Starfield::DEFAULTS;
 	private const LIMESTONE_SKY = ['azimuth' => 106.0, 'elevation' => 36.0, 'haze' => .7];
 	/** Editor defaults in feet above sea level and optical depth per mile. */
@@ -1847,6 +1847,7 @@ final class Session
 			'circuitGradePreference'=>[0,100], 'circuitCausewayDepth'=>[0,20000],
 			'circuitStartTolerance'=>[0,20000], 'circuitTurnRadius'=>[1,INF],
 			'azimuth' => [0,360],'elevation' => [-90,88],'haze' => [0,5],'exposure' => [.1,4], 'nightGlow' => [0,1],
+			'diskSize' => JourneyClimate::LIGHT['diskSize'], 'horizonMagnification' => JourneyClimate::LIGHT['horizonMagnification'],
 			'skyLight' => [0.,3.], 'aurora' => [0.,200.], 'auroraSkyDim' => [0.,100.], 'auroraWarmth' => [0.,100.], 'moonPhase' => [0.,Atmosphere::SYNODIC_MONTH], 'moonGlow' => [0.,200.], 'moonHalo' => [0.,200.], 'starBrightness'=>[0.,200.], 'starTwinkle'=>[0.,100.], 'shootingStars'=>[0.,60.],
 			'quality' => [.5,2],'grass' => [0,2],'speed' => [5,300],'gateAltitude' => [0.0,400.0],
 			'balloonAltitude' => [12.0,1200.0], 'gateWidth' => [0.0,300.0],'gateHeight' => [0.0,150.0],
@@ -1906,6 +1907,8 @@ final class Session
 			$this->setStars(new Starfield($this->settings['starBrightness'],$this->settings['starTwinkle'],$this->settings['shootingStars']));
 		if($name === 'nightGlow') $this->atmosphere->setNightGlow($value);
 		if($name === 'aurora') $this->atmosphere->setAurora($value);
+		if($name === 'diskSize' || $name === 'horizonMagnification')
+			$this->atmosphere->setDiskSize($this->settings['diskSize'], $this->settings['horizonMagnification']);
 		if($name === 'moonPhase') $this->atmosphere->setMoonPhase($value);
 		if($name === 'moonGlow' || $name === 'moonHalo')
 			$this->atmosphere->setMoonLook($this->settings['moonGlow'], $this->settings['moonHalo']);
@@ -1916,7 +1919,7 @@ final class Session
 		if($name === 'skyLight') $this->atmosphere->setSkyLight($value);
 		if($name === 'exposure') $this->atmosphere->setExposure($value);
 		if($name === 'azimuth' || $name === 'elevation') $this->sun();
-		$this->dirty = $this->dirty || in_array($name,['quality','grass','exposure','nightGlow','aurora','auroraSkyDim','auroraWarmth','moonPhase','moonGlow','moonHalo','haze','azimuth','elevation','clock',
+		$this->dirty = $this->dirty || in_array($name,['quality','grass','exposure','nightGlow','aurora','auroraSkyDim','auroraWarmth','moonPhase','moonGlow','moonHalo','diskSize','horizonMagnification','haze','azimuth','elevation','clock',
 			'skyColor','hazeColor','skyLight'],true);
 	}
 

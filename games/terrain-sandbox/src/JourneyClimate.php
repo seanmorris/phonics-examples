@@ -7,9 +7,11 @@ use TerrainPhonics\{Atmosphere,JoinedTerrain};
 /** A spatial weather timeline. Each named square inherits the last conditions on the road actually taken. */
 final class JourneyClimate
 {
+	public const SKY_DEFAULTS = ['diskSize'=>100., 'horizonMagnification'=>0.] + self::NIGHT_DEFAULTS;
 	public const NIGHT_DEFAULTS = ['moonPhase'=>Atmosphere::DEFAULT_MOON_PHASE, 'moonGlow'=>100., 'moonHalo'=>0.,
 		'aurora'=>0., 'auroraSkyDim'=>0., 'auroraWarmth'=>0.];
 	public const LIGHT = ['skyLight'=>[0,3], 'exposure'=>[.1,4], 'nightGlow'=>[0,1],
+		'diskSize'=>[25,300], 'horizonMagnification'=>[0,200],
 		'moonPhase'=>[0,Atmosphere::SYNODIC_MONTH], 'moonGlow'=>[0,200], 'moonHalo'=>[0,200],
 		'aurora'=>[0,200], 'auroraSkyDim'=>[0,100], 'auroraWarmth'=>[0,100]];
 	private const PERIODS = ['azimuth'=>360., 'heading'=>360., 'moonPhase'=>Atmosphere::SYNODIC_MONTH];
@@ -51,7 +53,7 @@ final class JourneyClimate
 		if(!is_array($state) || !in_array($state['kind'] ?? null,['none','rain','snow'],true))
 			throw new \InvalidArgumentException('Choose a precipitation type.');
 		// Old journey plans carried these controls only in the landscape settings.
-		$state += array_intersect_key($fallback,self::NIGHT_DEFAULTS) + self::NIGHT_DEFAULTS;
+		$state += array_intersect_key($fallback,self::SKY_DEFAULTS) + self::SKY_DEFAULTS;
 		$values=['kind'=>$state['kind']];
 		foreach(self::SKY + self::WEATHER as $k=>[$low,$high]) {
 			$v=$state[$k] ?? null;

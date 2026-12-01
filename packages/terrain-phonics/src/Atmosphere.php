@@ -47,6 +47,7 @@ final class Atmosphere
 	private float $moonPhase = self::DEFAULT_MOON_PHASE;
 	/** The glow and the 22° halo around the moon, in percent of their defaults: 100 and 0. */
 	private float $moonGlow = 100., $moonHalo = 0.;
+	private float $diskSize = 100., $horizonMagnification = 0.;
 	/** The aurora's look in percent: how much sky behind its brightest light dims, and how warm its green is. */
 	private float $auroraSkyDim = 0., $auroraWarmth = 0.;
 	/** Most recently requested transmittance texture; bounded to one resolution per instance. */
@@ -342,6 +343,7 @@ final class Atmosphere
 			'nightVisibility' => $this->nightVisibility()
 			, 'nightAmbient' => $this->nightAmbient()
 			, 'skyAmbient' => $fill
+			, 'angularRadius' => $this->diskRadius($this->parameters['sunDirection'][1])
 		] + $this->parameters + $this->air->uniforms + [
 			'transmittanceSize' => [$this->lut['width'] ?? 0,$this->lut['height'] ?? 0]
 			, 'lutGeneration' => $this->lutGeneration
@@ -403,6 +405,27 @@ final class Atmosphere
 		return $this->aurora > 0. ? $this->nightVisibility() * $this->aurora * .01 : 0.;
 	}
 
+	/** Set the shared disk diameter in percent of its authored value and the extra percent at the horizon. */
+	public function setDiskSize(float $size, float $horizonMagnification): void
+	{
+		if(!is_finite($size) || $size < 25. || $size > 300.
+			|| !is_finite($horizonMagnification) || $horizonMagnification < 0. || $horizonMagnification > 200.)
+			throw new \InvalidArgumentException('Disk size must be 25–300% and horizon magnification 0–200%');
+
+		$this->diskSize = $size;
+		$this->horizonMagnification = $horizonMagnification;
+	}
+
+	/** Apparent angular radius in radians at this body's elevation. Ease out the illusion over the first 15°. */
+	private function diskRadius(float $up): float
+	{
+		$radius = $this->parameters['angularRadius'] * ($this->diskSize * .01);
+		if($this->horizonMagnification === 0.) return $radius;
+
+		$t = 1. - max(0., min(1., $up / sin(deg2rad(15.))));
+		return $radius * (1. + .01 * $this->horizonMagnification * $t * $t * (3. - 2. * $t));
+	}
+
 	/**
 	 * Set the moon's phase.
 	 *
@@ -457,7 +480,7 @@ final class Atmosphere
 	 * 12.2° a day, and 5° toward the pole, so a full moon is opposite the sun, a crescent stays near it, and a new
 	 * moon passes beside it. The sun lights the moon from its own direction.
 	 *
-	 * @return array{direction:array{0:float,1:float,2:float},up:array{0:float,1:float,2:float},right:array{0:float,1:float,2:float},lit:float}
+	 * @return array{direction:array{0:float,1:float,2:float},up:array{0:float,1:float,2:float},right:array{0:float,1:float,2:float},lit:float,angularRadius:float}
 	 * Unit direction from the eye, the disc's up (toward the pole) and right, both across the line of sight, and the
 	 * lit share of the disc from 0 at new to 1 at full.
 	 */
@@ -484,7 +507,8 @@ final class Atmosphere
 			$moon[0] * $up[1] - $moon[1] * $up[0]];
 		$facing = $sun[0] * $moon[0] + $sun[1] * $moon[1] + $sun[2] * $moon[2];
 
-		return ['direction' => $moon, 'up' => $up, 'right' => $right, 'lit' => (1. - $facing) / 2.];
+		return ['direction' => $moon, 'up' => $up, 'right' => $right, 'lit' => (1. - $facing) / 2.,
+			'angularRadius' => $this->diskRadius($moon[1])];
 	}
 
 	/**
@@ -932,9 +956,10 @@ final class Atmosphere
 
 		if(!$extras) return $rgb;
 
-		if(!$ground && $nu >= cos($this->parameters['angularRadius']))
+		$radius = $this->diskRadius($sun[1]);
+		if(!$ground && $nu >= cos($radius))
 		{
-			$disk = $this->parameters['sunIntensity'] / (2 * M_PI * (1 - cos($this->parameters['angularRadius'])));
+			$disk = $this->parameters['sunIntensity'] / (M_PI * (2 * sin(.5 * $radius)) ** 2);
 			$view = $this->attenuation($dr, $dm, $airDepth);
 
 			for($channel = 0; $channel < 3; $channel++) $rgb[$channel] += $view[$channel] * $disk;

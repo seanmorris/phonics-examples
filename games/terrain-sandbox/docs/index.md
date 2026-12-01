@@ -135,6 +135,8 @@ In **Sky → Stars**, **Star brightness** also sets when the first stars appear.
 
 In **Sky → Moon**, **Moon phase** sets the days since new moon: 7.4 is first quarter, 14.8 full and 22.1 last quarter. The moon follows the sun. A full moon rises opposite it, a waxing crescent hangs above the sunset with its lit side toward the sun, and a waning moon is still below the horizon in the evening. By day the moon shows as a pale disc. Moonlight brightens the night: under a full moon well above the horizon the land is as bright as before, and with a crescent, or with the moon down, it darkens to about a third of that. Cloud cover dims the moonlight further. Animate the sun carries the moon with it.
 
+In **Sky → Sun & Moon**, **Sun and moon size** sets both diameters. **Extra size at horizon** adds up to 200% to each disk at its own rise or set and eases out by 15° elevation. The defaults are 100% size and 0% extra. Both settings can also vary along journey weather boundaries.
+
 **Moon glow** sets the haze lit around the moon, and **Haze** strengthens it. **Moon halo** brings in thin, icy high cloud: a milky veil around the moon with a faint ring 22° out, a little warm on its inner edge. The veil hides most of the stars, and a bright moon washes out the faintest ones even without it. The sea breaks the moon's reflection into a glittering path, and still lakes mirror it. At night the moon lights the cloud deck silver, and thin cloud near it glows. The moon settings travel with the saved landscape.
 
 The moon is based on "FullMoon2010" by Gregory H. Revera, licensed under CC BY-SA 3.0.

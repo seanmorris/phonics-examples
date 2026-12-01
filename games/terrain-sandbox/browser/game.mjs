@@ -4226,11 +4226,23 @@ function markup(journeyMarkup, grassMarkup)
 	<p class="terrain-note">Lower fog density to see the bottom in deeper water.</p>
 	</section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-sky" aria-labelledby="terrain-tab-sky" data-tab-panel="sky" hidden>
-	<h2>Sun</h2>
+	<h2>Sun &amp; Moon</h2>
 	${range('Sun azimuth', 'azimuth', 0, 360, .1, 125)}
 	${range('Sun elevation', 'elevation', -90, 88, .1, 35)}
 	<label class="terrain-check"><input data-value="clock" type="checkbox">Animate the sun</label>
-	<h2>Light and haze</h2>
+	${range('Sun and moon size · %', 'diskSize', 25, 300, 1, 100)}
+	${range('Extra size at horizon · %', 'horizonMagnification', 0, 200, 1, 0)}
+	<p class="terrain-note">The horizon boost applies to each disk separately and fades out by 15° elevation. At 100% extra, a rising or setting disk looks twice as wide.</p>
+	${range('Moon phase · days', 'moonPhase', 0, 29.5, .1, 14.8)}
+	${range('Moon glow · %', 'moonGlow', 0, 200, 1, 100)}
+	${range('Moon halo · %', 'moonHalo', 0, 200, 1, 0)}
+	<p class="terrain-note">Days since new moon: 7.4 is first quarter, 14.8 full and 22.1 last quarter. The moon follows the sun: a full moon rises opposite it, and a crescent stays close to it, with its lit side toward the sun. Glow is the haze lit around the moon, stronger in hazier air. Halo is the 22° ring that thin, icy high cloud makes.</p>
+	<h2>Stars</h2>
+	${range('Star brightness · %', 'starBrightness', 0, 200, 1, 100)}
+	${range('Twinkle · %', 'starTwinkle', 0, 100, 1, 0)}
+	${wide(range('Shooting stars · per min', 'shootingStars', 0, 60, 1, 0))}
+	<p class="terrain-note">Brighter stars appear earlier at dusk. Shooting stars are counted across the whole sky.</p>
+	<h2>Light &amp; Haze</h2>
 	${range('Exposure', 'exposure', .1, 4, .1, 1)}
 	${range('Sky light', 'skyLight', 0, 3, .01, 1)}
 	${range('Haze', 'haze', 0, 5, .01, 1)}
@@ -4238,22 +4250,12 @@ function markup(journeyMarkup, grassMarkup)
 	<label class="terrain-control"><span>Sky color</span><input data-value="skyColor" type="color" value="#4b698a"></label>
 	<label class="terrain-control"><span>Haze color</span><input data-value="hazeColor" type="color" value="#ffffff"></label>
 	<p class="terrain-note">Sky color sets the blue overhead and how clear the distance looks. Haze color tints the haze; Haze sets how much. Sky light brightens shaded ground.</p>
-	<h2>Stars</h2>
-	${range('Star brightness · %', 'starBrightness', 0, 200, 1, 100)}
-	${range('Twinkle · %', 'starTwinkle', 0, 100, 1, 0)}
-	${wide(range('Shooting stars · per min', 'shootingStars', 0, 60, 1, 0))}
-	<p class="terrain-note">Brighter stars appear earlier at dusk. Shooting stars are counted across the whole sky.</p>
-	<h2>Moon</h2>
-	${range('Moon phase · days', 'moonPhase', 0, 29.5, .1, 14.8)}
-	${range('Moon glow · %', 'moonGlow', 0, 200, 1, 100)}
-	${range('Moon halo · %', 'moonHalo', 0, 200, 1, 0)}
-	<p class="terrain-note">Days since new moon: 7.4 is first quarter, 14.8 full and 22.1 last quarter. The moon follows the sun: a full moon rises opposite it, and a crescent stays close to it, with its lit side toward the sun. Glow is the haze lit around the moon, stronger in hazier air. Halo is the 22° ring that thin, icy high cloud makes.</p>
-	<h2>Northern lights</h2>
+	<h2>Northern Lights</h2>
 	${range('Northern lights · %', 'aurora', 0, 200, 1, 0)}
 	${range('Sky dim behind the light · %', 'auroraSkyDim', 0, 100, 1, 0)}
 	${range('Warmth · %', 'auroraWarmth', 0, 100, 1, 0)}
 	<p class="terrain-note">Curtains of light hang to the north after dusk. A display builds, surges and fades over about 12 minutes, and now and then an arc drifts overhead. Sky dim darkens the sky behind the brightest light so the green reads cleaner; Warmth leans the green toward yellow.</p>
-	<h2>Atmospheric layers</h2>
+	<h2>Layers</h2>
 	<p class="terrain-note">Layers follow the landform preset until you edit them. Use negative heights below sea level. Haze thins at both boundaries and builds with distance through the layer.</p>
 	<div data-air-list></div><div class="terrain-row"><button type="button" data-air-add disabled>Add atmosphere layer</button>
 	<button type="button" data-air-preset disabled>Use preset layers</button></div>
