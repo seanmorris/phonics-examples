@@ -96,7 +96,7 @@ Both chase cameras keep the horizon level. The Novice camera looks along the jet
 
 Press **V**, press **Y+B** together, or click the right stick to switch between the chase camera and the pilot’s view. The cockpit looks along the nose and rolls with the wings. The winged diamond marks your direction of travel. Pull up and it drops below center while the jet carries forward. Bank into a turn and it shows how far your flight path trails the nose. It settles back to center in steady, straight flight. The tapes flank the central ring. **SPD** shows speed in mph and **ALT** shows feet above the ground or water.
 
-In both chase and cockpit views, the bottom-left minimap turns with the nose. Straight ahead is always up. The corner label shows the compass heading at the top of the map. Its shaded relief follows the terrain, water level and surface colors. Amber diamonds mark balloons, red identifies the selected one and an edge chevron points toward a balloon outside the map. Press **D-pad down** or **N** to zoom out around the vehicle. The wide view narrows as you approach the boundary so terrain fills the square where possible. Press again to return to the local view.
+In both chase and cockpit views, the bottom-left minimap turns with the nose. Straight ahead is always up. The corner label shows the compass heading at the top of the map. Its shaded relief follows the terrain, water level and surface colors. Amber diamonds mark balloons, red identifies the selected one and an edge chevron points toward a balloon outside the map. Click the left stick, tap **D-pad down** or press **N** to change zoom. Outside a race both views follow the aircraft. The wide view narrows as you approach the boundary so terrain fills the square where possible. Press again to return to the local view.
 
 A green triangle just outside the cockpit ring points toward the nearest balloon within 2.5 miles, including one behind the aircraft. The triangle disappears when that balloon enters the circle. The bottom-right radar uses the same heading. An upward triangle marks a balloon above the aircraft, a downward triangle marks one below and a square marks one at the same altitude. **H** opens the Landscape Lab in flight.
 
@@ -108,8 +108,8 @@ Choose **Play → Drive → Spawn beach ball** to drop a striped ball ahead of y
 | --- | --- | --- |
 | Launch a projectile | Space | A |
 | Fire Vulcan tracers | Hold G | Hold X |
-| Toggle minimap | M | Left stick click |
-| Toggle wide-area map | N | D-pad down |
+| Show or hide minimap | M | — |
+| Change minimap zoom | N | Left stick click or D-pad down |
 | Switch view | V | Y+B or right stick click |
 | Cycle balloons | T | D-pad up |
 
@@ -169,7 +169,7 @@ Use **Water color** to tint the surface and underwater haze. Raise **Transparenc
 
 Select **Drive car**, press **C**, or press left on a gamepad's D-pad to start driving. **Play → Drive → Car model** switches between the Ferrari Testarossa, Jaguar XJ220, McLaren F1, SRT Viper GTS, Ford Mustang GT and Toyota Supra A80. You can change cars mid-race and your browser remembers the selection. The sandbox checks the ground below you first, then searches nearby for a dry, gently sloping patch with room to pull away. Graded roads use the same ground surface. If you start over water or a cliff and the search finds nothing, fly closer to land and try again.
 
-The round minimap in the lower left keeps the car's heading at the top. Press **M** or click the left stick to show or hide it. Press **N** or tap **D-pad down** to change the zoom. The speedometer in the lower right reads in mph.
+The round minimap in the lower left keeps the car's heading at the top. Click the left stick, tap **D-pad down** or press **N** to switch zoom. On a circuit, the local view follows your car and the full view shows the entire course as your car moves around it. Press **M** to hide or show the map. The speedometer in the lower right reads in mph.
 
 Above 40 mph the chase camera moves closer to the road. On level ground its position behind the car is 2.25° lower at 80 mph and 4.5° lower from 120 mph onward. The camera looks about 10° below the horizon while parked and 5.4° below it at high speed. It rises again as you slow down. The vertical field of view opens from 60° while parked to about 70° at 30 mph, 77° at 60 mph and 86° at 120 mph. It reaches 90° at the car's 240 mph top speed.
 
@@ -307,7 +307,7 @@ Leave **Start elevation** blank to put the start near the camera, or enter an ab
 
 To cross water, turn on **Allow causeways** before finding the circuit. The search favors dry ground and can raise a paved embankment over water up to **Maximum causeway depth**, which defaults to 98.4 ft. It checks both road edges against the highest configured waves. In **Arctic Meltwater**, keep the preset water level, leave **Start elevation** blank, and choose **Apply dry course** to drive the raised crossings.
 
-The preview shows the route and gate positions. Each circuit section has a collapsible road layer containing its fitted curves. To adjust part of a bend, choose **Place points** and click the curve to add a control point. To lay out your own course, place three or more points in **Roads** and choose **Close loop and create circuit**. A regional course grades a 118 ft road on application. It rounds off short crests and eases the grade through tight bends while carrying natural banks into the turns. The shoulders blend into the surrounding terrain. The road is one terrain edit that **Undo** can remove. Choose **Apply dry course** for the car, or **Apply flooded course** if the loop can hold enough water for the jet ski. On a paved dry circuit, the start/finish and checkpoint posts sit 2.5 ft outside each edge of the pavement. The vertical clearance is 20 ft. Both variants use the same route and checkpoint order. Applying a variant replaces the current gates, sets its water level and moves the camera just before the start. Board the vehicle there and follow the line on the minimap. The amber blip marks the next gate.
+The preview shows the route and gate positions. Each circuit section has a collapsible road layer containing its fitted curves. To adjust part of a bend, choose **Place points** and click the curve to add a control point. To lay out your own course, place three or more points in **Roads** and choose **Close loop and create circuit**. A regional course grades a 118 ft road on application. It rounds off short crests and eases the grade through tight bends while carrying natural banks into the turns. The shoulders blend into the surrounding terrain. The road is one terrain edit that **Undo** can remove. Choose **Apply dry course** for the car, or **Apply flooded course** if the loop can hold enough water for the jet ski. On a paved dry circuit, the start/finish and checkpoint posts sit 2.5 ft outside each edge of the pavement. The vertical clearance is 20 ft. Both variants use the same route and checkpoint order. Applying a variant replaces the current gates, sets its water level and moves the camera just before the start. Board the vehicle there and follow the line on the minimap. The amber blip marks the next gate. On the car or jet ski, click the left stick to switch between the whole circuit and the next stretch of road or water.
 
 For a head-to-head race, apply a dry circuit, then choose **Race CPU** in **Circuit**, **Race**, or the pause menu. Choose **CPU difficulty** before starting. **Hard** uses the original driver. **Normal** brakes earlier and uses straightaway nitrous more sparingly. **Easy** also eases onto the throttle and saves nitrous for corners and crests. A restart keeps the selected level.
 
@@ -325,7 +325,7 @@ Landscape files save the applied variant and both available water levels, so you
 
 ## Use a gamepad
 
-The sandbox reads gamepads that the browser maps to the standard layout, such as Xbox and PlayStation controllers. Browsers report a pad only after you press one of its buttons with the page open. Outside the F5, the D-pad chooses your vehicle: up for the jet, left for the car, right for the watercraft and down for free flight. **Start** pauses, **Back + Y** resets a race and **X** switches the car headlights or fires the F5’s Vulcan. The gamepad keeps working while a panel control has focus, and stops while the page is in the background.
+The sandbox reads gamepads that the browser maps to the standard layout, such as Xbox and PlayStation controllers. Browsers report a pad only after you press one of its buttons with the page open. Use the D-pad to board a vehicle. Press up for the F5, left for the car or right for the watercraft. D-pad down changes map zoom in the car, the F5 and watercraft races. Back + D-pad down returns to free flight. **Start** pauses, **Back + Y** resets a race and **X** switches the car headlights or fires the F5’s Vulcan. The gamepad keeps working while a panel control has focus, and stops while the page is in the background.
 
 ## Start from the front menu
 

@@ -40,6 +40,29 @@ function publish(Session $session): void
 	$session->publishLandscape($candidate);
 }
 
+$course = new TerrainSandbox\Course;
+expect($course->mapFrame(null) === null, 'An empty course uses the exploration map');
+$course->place('start', 'water', 700., 0., -30., 0.);
+$course->place('checkpoint', 'water', 1000., 0., -30., 0.);
+$frame = $course->mapFrame(null);
+expect($frame['center'] == [850., -30.] && $frame['local'] < $frame['full'] / 2,
+	'A gate course has a distinct local view and a full view centered between its gates');
+$course->place('finish', 'water', 1500., 0., 90., 0.);
+expect($course->mapFrame(null)['center'] == [1100., 30.], 'Editing the course updates the chart bounds');
+// A winding course reaches well beyond the gates. Its corners must fit even at a diagonal heading.
+$circuit = new TerrainSandbox\Circuit([[700., -30.], [3200., -80.], [4100., 1600.], [2400., 300.]], 0., null);
+$frame = $course->mapFrame($circuit);
+expect($frame['center'] == [2400., 760.] && $frame['local'] === 800., 'Local coverage stays detailed on a long circuit');
+for($heading = 0.; $heading < 2*M_PI; $heading += M_PI/8) {
+	foreach($circuit->points as [$x, $z]) {
+		$x -= $frame['center'][0]; $z -= $frame['center'][1];
+		$dx = cos($heading)*$x + sin($heading)*$z;
+		$dz = -sin($heading)*$x + cos($heading)*$z;
+		expect(hypot($dx, $dz) <= .405*$frame['full'], 'Every bend clears the circular rim at every heading');
+	}
+}
+expect($course->mapFrame(null)['center'] == [1100., 30.], 'Removing the road restores the gate course view');
+
 $session = new Session(['worldSize' => 256,'heightScale' => 0,'detailAmplitude' => 0]);
 expect($session->landscape->height(0, 0) === 0.0, 'Fixture is flat');
 expect($session->settings['tool'] === 'navigate', 'Default interaction does not accidentally alter terrain');
@@ -561,6 +584,8 @@ expect($drive->mode === 'car' && $drive->carWideMap && !$drive->jetWideMap && $d
 	'D-pad down zooms out the car minimap independently of the jet');
 input($drive, ['actions'=>['pad-down']]);
 expect($drive->mode === 'car' && $drive->carMap && !$drive->carWideMap, 'A second tap restores the car minimap');
+input($drive, ['actions'=>['vehicle-map','vehicle-wide-map','vehicle-wide-map']]);
+expect($drive->carMap && !$drive->carWideMap, 'Zooming twice after hiding the map returns to a visible local view');
 input($drive, ['keys' => ['KeyW'=>true,'KeyD'=>true]]);
 for($i = 0; $i < 60; $i++) $drive->step(1/60);
 $s = $drive->car->state();
@@ -1755,7 +1780,7 @@ expect(end($full)['power'] > .98 && end($slow)['power'] < .01, 'Expert Y and B s
 input($bindings, ['actions'=>['pad-down']]);
 expect($bindings->jetWideMap && $bindings->mode === 'jet', 'D-pad down opens the wide chart in flight');
 input($bindings, ['actions'=>['pad-down','jet-map']]);
-expect(!$bindings->jetMap && !$bindings->jetWideMap, 'Stick click can hide the local chart after closing the wide chart');
+expect(!$bindings->jetMap && !$bindings->jetWideMap, 'The explicit visibility command can hide the jet map');
 $bindings->balloons->place(10,-2000,200,$bindings->landscape,0);
 $bindings->balloons->place(10,-1800,200,$bindings->landscape,0);
 $bindings->balloons->cycle();

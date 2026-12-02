@@ -726,20 +726,28 @@ $engine->start(
 			$car = $session->mode === 'car';
 			$craft = $session->mode === 'craft';
 			$raceGuidance = $events['race']['guidance'] ?? $session->race->showGuidance($session->course);
-			$waterRace = $craft && $raceGuidance && $session->usingFloodedCircuit();
-			$instrumentSize = $car || $craft ? (int)round(min(320, $width*.36, $height*.40)) : null;
+			$waterRace = $session->showsWaterRaceMap($raceGuidance);
 			$frame = $jet || $car || $craft ? ['width'=>$width,'height'=>$height,'vehicle'=>$session->mode,'traffic'=>$traffic] : null;
-			$wide = $jet ? $session->jetWideMap : $car && $session->carWideMap;
+			$wide = $jet ? $session->jetWideMap : ($car || $waterRace) && $session->carWideMap;
 			$showMap = $waterRace || $wide || ($jet ? $session->jetMap : $car && $session->carMap);
+			$instrumentSize = $car || $craft ? (int)round(min(320, $width*.36, $height*.40)) : null;
+			if($showMap && $instrumentSize !== null) {
+				// Leave both 10 px margins and 8 px between the map and the dial, including its nitrous arc.
+				$room = $width * (1 - $hudInset) - 28;
+				$instrumentSize = min($instrumentSize, max(1, (int)floor($room / (2 + ($car ? 9/160 : 0)))));
+			}
 			if($showMap)
 			{
 				$bearing = M_PI-$vehiclePose['yaw']+($jet && cos($vehiclePose['pitch']) < 0 ? M_PI : 0);
 				$position = [$vehiclePose['x'],$vehiclePose['z']];
-				$span = $scene->drawChart($position,$bearing,$wide,$width,$height,
+				$courseMap = $raceGuidance ? $session->circuitMap() : null;
+				$center = $wide && $courseMap ? $courseMap['center'] : $position;
+				$span = $scene->drawChart($center,$bearing,$wide,$width,$height,
 					TerrainAppearance::linear($session->settings['waterColor']),$instrumentSize,
-					$car || $waterRace ? $session->circuitChartSpan() : null, circular: $car);
+					$courseMap['local'] ?? null, circular: $car, fixedSpan: $wide ? ($courseMap['full'] ?? null) : null);
 				if($span !== null)
-					$frame['map'] = ['position'=>$position,'bearing'=>$bearing,'span'=>$span,'size'=>$instrumentSize,'circular'=>$car,
+					$frame['map'] = ['position'=>$center,'vehiclePosition'=>$position,'bearing'=>$bearing,'span'=>$span,'size'=>$instrumentSize,'circular'=>$car,
+						'overview'=>$wide && $courseMap !== null,
 						'journeyGeneration'=>$car && isset($session->landscape->recipe()['join']) ? $session->generation : null,
 						'mileMarkers'=>$journeySigns->mileMarkers(),
 						'showRoute'=>$raceGuidance, 'markers'=>($events['sites'] ?? $session->delivery?->sites()) ?: ($target === null ? [] : [$target])];

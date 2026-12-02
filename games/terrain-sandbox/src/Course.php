@@ -55,6 +55,9 @@ final class Course
 	/** Ids of the water gates for the revision in $waterRevision. */
 	private array $waterIds = [];
 	private int $waterRevision = -1;
+	private int $mapRevision = -1;
+	private ?Circuit $mapCircuit = null;
+	private ?array $mapFrame = null;
 	/** Road posts in world space for the revision in $postsRevision. */
 	private array $posts = [];
 	private int $postsRevision = -1, $signatureRevision = -1;
@@ -353,6 +356,29 @@ final class Course
 	public function count(): int
 	{
 		return ($this->start ? 1 : 0) + count($this->checkpoints) + ($this->finish ? 1 : 0);
+	}
+
+	/** Heading-independent chart coverage of the racing line, or the placed gates on a custom course. */
+	public function mapFrame(?Circuit $circuit): ?array
+	{
+		if($this->mapRevision === $this->revision && $this->mapCircuit === $circuit) return $this->mapFrame;
+		$this->mapRevision = $this->revision;
+		$this->mapCircuit = $circuit;
+		$points = $circuit?->points ?? [];
+		if(!$points && $this->start !== null) {
+			foreach($this->gates(false) as $gate) $points[] = [$gate['x'], $gate['z']];
+		}
+		if(count($points) < 2) return $this->mapFrame = null;
+
+		$xs = array_column($points, 0);
+		$zs = array_column($points, 1);
+		$x = (min($xs) + max($xs)) / 2;
+		$z = (min($zs) + max($zs)) / 2;
+		$radius = 0.;
+		foreach($points as [$px, $pz]) $radius = max($radius, hypot($px - $x, $pz - $z));
+		// Keep the route inside the round rim even when it rotates past the compass and scale.
+		$span = max(1., 2 * $radius / .80);
+		return $this->mapFrame = ['center' => [$x, $z], 'full' => $span, 'local' => min(800., $span / 3)];
 	}
 
 	public function start(): ?array { return $this->start === null ? null : $this->pose($this->start); }

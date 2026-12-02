@@ -92,8 +92,9 @@ final class DemoTape
 			$this->worldBytes += $worldSize;
 			$this->worldKey = $key;
 		}
-		$flags = (int)($s->jetView === 'cockpit') | ((int)($s->mode === 'car' ? $s->carMap : $s->jetMap) << 1)
-			| ((int)($s->mode === 'car' ? $s->carWideMap : $s->jetWideMap) << 2);
+		$surfaceVehicle = $s->mode === 'car' || $s->mode === 'craft';
+		$flags = (int)($s->jetView === 'cockpit') | ((int)($surfaceVehicle ? $s->carMap : $s->jetMap) << 1)
+			| ((int)($surfaceVehicle ? $s->carWideMap : $s->jetWideMap) << 2);
 		$row = [$t,array_key_last($this->worlds),array_search($s->mode,self::MODES,true),$flags,$s->time,
 			$s->settings['azimuth'],$s->settings['elevation'],...$eye->position,$eye->yaw,$eye->pitch,$eye->roll,$eye->fov];
 		if($s->mode === 'craft') [$vehicle['vx'],$vehicle['vy'],$vehicle['vz']] = $vehicle['velocity'];

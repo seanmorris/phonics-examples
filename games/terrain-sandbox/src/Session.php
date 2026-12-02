@@ -1458,9 +1458,15 @@ final class Session
 
 	public function findingCircuit(): bool { return $this->circuitSearch !== null; }
 	public function usingFloodedCircuit(): bool { return $this->circuitVariant === 'flooded'; }
-	public function circuitChartSpan(): ?float
+	public function circuitMap(): ?array
 	{
-		return $this->circuit === null ? null : max(320.,$this->circuit->length*1.15);
+		return $this->course->mapFrame($this->circuit);
+	}
+
+	public function showsWaterRaceMap(?bool $guidance = null): bool
+	{
+		return $this->mode === 'craft' && ($guidance ?? $this->race->showGuidance($this->course))
+			&& ($this->usingFloodedCircuit() || $this->race->state === 'running' || ($this->course->start()['kind'] ?? null) === 'water');
 	}
 
 	/** Freeze the landscape as raced, including the resolved course and the original search request when available. */
@@ -2120,7 +2126,8 @@ final class Session
 		{
 			'pad-rs' => $jet ? 'jet-view' : 'recover-road',
 			'pad-up' => $jet ? 'jet-target' : 'jet',
-			'pad-down' => $jet || $this->mode === 'car' ? 'vehicle-wide-map' : 'fly',
+			'pad-down' => $jet || $this->mode === 'car' || $this->showsWaterRaceMap()
+				? 'vehicle-wide-map' : 'fly',
 			'pad-y' => !$jet && $this->race->state === 'finished' ? 'race-reset' : '',
 			default => $action['type'] ?? ''
 		};
@@ -2568,11 +2575,13 @@ final class Session
 			case 'jet-wide-map':
 				if($jet)
 				{
+					$this->jetMap = true;
 					$this->jetWideMap = !$this->jetWideMap;
 					$this->dirty = true;
 				}
-				elseif($this->mode === 'car')
+				elseif($this->mode === 'car' || $this->showsWaterRaceMap())
 				{
+					$this->carMap = true;
 					$this->carWideMap = !$this->carWideMap;
 					$this->dirty = true;
 				}

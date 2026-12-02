@@ -129,6 +129,22 @@ export function activate({module, canvas, session})
 			ctx.strokeStyle = '#ffd272';
 			ctx.stroke();
 		}
+		else if(chart.showRoute && state?.course?.gates?.length > 1)
+		{
+			// A course made of gates has no surveyed road between them.
+			for(const gate of state.course.gates)
+			{
+				const [x, y] = offset(gate.x, gate.z);
+				if(edgeDistance(x, y) > mid-4) continue;
+				ctx.beginPath();
+				ctx.arc(mid+x, mid+y, 2.5, 0, 2*Math.PI);
+				ctx.fillStyle = '#ffd272';
+				ctx.fill();
+				ctx.lineWidth = 1.5;
+				ctx.strokeStyle = '#162a23';
+				ctx.stroke();
+			}
+		}
 
 		for(const [x, z] of chart.mileMarkers ?? [])
 		{
@@ -159,6 +175,7 @@ export function activate({module, canvas, session})
 			ctx.lineWidth = 1;
 			ctx.strokeStyle = '#bad5b5';
 			ctx.stroke();
+			ctx.restore();
 		}
 		else ctx.strokeRect(.5, .5, size-1, size-1);
 
@@ -166,13 +183,14 @@ export function activate({module, canvas, session})
 		const feet = [10560, 5280, 1320, 500, 100, 50, 10, 1].find(length => length*FOOT <= span/4) ?? 1;
 		const label = feet >= 1320 ? (feet/5280) + ' mi' : feet + ' ft';
 		const bar = feet*FOOT*scale;
-		const headingX = circular ? mid : 11;
-		const headingTop = circular ? Math.round(size*.06) : 1;
-		const barCenter = circular ? mid : size-6-bar/2;
-		const barY = circular ? size-Math.ceil(size*.10) : size-5;
-
+		// On the full circuit put the labels in the unused corners so a turn cannot take the road under them.
+		const centeredLabels = circular && !chart.overview;
 		ctx.font = 'bold 10px monospace';
-		const scaleWidth = circular ? Math.max(bar, ctx.measureText(label).width)+10 : bar+10;
+		const scaleWidth = Math.max(bar, ctx.measureText(label).width)+10;
+		const headingX = centeredLabels ? mid : 11;
+		const headingTop = centeredLabels ? Math.round(size*.06) : 1;
+		const barCenter = centeredLabels ? mid : size-1-scaleWidth/2;
+		const barY = centeredLabels ? size-Math.ceil(size*.10) : size-5;
 		ctx.fillStyle = '#10201edc';
 		ctx.fillRect(headingX-10, headingTop, 20, 15);
 		ctx.fillRect(barCenter-scaleWidth/2, barY-14, scaleWidth, 18);
@@ -257,8 +275,10 @@ export function activate({module, canvas, session})
 			ctx.restore();
 		}
 
+		const [vehicleX, vehicleY] = offset(...(chart.vehiclePosition ?? position));
+		const vehicleFit = Math.min(1, (mid-8)/Math.max(1, edgeDistance(vehicleX, vehicleY)));
 		ctx.save();
-		ctx.translate(mid, mid);
+		ctx.translate(mid+vehicleX*vehicleFit, mid+vehicleY*vehicleFit);
 
 		ctx.beginPath();
 
@@ -315,7 +335,6 @@ export function activate({module, canvas, session})
 			ctx.stroke();
 		}
 
-		if(circular) ctx.restore();
 	};
 
 	return () => {

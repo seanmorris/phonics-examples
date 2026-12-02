@@ -2258,7 +2258,8 @@ final class Clipmap
 		$extent = $this->recipe['worldSize'];
 		$span = self::chartSpan($extent, $position, $bearing, $wide);
 
-		if($fixedSpan !== null) $span = max(1., min($extent, $fixedSpan));
+		// A rotating course overview may need the landscape's entire diagonal.
+		if($fixedSpan !== null) $span = max(1., $wide ? $fixedSpan : min($extent, $fixedSpan));
 		elseif(!$wide && $localView !== null) $span = max(1., min($span, $localView));
 
 		$level = $this->overview;
@@ -2278,7 +2279,7 @@ final class Clipmap
 			if($level['step'] * $localSpan >= $span * 1.5) break;
 		}
 
-		if($fixedSpan !== null && $bearing === 0. && $span < $extent)
+		if(!$wide && $fixedSpan !== null && $bearing === 0. && $span < $extent)
 		{
 			[$level,$localSpan] = $this->editorLevel($position, $span, $level, $localSpan);
 			$p->use();

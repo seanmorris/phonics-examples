@@ -246,6 +246,26 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 	await expect.poll(async() => (await status(page)).cpuRace?.place).toBe(2);
 	expect((await status(page)).car.speed).toBe(0);
 
+	const map = page.locator('.terrain-flight-map');
+	const [mapBox, dialBox] = await Promise.all([map.boundingBox(), page.locator('.terrain-speedometer').boundingBox()]);
+	expect(mapBox.x + mapBox.width + 6).toBeLessThanOrEqual(dialBox.x);
+	const carOffset = () => map.evaluate(el => {
+		const {width} = el, pixels = el.getContext('2d').getImageData(0, 0, width, width).data;
+		let x = 0, y = 0, count = 0;
+		for(let i = 0; i < pixels.length; i += 4) {
+			if(pixels[i] !== 255 || pixels[i+1] !== 252 || pixels[i+2] !== 228 || pixels[i+3] !== 255) continue;
+			x += i/4 % width + .5;
+			y += Math.floor(i/4 / width) + .5;
+			count++;
+		}
+		return Math.hypot(x/count - width/2, y/count - width/2) / width;
+	});
+	await expect.poll(carOffset).toBeLessThan(.02);
+	await view.evaluate(el => el.terrainSandboxDebug.action('vehicle-wide-map'));
+	await expect.poll(carOffset).toBeGreaterThan(.18);
+	await view.evaluate(el => el.terrainSandboxDebug.action('vehicle-wide-map'));
+	await expect.poll(carOffset).toBeLessThan(.02);
+
 	await view.focus();
 	await page.keyboard.down('w');
 
@@ -1192,8 +1212,11 @@ test('F5 cockpit, charge and Vulcan controls work in balloon practice', async({p
 	await expect(map).toBeVisible();
 
 	await setButton(10, true);
-	await expect(map).toBeHidden();
+	await expect.poll(async() => (await status(page)).jetWideMap).toBe(true);
+	await expect(map).toBeVisible();
 	await setButton(10, false);
+	await page.keyboard.press('m');
+	await expect(map).toBeHidden();
 	await page.keyboard.press('m');
 	await expect(map).toBeVisible();
 
@@ -2409,14 +2432,20 @@ test('drive the Testarossa from a dry clearing and switch vehicles', async({page
 
 	const setButton = (n, on) => page.evaluate(([n,on]) => window.testCarButton(n, on), [n,on]);
 	await setButton(10, true);
+	await expect.poll(async() => (await status(page)).carWideMap).toBe(true);
 	await expect(map).toBeVisible();
 	await setButton(10, false);
 	await setButton(13, true);
-	await expect.poll(async() => (await status(page)).carWideMap).toBe(true);
+	await expect.poll(async() => (await status(page)).carWideMap).toBe(false);
+	await expect(map).toBeVisible();
 	expect((await status(page)).mode).toBe('car');
 	await setButton(13, false);
 	await page.keyboard.press('n');
+	await expect.poll(async() => (await status(page)).carWideMap).toBe(true);
+	await setButton(10, true);
 	await expect.poll(async() => (await status(page)).carWideMap).toBe(false);
+	await expect(map).toBeVisible();
+	await setButton(10, false);
 
 	await dial.evaluate(element => {
 		const ctx = element.getContext('2d'), arc = ctx.arc.bind(ctx);
@@ -3123,6 +3152,9 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	const map = page.getByRole('img', {name: 'Heading-up terrain elevation map'});
 	await expect(map).toBeVisible();
 	expect((await map.boundingBox()).width).toBe((await page.locator('.terrain-speedometer').boundingBox()).width);
+	await canvas(page).evaluate(el => el.terrainSandboxDebug.action('pad-down'));
+	await expect.poll(async() => (await status(page)).carWideMap).toBe(true);
+	expect((await status(page)).mode).toBe('craft');
 
 	await expect.poll(() => map.evaluate(element => {
 		const colors = element.getContext('2d').getImageData(0, 0, element.width, element.height).data;
