@@ -59,10 +59,21 @@ final class FrontMenu
 	/** Rows the pointer can reach, as drawn last frame. */
 	private array $hits = [];
 	private array $size = [1280, 720];
+	/** The cars, and the levels from MenuLevels::read(): 'circuits' and 'journeys'. */
 	private array $cars = [], $tracks;
-	/** Inputs for the session and a car choice for the app, taken once each. */
+	/** What each level's save says about it, by file, from MenuLevels::describe(). Empty for a save that will not read. */
+	private array $described = [];
+	/**
+	 * Each level's picture, by file: the 'relief' that builds it, the latest block as 'data' and its 'ranges', the
+	 * 'mesh' once uploaded, whether newer data is 'fresh' and waits for upload, and when it was last 'shown'.
+	 */
+	private array $pictures = [];
+	/** How many pictures are kept. Each holds about a megabyte here and another on the graphics card. */
+	private const PICTURES = 8;
+	/** Inputs for the session, and a car choice and the level's rivals for the app, taken once each. */
 	private array $pending = [];
 	private ?string $chosenCar = null;
+	private ?array $chosenRivals = null;
 	private ?MenuLaunch $launch = null;
 	private int $settle = 0;
 	private ?MenuArt $art = null;
@@ -77,14 +88,14 @@ final class FrontMenu
 	public function __construct(mixed $page, array $catalog)
 	{
 		$this->page = $page;
-		$this->tracks = json_decode(file_get_contents(dirname(__DIR__) . '/assets/menu/tracks.json'), true, flags: JSON_THROW_ON_ERROR);
+		$this->tracks = MenuLevels::read(dirname(__DIR__) . '/assets');
 
 		foreach($catalog as $id => $car)
 		{
 			$full = strtoupper((string)($car['name'] ?? $id));
 			// The name as the catalog writes it is what a screen reader hears.
 			$this->cars[] = ['id' => $id, 'name' => self::SHORT[$id] ?? $full, 'full' => $full, 'said' => (string)($car['name'] ?? $id),
-				'by' => isset($car['author']) ? strtoupper($car['author']) : null];
+				'by' => isset($car['author']) ? strtoupper($car['author']) : null, 'paint' => is_string($car['paint'] ?? null) ? $car['paint'] : null];
 		}
 	}
 
@@ -143,6 +154,18 @@ final class FrontMenu
 		return $car;
 	}
 
+	/**
+	 * The rivals of the level a race started on, for the app to dress. Returned once.
+	 * @return list<array{car: ?string, paint: ?string, tint: ?string}>|null One entry for each rival, with null for
+	 *         whatever the level leaves to the game. An empty list for a race without rivals.
+	 */
+	public function takeRivals(): ?array
+	{
+		[$rivals, $this->chosenRivals] = [$this->chosenRivals, null];
+
+		return $rivals;
+	}
+
 	private function go(string $screen, int $focus = 0): void
 	{
 		$this->screen = $screen;
@@ -173,8 +196,8 @@ final class FrontMenu
 		$wrap = static fn(int $value, int $count): int => ($value + $by + $count) % $count;
 		match($row) {
 			'car' => $this->car = $wrap($this->car, count($this->cars)),
-			'track' => $this->event === 'journey' ? $this->route = $wrap($this->route, count($this->tracks['journeys']))
-				: $this->track = $wrap($this->track, count($this->tracks['circuits'])),
+			'track' => $this->event === 'journey' ? $this->route = $wrap($this->route, max(1, count($this->tracks['journeys'])))
+				: $this->track = $wrap($this->track, max(1, count($this->tracks['circuits']))),
 			'laps' => $this->laps = $wrap($this->laps, count(self::LAPS)),
 			'rival' => $this->rival = $wrap($this->rival, count(self::RIVALS)),
 			default => null,
@@ -190,14 +213,19 @@ final class FrontMenu
 		if($this->screen === 'select')
 		{
 			if($row !== 'start') { $this->move(1); return; }
+			$track = $this->choice();
+
+			if(!isset($track['file'])) { $this->message = 'NO TRACKS TO RACE ON'; $this->flash = $this->clock; return; }
+
 			$this->chosenCar = $this->cars[$this->car]['id'];
 			$rival = array_keys(self::RIVALS)[$this->rival];
-			$track = $this->choice();
-			// A track that ships with a save loads its surveyed road instead of surveying again.
-			$save = isset($track['save']) ? ['save' => dirname(__DIR__) . '/assets/menu/' . $track['save']] : [];
-			$this->launch = new MenuLaunch($save + ($this->event === 'journey'
-				? ['event' => 'journey'] + array_intersect_key($track, ['west' => 1, 'destinations' => 1])
-				: ['event' => 'circuit', 'preset' => $track['preset'], 'laps' => self::LAPS[$this->laps], 'rival' => $rival === '' ? null : $rival]));
+			// The level says who the rivals are. With none of its own it gets one of the game's choosing, and a
+			// level that lists no rivals is raced alone whatever the selector says.
+			$rivals = $this->event === 'journey' || $rival === '' ? [] : array_slice($track['rivals'] ?? [['car' => null, 'paint' => null, 'tint' => null]], 0, Session::MAX_RIVALS);
+			$this->chosenRivals = $rivals;
+			// The level is a sandbox save with its road already surveyed, so starting it is a load.
+			$this->launch = new MenuLaunch(['save' => $track['file']] + ($this->event === 'journey' ? ['event' => 'journey']
+				: ['event' => 'circuit', 'laps' => self::LAPS[$this->laps], 'rival' => $rivals ? $rival : null, 'rivals' => count($rivals)]));
 			$this->settle = self::SETTLE;
 			$this->message = '';
 			$session->paused = false;
@@ -272,6 +300,9 @@ final class FrontMenu
 
 		// A race agreed in the lobby starts without the menu.
 		if($session->trial !== null) { $session->paused = false; $this->hide(); return true; }
+
+		if($this->screen !== 'lobby') $this->buildPictures($elapsed);
+
 		$down = [];
 		foreach(['up', 'down', 'left', 'right', 'confirm', 'back'] as $i => $name)
 			if(!empty($frame['buttons'][$name]) || (is_numeric($pad[$i] ?? null) && $pad[$i] >= .5)) $down[$name] = true;
@@ -351,10 +382,84 @@ final class FrontMenu
 		($this->page)('announce:' . $text);
 	}
 
+	/**
+	 * A level with what its save says about it. A save is read the first time its level is wanted. One that will
+	 * not read shows as a level without a picture.
+	 */
+	private function level(bool $journey, int $index): ?array
+	{
+		$level = $this->tracks[$journey ? 'journeys' : 'circuits'][$index] ?? null;
+
+		if($level === null) return null;
+
+		if(!isset($this->described[$level['file']]))
+		{
+			try { $this->described[$level['file']] = MenuLevels::describe($level, $journey); }
+			catch(\Throwable) { $this->described[$level['file']] = []; }
+		}
+
+		return $level + $this->described[$level['file']] + ['miles' => 0., 'first' => '', 'landscapes' => 1];
+	}
+
 	/** The chosen circuit, or the chosen journey on the journey screen. */
 	private function choice(): array
 	{
-		return $this->event === 'journey' ? $this->tracks['journeys'][$this->route] : $this->tracks['circuits'][$this->track];
+		$journey = $this->event === 'journey';
+
+		return $this->level($journey, $journey ? $this->route : $this->track) ?? ['name' => 'NO TRACKS', 'miles' => 0., 'first' => '', 'landscapes' => 0];
+	}
+
+	/**
+	 * Work on the picture of the level being shown, then on those either side of it, so stepping through the
+	 * levels finds each picture ready. It starts as soon as the menu is up, before the selection screen is reached.
+	 * Six tenths of each frame goes to it: 10 ms at sixty frames a second, and up to 120 ms when frames come far
+	 * apart, as they do in a window that is covered.
+	 */
+	private function buildPictures(float $elapsed): void
+	{
+		$journey = $this->event === 'journey';
+		$levels = $this->tracks[$journey ? 'journeys' : 'circuits'];
+		$count = count($levels);
+
+		if(!$count) return;
+
+		$at = $journey ? $this->route : $this->track;
+		$deadline = hrtime(true) + (int)(max(6., min(120., $elapsed * 600.)) * 1e6);
+
+		foreach(array_unique([$at, ($at + 1) % $count, ($at - 1 + $count) % $count]) as $index)
+		{
+			$level = $this->level($journey, $index);
+
+			if(!isset($level['picture'])) continue;
+
+			$file = $level['file'];
+
+			$this->pictures[$file] ??= ['relief' => new MenuRelief($level['picture']), 'data' => null, 'ranges' => [], 'mesh' => null, 'fresh' => false, 'shown' => $this->clock];
+
+			if($index === $at) $this->pictures[$file]['shown'] = $this->clock;
+
+			$relief = $this->pictures[$file]['relief'];
+
+			if($relief->finished()) continue;
+
+			$block = $relief->advance(max(0., ($deadline - hrtime(true)) / 1e6));
+
+			if($block !== null) [$this->pictures[$file]['data'], $this->pictures[$file]['ranges'], $this->pictures[$file]['fresh']] = [$block[0], $block[1], true];
+
+			// One picture at a time: the nearest is finished before the next is begun.
+			if(!$relief->finished()) break;
+		}
+
+		// Let go of the pictures looked at longest ago.
+		while(count($this->pictures) > self::PICTURES)
+		{
+			$stale = null;
+
+			foreach($this->pictures as $file => $picture) if($stale === null || $picture['shown'] < $this->pictures[$stale]['shown']) $stale = $file;
+
+			$this->pictures[$stale]['mesh']?->close();
+			unset($this->pictures[$stale]);
+		}
 	}
 
 	/** How far a part of the current screen has come in, 0 to 1, with later parts a little behind. */
@@ -484,6 +589,72 @@ final class FrontMenu
 	}
 
 	/**
+	 * Who the level's rivals are, as the app will dress them: the car and the color each one races in.
+	 * @param array $track The chosen circuit.
+	 * @return list<array{string, array{float,float,float}}> A short car name and an sRGB paint color for each rival.
+	 */
+	private function rivals(array $track): array
+	{
+		$byId = array_column($this->cars, null, 'id');
+		$player = $this->cars[$this->car]['id'];
+		$rgb = static fn(string $hex): array => [hexdec(substr($hex, 1, 2)) / 255, hexdec(substr($hex, 3, 2)) / 255, hexdec(substr($hex, 5, 2)) / 255];
+		$field = [];
+
+		// A level that names no rivals gets one of the game's choosing.
+		foreach(array_slice($track['rivals'] ?? [['car' => null, 'paint' => null]], 0, Session::MAX_RIVALS) as $index => $rival)
+		{
+			$id = MenuLevels::rivalCar(array_keys($byId), $player, $index, $rival['car'] ?? null);
+			$car = $byId[$id] ?? null;
+
+			if($car === null) continue;
+
+			// The level's color for this rival, else the color the player gave that model, else the car's own.
+			$color = isset($rival['paint']) ? $rgb($rival['paint']) : (isset($this->paints[$id]) ? array_slice($this->paints[$id], 4, 3)
+				: ($car['paint'] !== null ? $rgb($car['paint']) : MenuArt::CREAM));
+			$field[] = [$car['name'], $color];
+		}
+
+		return $field;
+	}
+
+	/**
+	 * Show the level's rivals beside the rival selector: a chip in each one's paint and its car's name. When the
+	 * names would not fit, the chips stand alone with a count.
+	 */
+	private function roster(array $track, float $x, float $y, float $k): void
+	{
+		$field = $this->rivals($track);
+
+		if(!$field) return;
+
+		[$size, $chip, $gap, $room] = [12., 13., 12., 318.];
+		$width = $this->art->measure('VS', $size) + $gap;
+
+		foreach($field as [$name]) $width += $chip + 5 + $this->art->measure($name, $size) + $gap;
+
+		$named = $width - $gap <= $room;
+		$this->text('VS', $x, $y, $size, $k, ['align' => 'left', 'alpha' => .8]);
+		$pen = $x + $this->art->measure('VS', $size) + $gap;
+
+		foreach($field as $index => [$name, $color])
+		{
+			// With no names the chips sit closer, and whatever does not fit is left to the count.
+			if(!$named && $pen + $chip > $x + $room - 70) { $this->text('+' . (count($field) - $index), $pen, $y, $size, $k, ['align' => 'left']); return; }
+
+			$this->shape(MenuArt::DISK, $pen + $chip / 2, $y, $chip, $chip, $k, ['color' => $color]);
+			$pen += $chip + 5;
+
+			if($named)
+			{
+				$this->text($name, $pen, $y, $size, $k, ['align' => 'left']);
+				$pen += $this->art->measure($name, $size) + $gap;
+			}
+		}
+
+		if(!$named) $this->text(count($field) . ' RIVALS', $pen + 4, $y, $size, $k, ['align' => 'left']);
+	}
+
+	/**
 	 * The car and track pictures, their selectors, the race settings and Start.
 	 * @param int $carPicture Texture of the car on its turntable.
 	 * @param int $trackPicture Texture of the track's relief.
@@ -506,8 +677,9 @@ final class FrontMenu
 		$row = static fn(string $id): int => (int)array_search($id, $rows, true);
 		$this->button(['id' => 'car', 'index' => $row('car'), 'x' => 367., 'y' => 463., 'w' => 620., 'h' => 50., 'label' => $car['name'], 'focused' => $focus === 'car',
 			'selector' => true, 'size' => 27., 'k' => $this->appear(4)]);
+		// A long name is set smaller, to fit between the selector's arrows.
 		$this->button(['id' => 'track', 'index' => $row('track'), 'x' => 983., 'y' => 463., 'w' => 496., 'h' => 50., 'label' => $track['name'], 'focused' => $focus === 'track',
-			'selector' => true, 'size' => $journey ? 19. : 25., 'k' => $this->appear(5)]);
+			'selector' => true, 'size' => strlen($track['name']) > 22 ? 16. : (strlen($track['name']) > 13 ? 19. : 25.), 'k' => $this->appear(5)]);
 		$this->text($car['by'] === null ? $car['full'] : $car['full'] . ' • MODEL BY ' . $car['by'], 367, 517, 13, $this->appear(6), ['alpha' => .9]);
 		$this->text($journey ? 'STARTS IN ' . $track['first'] . ' • ' . $track['landscapes'] . ' LANDSCAPES' : 'CIRCUIT • ' . number_format($track['miles'], 1) . ' MI',
 			983, 517, $journey ? 13 : 15, $this->appear(6));
@@ -519,6 +691,8 @@ final class FrontMenu
 				'focused' => $focus === 'laps', 'selector' => true, 'size' => 15., 'k' => $this->appear(7), 'border' => 4., 'radius' => 8.]);
 			$this->button(['id' => 'rival', 'index' => $row('rival'), 'x' => 756., 'y' => 562., 'w' => 286., 'h' => 36., 'label' => array_values(self::RIVALS)[$this->rival],
 				'focused' => $focus === 'rival', 'selector' => true, 'size' => 15., 'k' => $this->appear(7.5), 'border' => 4., 'radius' => 8.]);
+
+			if(array_keys(self::RIVALS)[$this->rival] !== '') $this->roster($track, 922., 562., $this->appear(7.5));
 		}
 
 		$this->button(['id' => 'start', 'index' => $row('start'), 'x' => 637., 'y' => 617., 'w' => 540., 'h' => 61., 'label' => $journey ? 'START JOURNEY' : 'START RACE',
@@ -563,11 +737,20 @@ final class FrontMenu
 			// Each model is drawn at its panel's size on the canvas.
 			$size = fn(array $panel): array => [max(16, (int)round(($panel['w'] - 2 * self::INSET) * $this->art->scale())),
 				max(16, (int)round(($panel['h'] - self::HEAD - self::INSET) * $this->art->scale()))];
-			$track = $this->choice();
+			$file = $this->choice()['file'] ?? '';
+
+			// A block that MenuRelief has just finished is uploaded here, where the graphics context is current.
+			if($this->pictures[$file]['fresh'] ?? false)
+			{
+				$this->pictures[$file]['mesh']?->close();
+				$this->pictures[$file]['mesh'] = new BakedMesh('', $this->pictures[$file]['data']);
+				$this->pictures[$file]['fresh'] = false;
+			}
+
 			$pictures = [
 				$this->models->car(dirname(__DIR__) . '/assets/' . $this->cars[$this->car]['id'] . '/mesh.bin.gz', ...$size(self::CAR_PANEL),
 					turn: 2.5 + ($reducedMotion ? 0. : $this->clock * .42), paint: $this->paints[$this->cars[$this->car]['id']] ?? null, glass: $this->glass[$this->cars[$this->car]['id']] ?? null),
-				$this->models->relief(dirname(__DIR__) . '/assets/menu/' . $track['mesh'], $track, ...$size(self::TRACK_PANEL), yaw: .6 + ($reducedMotion ? 0. : $this->clock * .16)),
+				$this->models->relief($this->pictures[$file]['mesh'] ?? null, $this->pictures[$file]['ranges'] ?? [], ...$size(self::TRACK_PANEL), yaw: .6 + ($reducedMotion ? 0. : $this->clock * .16)),
 			];
 		}
 
@@ -600,6 +783,13 @@ final class FrontMenu
 	/** Release the GL objects, as when the context is lost or the game closes. They are made again on the next draw. */
 	public function release(): void
 	{
+		// The pictures keep their data, so they are uploaded again without being rebuilt.
+		foreach($this->pictures as $file => $picture)
+		{
+			$picture['mesh']?->close();
+			[$this->pictures[$file]['mesh'], $this->pictures[$file]['fresh']] = [null, $picture['data'] !== null];
+		}
+
 		$this->models?->close();
 		$this->art?->close();
 		$this->models = $this->art = null;

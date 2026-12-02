@@ -100,6 +100,9 @@ $carModel = 'testarossa';
 $carCatalog = file_get_contents(__DIR__ . '/assets/vehicles/cars.json');
 $carModels = json_decode($carCatalog, true, flags: JSON_THROW_ON_ERROR);
 $paints = []; // Paint colors the player chose, by car ID, as VehicleModel::paint() returns them.
+// The rivals of the level a race was started on from the front menu: for each its car, paint and window tint, any of
+// which may be null. Empty for a race started any other way.
+$levelRivals = [];
 // The color each car shows as on the minimap: its paint, the player's choice or the car's own, as #rrggbb.
 $paintColors = array_map(static fn(array $car): ?string => $car['paint'] ?? null, $carModels);
 // Each car's cabin glass: its tint, the usual near-black until the player chooses one, and where the mesh keeps it.
@@ -214,7 +217,7 @@ $advanceVerification = static function() use ($online,$window,&$verificationTime
 	}
 };
 $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
-	$session, $scene, $carModels, &$carModel, &$paints, &$paintColors, &$glass, &$carLamps, &$models, &$width, &$height, &$dirty, &$generation, &$frameSeconds, &$displayTerrain, &$pendingEdit, &$hiddenGates,
+	$session, $scene, $carModels, &$carModel, &$paints, &$paintColors, &$glass, &$levelRivals, &$carLamps, &$models, &$width, &$height, &$dirty, &$generation, &$frameSeconds, &$displayTerrain, &$pendingEdit, &$hiddenGates,
 	&$heldKeys, &$heldPad, &$menuPad, &$hudInset, &$reducedMotion, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, $readInput, $startSearchTimer, &$lastAuthoringFrame,
 	$pauseMenu, $frontMenu, &$survey, &$surveyId, $journeyAtlas, $atlasResult, $online, $window, $advanceVerification, &$verificationTimer
 ): bool {
@@ -222,7 +225,11 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	$started = hrtime(true);
 	$packet = (string)$readInput();
 	$input = $packet === '' ? [] : json_decode($packet, true, flags: JSON_THROW_ON_ERROR);
-	// A race started from the front menu brings its car with it.
+	// A race started from the front menu brings its level's rivals with it. They last until the menu is back.
+	$chosenRivals = $frontMenu->takeRivals();
+	if($chosenRivals !== null) $levelRivals = $chosenRivals;
+	elseif($frontMenu->shown && !$frontMenu->launching()) $levelRivals = [];
+	// And its car.
 	$selection = $frontMenu->takeCar() ?? $input['values']['carModel'] ?? null;
 	if(is_string($selection) && isset($carModels[$selection]) && $selection !== $carModel)
 	{
@@ -440,7 +447,7 @@ $shadow = null;
 $skidRenderer = null;
 $grass = null;
 $traffic=[];
-$drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates, array $events) use (&$carModel, &$paints, &$paintColors, &$glass, &$traffic, &$lightSources, $gates, $curveSigns, $journeySigns, &$spotLights, &$models, &$tracers, &$shotAlpha, &$shadow, &$skidRenderer, &$width, &$height, &$viewCamera, &$vehiclePose, &$beacon, &$visibleSites, &$grass, &$reducedMotion): void {
+$drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates, array $events) use ($carModels, &$carModel, &$paints, &$paintColors, &$glass, &$levelRivals, &$traffic, &$lightSources, $gates, $curveSigns, $journeySigns, &$spotLights, &$models, &$tracers, &$shotAlpha, &$shadow, &$skidRenderer, &$width, &$height, &$viewCamera, &$vehiclePose, &$beacon, &$visibleSites, &$grass, &$reducedMotion): void {
 	// Grass multiplies the ground the terrain pass drew, so it comes first: signs, shadows and vehicles then cover it.
 	$grassQuality = (int)round($session->settings['grass']);
 	if($grassQuality > 0 && array_filter($styles = $session->grassStyles()))
@@ -477,16 +484,23 @@ $drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates
 	}
 	$rivals = [];
 	if($session->trial !== null && $session->rivalPose !== null)
-		$rivals[] = ['testarossa', $session->rivalPose];
-	$opponent = $events['opponent'] ?? $session->opponentPose($shotAlpha);
-	if($opponent !== null)
-		$rivals[] = [$carModel === 'srt-viper' ? 'testarossa' : 'srt-viper', $opponent];
-	foreach($rivals as [$name, $pose]) {
-		$traffic[] = ['car', $pose['x'], $pose['z'], $paintColors[$name] ?? null];
+		$rivals[] = ['testarossa', $session->rivalPose, []];
+	// A recorded drive holds its one rival. A live race may have several.
+	foreach(isset($events['opponent']) ? [$events['opponent']] : $session->rivalPoses($shotAlpha) as $index => $opponent)
+	{
+		// A level from the front menu says which car each rival drives and how it is painted. Left to the game,
+		// the first takes the Viper, or the Testarossa when the player has the Viper, and the rest follow on.
+		$look = $levelRivals[$index] ?? [];
+		$rivals[] = [TerrainSandbox\MenuLevels::rivalCar(array_keys($carModels), $carModel, $index, $look['car'] ?? null), $opponent, $look];
+	}
+	foreach($rivals as [$name, $pose, $look]) {
+		// A color the level gives a rival is that rival's own. Otherwise a car the player repainted shows that
+		// color wherever its model is drawn.
+		$traffic[] = ['car', $pose['x'], $pose['z'], $look['paint'] ?? $paintColors[$name] ?? null];
 		if(!Car::visibleDuringRecovery($pose['roadHold'] ?? 0., $reducedMotion)) continue;
 		$model = $models[$name] ??= new VehicleModel(__DIR__ . '/assets/' . $name . '/mesh.bin.gz');
-		$model->paint = $paints[$name] ?? null;
-		$model->glass = $glass[$name] ?? null;
+		$model->paint = isset($look['paint']) ? VehicleModel::paint($carModels[$name], $look['paint']) : ($paints[$name] ?? null);
+		$model->glass = isset($look['tint']) ? VehicleModel::glass($carModels[$name], $look['tint']) : ($glass[$name] ?? null);
 		$model->draw($pose, $viewCamera, $session->atmosphere, $session->water, $width, $height);
 	}
 	$projectiles = [];

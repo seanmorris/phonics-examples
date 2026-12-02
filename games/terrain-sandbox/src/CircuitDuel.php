@@ -4,9 +4,16 @@ namespace TerrainSandbox;
 
 use TerrainPhonics\Landscape;
 
-/** A local standing-start opponent. The race system scores its motion just as it scores the human car. */
+/**
+ * A local standing-start opponent. The race system scores its motion just as it scores the human car.
+ *
+ * A race may have several. The first is built with its own driver, which plans the racing line. The rest are built
+ * from the first and share that plan, each with its own place on the road.
+ */
 final class CircuitDuel
 {
+	/** Meters between the rows of a starting grid, and how far each side of the road's middle a car stands. */
+	private const ROW = 9., LANE = 2.25;
 	public readonly Car $car;
 	public readonly Race $race;
 	public readonly RacerMotion $motion;
@@ -20,13 +27,18 @@ final class CircuitDuel
 	private float $nextComparison = 0.;
 	private int $place = 1;
 
-	public function __construct(Circuit $circuit, Course $course, Landscape $land, string $difficulty)
+	/**
+	 * @param self|null $template A rival already in this race. The new one drives its planned line instead of
+	 *        planning the lap again, which is most of the work of setting a rival up.
+	 */
+	public function __construct(Circuit $circuit, Course $course, Landscape $land, string $difficulty, ?self $template = null)
 	{
 		$this->car = new Car;
 		$this->race = new Race;
 		$this->motion = new RacerMotion('car');
-		$this->driver = new CircuitDriver($circuit,$course,$land,$difficulty);
+		$this->driver = $template ? clone $template->driver : new CircuitDriver($circuit,$course,$land,$difficulty);
 		$this->lamps = new CarLamps;
+		if($template) { $this->segments = $template->segments; return; }
 		foreach($circuit->points as $i => [$x,$z]) {
 			[$nextX,$nextZ] = $circuit->points[($i+1)%count($circuit->points)];
 			$dx = $nextX-$x; $dz = $nextZ-$z;
@@ -62,6 +74,53 @@ final class CircuitDuel
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Find places for more rivals on the grid: two to a row, in rows ahead of the first row as far as the start
+	 * line leaves room, then in rows behind it.
+	 * @param array $from The site of a car on the first row, from grid().
+	 * @param int $count How many places are wanted.
+	 * @return list<array> Up to that many sites, nearest the first row first. Fewer where the road gives no dry, clear place.
+	 */
+	public function rows(Car $car, Landscape $land, float $water, array $from, int $count): array
+	{
+		$circuit = $this->driver->circuit;
+		$posts = $this->driver->course->posts();
+		// How far round the lap the first row stands. The lap begins and ends at the start line.
+		$base = 0.; $walked = 0.; $best = INF;
+		foreach($this->segments as [$ax,$az,$dx,$dz,$inverse]) {
+			$t = max(0.,min(1.,(($from[0]-$ax)*$dx+($from[1]-$az)*$dz)*$inverse));
+			$error = ($ax+$t*$dx-$from[0])**2 + ($az+$t*$dz-$from[1])**2;
+			$length = hypot($dx,$dz);
+			if($error < $best) { $best = $error; $base = $walked+$t*$length; }
+			$walked += $length;
+		}
+		// A row ahead keeps a car's length and a little more short of the line.
+		$room = $circuit->length-$base;
+		$ahead = $room < $circuit->length/2 ? max(0,(int)floor(($room-7.)/self::ROW)) : 0;
+		$distances = [];
+		for($row = 1; count($distances) < 2*$count+4 && $row <= 40; $row++) {
+			if($row <= $ahead) { $distances[] = $base+$row*self::ROW; continue; }
+			$back = $base-($row-$ahead)*self::ROW;
+			$distances[] = $back < 0 ? $back+$circuit->length : $back;
+		}
+		// stations() takes its distances in rising order.
+		$order = $distances; sort($order);
+		$found = array_combine(array_map('strval',$order),$circuit->stations($order) + array_fill(0,count($order),null));
+		$sites = [];
+		foreach($distances as $distance) {
+			$station = $found[(string)$distance] ?? null;
+			if($station === null) continue;
+			[$x,$z,$heading] = $station;
+			$dx = cos($heading); $dz = -sin($heading);
+			foreach([-self::LANE,self::LANE] as $side) {
+				$site = $car->checkedSite($land,$water,$x+$side*$dx,$z+$side*$dz,$heading,$posts);
+				if($site) $sites[] = $site;
+				if(count($sites) === $count) return $sites;
+			}
+		}
+		return $sites;
 	}
 
 	public function stage(array $site, Landscape $land, float $water, float $now): void
@@ -115,6 +174,29 @@ final class CircuitDuel
 		$this->parked = false;
 		$this->now = $this->car->state();
 		$this->motion->publish($this->before,$this->now);
+		return true;
+	}
+
+	/**
+	 * Keep this rival and another apart, as collide() keeps a rival and the player apart.
+	 * @param CarContact $pair The contact kept for this pair of rivals from one step to the next.
+	 * @return bool Whether either car was moved.
+	 */
+	public function touch(self $other, CarContact $pair, float $dt, Landscape $land, float $water): bool
+	{
+		if($this->retired || $other->retired) return false;
+		$changed = $pair->step($this->car,$this->before,$this->now,$other->car,$other->before,$other->now,
+			$dt,$land,$water,$this->driver->course->posts());
+		// After sustained rubbing the car behind lifts and takes another line.
+		$follower = $pair->rubbingFollower($this->now,$other->now);
+		if($follower === 0) $this->driver->giveRoom($this->now,$other->now);
+		elseif($follower === 1) $other->driver->giveRoom($other->now,$this->now);
+		if(!$changed) return false;
+		foreach([$this,$other] as $rival) {
+			$rival->parked = false;
+			$rival->now = $rival->car->state();
+			$rival->motion->publish($rival->before,$rival->now);
+		}
 		return true;
 	}
 

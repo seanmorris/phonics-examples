@@ -1,0 +1,6 @@
+{
+  "journeys": [
+    {"file": "prairie-mountain.json.gz", "name": "Prairie to Mountain"},
+    {"file": "canyon-limestone.json.gz", "name": "Canyon to Limestone"}
+  ]
+}

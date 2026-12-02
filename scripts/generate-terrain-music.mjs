@@ -1,4 +1,9 @@
 // Compile the originals' credits, cover pictures and audible playback bounds.
+//
+// The soundtrack is the MP3 files in games/terrain-sandbox/music. Its manifest.json lists them in the order the game
+// plays them, each as a file name or as an object with the file and a title, artist or album to use in place of the
+// file's own tags. A recording the manifest leaves out still plays, after the listed ones, in name order. Add,
+// replace or remove a recording, change the manifest's order, then run this (npm run generate does).
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,8 +26,18 @@ function output(file, bytes)
 	fs.writeFileSync(file, bytes);
 }
 
-for(const name of fs.readFileSync(path.join(media, 'playlist.txt'), 'utf8').trim().split(/\r?\n/))
+const listed = (JSON.parse(fs.readFileSync(path.join(media, 'manifest.json'), 'utf8')).songs ?? [])
+	.map(entry => typeof entry === 'string' ? {file: entry} : entry);
+
+for(const entry of listed)
+	if(typeof entry?.file !== 'string' || !fs.existsSync(path.join(media, entry.file)))
+		throw Error('music/manifest.json lists a recording that is not in the directory: ' + JSON.stringify(entry));
+
+const unlisted = fs.readdirSync(media).filter(name => /\.mp3$/i.test(name) && !listed.some(entry => entry.file === name)).sort();
+
+for(const entry of [...listed, ...unlisted.map(file => ({file}))])
 {
+	const name = entry.file;
 	const file = path.join(media, name);
 
 	const {format,streams} = JSON.parse(
@@ -30,6 +45,10 @@ for(const name of fs.readFileSync(path.join(media, 'playlist.txt'), 'utf8').trim
 	);
 
 	const tags = Object.fromEntries(Object.entries(format.tags ?? {}).map(([k,v]) => [k.toLowerCase(),v.trim()]));
+
+	// What the manifest says about a recording stands in for the file's own tag.
+	for(const key of ['title', 'artist', 'album']) if(typeof entry[key] === 'string' && entry[key].trim()) tags[key] = entry[key].trim();
+
 	const stem = path.parse(name).name;
 	const numbered = /^(\d+)_(.+)$/.exec(stem);
 	const id = numbered?.[1] ?? stem;

@@ -5,8 +5,9 @@ $package = getenv('PHONICS_TERRAIN_ROOT') ?: dirname(__DIR__, 3) . '/packages/te
 require_once $package . '/autoload.php';
 require_once dirname(__DIR__) . '/autoload.php';
 
-use TerrainSandbox\BakedMesh;
 use TerrainSandbox\MenuLaunch;
+use TerrainSandbox\MenuLevels;
+use TerrainSandbox\MenuRelief;
 use TerrainSandbox\Session;
 
 $checks = 0;
@@ -18,8 +19,8 @@ function check(bool $condition, string $message): void
 }
 
 /**
- * Run a launch to its end as the app does: one input a frame, road work between frames, and the prepared land
- * published once the session offers it.
+ * Run a launch to its end as the app does: one input a frame, a refused input handed back to the launch, road work
+ * between frames, and the prepared land published once the session offers it.
  */
 function launch(array $choice): array
 {
@@ -29,7 +30,8 @@ function launch(array $choice): array
 
 	for($i = 0; $i < 60000 && !$launch->done && $launch->error === null; $i++)
 	{
-		$session->input($launch->advance($session, 1 / 60) ?? [], 1 / 60, 16 / 9);
+		try { $session->input($launch->advance($session, 1 / 60) ?? [], 1 / 60, 16 / 9); }
+		catch(Throwable $error) { $launch->rejected($error->getMessage()); }
 		if($session->preparingRoad()) $session->advanceRoadBetweenFrames();
 		$land = $session->takeCandidate();
 		if($land !== null) $session->publishLandscape($land);
@@ -39,99 +41,169 @@ function launch(array $choice): array
 	return [$session, $launch, array_keys($messages)];
 }
 
-// A circuit with a rival ends with both cars on the grid, the laps and pace as chosen.
-[$session, $launch, $messages] = launch(['event' => 'circuit', 'preset' => 'limestone', 'laps' => 3, 'rival' => 'easy']);
-$status = $session->status();
-check($launch->done && $launch->error === null && $launch->world, 'A circuit launch finishes, and asks for the world once paving starts');
-check($session->mode === 'car' && $session->cpuRace() !== null && $session->cpuDifficulty === 'easy' && $status['race']['laps'] === 3,
-	'The player and an easy CPU car are on the grid for three laps');
-check($session->landscape->recipe()['preset'] === 'limestone' && $status['circuit']['active'] !== null, 'The race is on the chosen landscape\'s paved circuit');
-check($messages === ['BUILDING THE LAND', 'SURVEYING THE CIRCUIT', 'PAVING THE ROAD', 'TO THE GRID'], 'The loading screen names each step in order');
-foreach($messages as $message) check(preg_match('/^[A-Z0-9 ]+$/', $message) === 1, 'Loading messages use only letters the menu font has');
-$session->close();
+$assets = dirname(__DIR__) . '/assets';
+$cars = json_decode(file_get_contents($assets . '/vehicles/cars.json'), true, flags: JSON_THROW_ON_ERROR);
+$levels = MenuLevels::read($assets);
+check(count($levels['circuits']) >= 2 && count($levels['journeys']) >= 1, 'The menu has circuits and a journey to offer');
 
-// With no rival the car goes to the start line alone.
-[$session, $launch] = launch(['event' => 'circuit', 'preset' => 'limestone', 'laps' => 1, 'rival' => null]);
-check($launch->done && $session->mode === 'car' && $session->cpuRace() === null && $session->status()['race']['laps'] === 1,
-	'A solo launch boards the car for one lap with no CPU race');
-$session->close();
-
-// A journey builds its joined landscapes and starts the drive.
-[$session, $launch] = launch(['event' => 'journey', 'west' => 'rolling-prairie', 'destinations' => ['mountain']]);
-check($launch->done && $session->mode === 'car' && isset($session->landscape->recipe()['join']), 'A journey launch ends in the car on a joined landscape');
-$session->close();
-
-// A track that ships with a save loads it instead of surveying, and still gets the chosen laps and pace.
-$dir = dirname(__DIR__) . '/assets/menu/';
-$catalog = json_decode(file_get_contents($dir . 'tracks.json'), true, flags: JSON_THROW_ON_ERROR);
-foreach($catalog['circuits'] as $entry)
+// The manifests set the order, and every file they name is there.
+foreach(['circuits', 'journeys'] as $kind)
 {
-	[$session, $launch, $messages] = launch(['event' => 'circuit', 'preset' => $entry['preset'], 'laps' => 5, 'rival' => 'easy', 'save' => $dir . $entry['save']]);
+	$manifest = json_decode(file_get_contents("$assets/$kind/manifest.json"), true, flags: JSON_THROW_ON_ERROR)[$kind];
+	check(array_map(static fn(array $entry): string => "$assets/$kind/" . $entry['file'], $manifest) === array_slice(array_column($levels[$kind], 'file'), 0, count($manifest)),
+		"The $kind come in their manifest's order, each from the file it names");
+	check(count(array_unique(array_column($levels[$kind], 'id'))) === count($levels[$kind]), "Each of the $kind has its own file");
+}
+
+// Every circuit is a save that says how long its lap is and where its road runs, and that starts a race.
+foreach($levels['circuits'] as $index => $level)
+{
+	$about = MenuLevels::describe($level, false);
+	$picture = $about['picture'];
+	check(preg_match('/^[A-Z0-9 ()&!+-]+$/', $level['name']) === 1, $level['name'] . ' uses only letters the menu font has');
+	check($about['miles'] > 1 && count($picture['road']) > 40 && $picture['half'] > 100, $level['name'] . ' shows its road and length');
+	check(is_array($level['rivals']) && count($level['rivals']) >= 1, $level['name'] . ' names its rivals');
+
+	foreach($level['rivals'] as $rival)
+		check(isset($cars[$rival['car']]) && preg_match('/^(#[0-9a-f]{6})?$/', (string)$rival['paint']) === 1 && preg_match('/^(#[0-9a-f]{6})?$/', (string)$rival['tint']) === 1,
+			$level['name'] . ' gives each rival a car from the catalog, and colors as six-digit hex or not at all');
+
+	// The first two also race the CPU. The rest start alone, which is enough to prove each save loads and paves.
+	$rival = $index < 2 ? 'easy' : null;
+	[$session, $launch, $messages] = launch(['event' => 'circuit', 'laps' => 5, 'rival' => $rival, 'save' => $level['file']]);
 	$status = $session->status();
-	check($launch->done && $messages === ['LOADING'], $entry['name'] . ' starts from its save without a survey, under one steady message');
-	check($session->mode === 'car' && $session->cpuRace() !== null && $session->cpuDifficulty === 'easy' && $status['race']['laps'] === 5
-		&& $session->landscape->recipe()['preset'] === $entry['preset'], $entry['name'] . ' loads onto the grid with the chosen laps and rival');
-	check(abs($status['circuit']['length'] / 1609.344 - $entry['miles']) < .06, $entry['name'] . ' loads the circuit the menu shows');
+	check($launch->done && $launch->error === null && $launch->world && $messages === ['LOADING'], $level['name'] . ' starts from its save, under one steady message');
+	check($session->mode === 'car' && ($session->cpuRace() !== null) === ($rival !== null) && $status['race']['laps'] === 5 && $status['circuit']['active'] !== null,
+		$level['name'] . ' loads onto its circuit with the chosen laps' . ($rival ? ' and an easy rival on the grid' : ''));
+	check($rival === null || $session->cpuDifficulty === 'easy', $level['name'] . ' races at the chosen pace');
+	check(abs($status['circuit']['length'] / 1609.344 - $about['miles']) < .06, $level['name'] . ' loads the lap the menu shows');
 	$session->close();
 }
-foreach($catalog['journeys'] as $entry)
+
+// Every journey is a save of joined landscapes that starts the drive.
+foreach($levels['journeys'] as $level)
 {
-	[$session, $launch, $messages] = launch(['event' => 'journey', 'save' => $dir . $entry['save']] + array_intersect_key($entry, ['west' => 1, 'destinations' => 1]));
+	$about = MenuLevels::describe($level, true);
+	check(preg_match('/^[A-Z0-9 ()&!+-]+$/', $level['name'] . $about['first']) === 1 && $about['landscapes'] >= 2, $level['name'] . ' names where it starts and counts its landscapes');
+	check($about['picture']['road'] === [] && !isset($about['picture']['recipe']['join']) && $about['picture']['half'] > 1000, $level['name'] . ' shows the whole of its first landscape');
+	[$session, $launch, $messages] = launch(['event' => 'journey', 'save' => $level['file']]);
 	check($launch->done && $session->mode === 'car' && isset($session->landscape->recipe()['join']) && $messages === ['LOADING'],
-		$entry['name'] . ' starts its drive from its save without building the highway');
+		$level['name'] . ' starts its drive from its save without building the highway');
 	$session->close();
 }
-// A save that will not load is set aside and the track is built from nothing.
+
+// A level with several rivals puts them all on the grid, apart from one another, and they all race.
+[$session, $launch] = launch(['event' => 'circuit', 'laps' => 2, 'rival' => 'normal', 'rivals' => 3, 'save' => $levels['circuits'][1]['file']]);
+$standing = $session->cpuRace();
+$grid = [$session->carView(1.), ...$session->rivalPoses(1.)];
+$apart = INF;
+foreach($grid as $i => $a) foreach($grid as $j => $b) if($i < $j) $apart = min($apart, hypot($a['x'] - $b['x'], $a['z'] - $b['z']));
+check($launch->done && $standing['rivals'] === 3 && count($grid) === 4 && $session->status()['cpuRivals'] === 3 && $standing['countdown'] > 0,
+	'A level with three rivals grids three CPU cars and the player, and holds them for the countdown');
+check($apart > 3.5, 'Every car on the grid has its own place');
+// Ten seconds of the fixed step: three of countdown, then seven of racing.
+for($i = 0; $i < 600; $i++) $session->step(1 / 60);
+$moved = array_map(static fn(array $from, array $to): float => hypot($to['x'] - $from['x'], $to['z'] - $from['z']), array_slice($grid, 1), $session->rivalPoses(1.));
+$standing = $session->cpuRace();
+check(min($moved) > 30 && $standing['countdown'] === 0 && $standing['place'] >= 1 && $standing['place'] <= 4 && $standing['winner'] === null,
+	'After the countdown all three rivals drive off, and the player has a place among the four');
+check(preg_match('/^POS [1-4] OF 4$/', $session->runningClock()['standing']) === 1, 'The race clock counts the whole field');
+$session->input(['actions' => ['cpu-race']], 1 / 60, 16 / 9);
+check($session->cpuRace() === null && $session->rivalPoses(1.) === [], 'Ending the race clears every rival');
+$session->close();
+// More rivals than the game allows are held to its limit.
+[$session, $launch] = launch(['event' => 'circuit', 'laps' => 1, 'rival' => 'easy', 'rivals' => 99, 'save' => $levels['circuits'][0]['file']]);
+check($launch->done && $session->status()['cpuRivals'] === Session::MAX_RIVALS && count($session->rivalPoses(1.)) === Session::MAX_RIVALS,
+	'A level may ask for no more rivals than the game runs');
+$session->close();
+check(MenuLevels::rivalCar(array_keys($cars), 'testarossa', 0, null) === 'srt-viper' && MenuLevels::rivalCar(array_keys($cars), 'srt-viper', 0, null) === 'testarossa'
+	&& MenuLevels::rivalCar(array_keys($cars), 'testarossa', 0, 'mclaren-f1') === 'mclaren-f1' && MenuLevels::rivalCar(array_keys($cars), 'testarossa', 1, 'no-such-car') !== 'testarossa',
+	'A rival drives the car its level names, or one the player is not driving');
+$field = array_map(static fn(int $index): string => MenuLevels::rivalCar(array_keys($cars), 'testarossa', $index, null), range(0, count($cars) - 2));
+check(count(array_unique($field)) === count($cars) - 1 && !in_array('testarossa', $field, true), 'Left to the game, the rivals take different cars');
+
+// A level that cannot start says why and stops.
+[$session, $launch] = launch(['event' => 'circuit', 'laps' => 1, 'rival' => null, 'save' => $assets . '/circuits/no-such-level.json.gz']);
+check($launch->error === 'COULD NOT LOAD THE TRACK' && !$launch->done && $launch->advance($session, 1.) === null, 'A level whose file is missing does not start');
+$session->close();
 $broken = tempnam(sys_get_temp_dir(), 'menu-save');
 file_put_contents($broken, gzencode('{"schema":"something-else"}'));
-$session = new Session;
-$launch = new MenuLaunch(['event' => 'circuit', 'preset' => 'limestone', 'laps' => 2, 'rival' => null, 'save' => $broken]);
-$messages = [];
-for($i = 0; $i < 60000 && !$launch->done && $launch->error === null; $i++)
-{
-	// As the app does: a step the session refuses goes back to the launch.
-	try { $session->input($launch->advance($session, 1 / 60) ?? [], 1 / 60, 16 / 9); }
-	catch(Throwable $error) { $launch->rejected($error->getMessage()); }
-	if($session->preparingRoad()) $session->advanceRoadBetweenFrames();
-	$land = $session->takeCandidate();
-	if($land !== null) $session->publishLandscape($land);
-	$messages[$launch->message] = true;
-}
+[$session, $launch] = launch(['event' => 'circuit', 'laps' => 1, 'rival' => null, 'save' => $broken]);
 unlink($broken);
-check($launch->done && $session->mode === 'car' && isset($messages['SURVEYING THE CIRCUIT']) && $session->status()['race']['laps'] === 2,
-	'A track whose save is unreadable is surveyed and still starts');
+check($launch->error === 'COULD NOT LOAD THE TRACK' && !$launch->done, 'A file that is not a sandbox save does not start');
+$session->close();
+[$session, $launch] = launch(['event' => 'circuit', 'laps' => 1, 'rival' => null, 'save' => $levels['journeys'][0]['file']]);
+check($launch->error === 'THIS TRACK HAS NO CIRCUIT', 'A save without a circuit is not a circuit level');
+$session->close();
+[$session, $launch] = launch(['event' => 'journey', 'save' => $levels['circuits'][0]['file']]);
+check($launch->error === 'THIS ROUTE HAS NO JOURNEY', 'A save without a journey is not a journey level');
+$session->close();
+// A step that takes longer than the launch will wait ends it.
+$launch = new MenuLaunch(['event' => 'circuit', 'laps' => 1, 'rival' => null, 'save' => $levels['circuits'][1]['file']]);
+$session = new Session;
+$session->input($launch->advance($session, 1 / 60) ?? [], 1 / 60, 16 / 9);
+check($launch->error === null && $launch->advance($session, 500.) === null && $launch->error === 'THAT TOOK TOO LONG' && !$launch->done, 'A launch whose step never finishes gives up');
 $session->close();
 
-// A launch that cannot go on says why and stops. Here nothing publishes the paved land, so the grid never comes.
-$launch = new MenuLaunch(['event' => 'circuit', 'preset' => 'limestone', 'laps' => 1, 'rival' => null]);
-$session = new Session;
-for($i = 0; $i < 60000 && $launch->error === null && !$launch->done; $i++)
-	$session->input($launch->advance($session, $launch->world ? 1. : 1 / 60) ?? [], 1 / 60, 16 / 9);
-check($launch->error === 'THAT TOOK TOO LONG' && !$launch->done && $launch->advance($session, 1.) === null, 'A launch whose step never finishes gives up');
+// A developer changes the levels by changing files: the manifest orders and names them, a save it leaves out
+// still shows, and a save may be gzipped or plain.
+$scratch = sys_get_temp_dir() . '/menu-levels-' . getmypid();
+mkdir($scratch . '/circuits', 0777, true);
+mkdir($scratch . '/journeys');
+$save = file_get_contents($levels['circuits'][1]['file']);
+file_put_contents($scratch . '/circuits/zebra.json.gz', $save);
+file_put_contents($scratch . '/circuits/hill-climb_2.json', gzdecode($save));
+file_put_contents($scratch . '/circuits/apple.json.gz', $save);
+file_put_contents($scratch . '/circuits/notes.txt', 'not a level');
+file_put_contents($scratch . '/circuits/manifest.json', json_encode(['circuits' => [
+	['file' => 'zebra.json.gz', 'name' => 'Night Run #2 (long)', 'rivals' => ['mclaren-f1', ['car' => 'srt-viper', 'paint' => 'B01020', 'tint' => '#101418'], ['paint' => 'red'], 7]],
+	'missing.json.gz', ['file' => '../escape.json'], ['name' => 'No file'], ['file' => 'zebra.json.gz', 'name' => 'Listed twice'],
+	['file' => 'apple.json.gz', 'rivals' => []],
+]]));
+$read = MenuLevels::read($scratch);
+check(array_column($read['circuits'], 'id') === ['zebra', 'apple', 'hill-climb_2'] && $read['journeys'] === [],
+	'Listed saves come first in the manifest\'s order, then the rest by name; a missing, repeated or outside file is passed over');
+check(array_column($read['circuits'], 'name') === ['NIGHT RUN 2 (LONG)', 'APPLE', 'HILL CLIMB 2'], 'A level is named by its manifest or its file, in the menu\'s lettering');
+check($read['circuits'][0]['rivals'] === [['car' => 'mclaren-f1', 'paint' => null, 'tint' => null], ['car' => 'srt-viper', 'paint' => '#b01020', 'tint' => '#101418'],
+	['car' => null, 'paint' => null, 'tint' => null]], 'A rival is a car ID or an object; a color that is not six hex digits is dropped');
+check($read['circuits'][1]['rivals'] === [] && $read['circuits'][2]['rivals'] === null, 'A level may list no rivals, or leave them to the game');
+check(MenuLevels::describe($read['circuits'][2], false) == MenuLevels::describe($read['circuits'][0], false), 'A plain save reads the same as a gzipped one');
+[$session, $launch] = launch(['event' => 'circuit', 'laps' => 2, 'rival' => null, 'save' => $read['circuits'][2]['file']]);
+check($launch->done && $session->status()['race']['laps'] === 2, 'A plain save starts a race too');
 $session->close();
-// And here the session never surveys, so there is no circuit to pave.
-$launch = new MenuLaunch(['event' => 'circuit', 'preset' => 'limestone', 'laps' => 1, 'rival' => null]);
-$session = new Session;
-for($i = 0; $i < 10 && $launch->error === null; $i++) $launch->advance($session, 1 / 60);
-check($launch->error === 'NO CIRCUIT FOUND HERE', 'A launch with no circuit to pave says so');
-$session->close();
+array_map('unlink', glob($scratch . '/circuits/*'));
+rmdir($scratch . '/circuits');
+rmdir($scratch . '/journeys');
+rmdir($scratch);
 
-// The baked catalog names real presets, and each relief's draw ranges fit its mesh.
-$dir = dirname(__DIR__) . '/assets/menu/';
-$catalog = json_decode(file_get_contents($dir . 'tracks.json'), true, flags: JSON_THROW_ON_ERROR);
-check(count($catalog['circuits']) >= 2 && count($catalog['journeys']) >= 1, 'The menu has circuits and a journey to offer');
-foreach([...$catalog['circuits'], ...$catalog['journeys']] as $entry)
+// The picture of a level is built in slices: a coarse block first, then the full one, each a mesh BakedMesh reads.
+$fits = static function(array $block, int $samples, bool $road): bool
 {
-	$data = gzdecode(file_get_contents($dir . $entry['mesh']), BakedMesh::MAX_BYTES);
-	$header = unpack('Vvertices/Vindices', $data);
-	check($data !== false && $header['vertices'] <= 65536 && $header['indices'] % 3 === 0, $entry['mesh'] . ' is a mesh BakedMesh can read');
-	foreach(array_intersect_key($entry, ['terrain' => 1, 'edge' => 1, 'road' => 1]) as [$first, $count])
-		check($first >= 0 && $count > 0 && $first + $count <= $header['indices'], $entry['mesh'] . ' has its draw ranges inside its indices');
-	check(preg_match('/^[A-Z0-9 ]+$/', $entry['name'] . ($entry['first'] ?? '')) === 1, $entry['name'] . ' uses only letters the menu font has');
-	foreach([$entry['preset'] ?? $entry['west'], ...($entry['destinations'] ?? [])] as $preset)
-		check(in_array($preset, TerrainPhonics\Recipe::PRESETS, true), $preset . ' is a landscape preset');
+	[$mesh, $ranges] = $block;
+	$header = unpack('Vvertices/Vindices/Vwidth/Vheight', $mesh);
+
+	if(strlen($mesh) !== 16 + 28 * $header['vertices'] + 2 * $header['indices'] + 4 || $header['vertices'] > 65536 || $header['indices'] % 3) return false;
+
+	foreach(array_intersect_key($ranges, ['terrain' => 1, 'edge' => 1, 'road' => 1]) as [$first, $count])
+		if($first < 0 || $count <= 0 || $count % 3 || $first + $count > $header['indices']) return false;
+
+	// The ground and four sides, before any road.
+	return $ranges['terrain'] === [0, 6 * ($samples - 1) ** 2 + 4 * 6 * ($samples - 1)] && isset($ranges['road'], $ranges['edge']) === $road && $ranges['top'] > 0;
+};
+$relief = new MenuRelief(MenuLevels::describe($levels['circuits'][1], false)['picture']);
+$blocks = [];
+$slices = 0;
+for(; !$relief->finished() && $slices < 100000; $slices++) if(($block = $relief->advance(.5)) !== null) $blocks[] = [$slices, $block];
+check(count($blocks) === count(MenuRelief::STAGES) && $relief->finished() && $relief->advance(1.) === null, 'A picture arrives as one block for each stage and then is done');
+foreach(MenuRelief::STAGES as $stage => $samples)
+{
+	check($fits($blocks[$stage][1], $samples, true), "The block of $samples samples a side is a whole mesh with the road drawn over the ground");
+	check((MenuRelief::GRID - 1) % ($samples - 1) === 0, "The $samples samples fall on the full grid, so each is taken once");
 }
-foreach($catalog['circuits'] as $entry) check(isset($entry['road'], $entry['edge']) && $entry['miles'] > 1, $entry['name'] . ' shows its road and length');
+check($blocks[0][0] * 8 < $blocks[2][0] && $blocks[1][0] * 2 < $blocks[2][0] && $slices > 20, 'The coarse blocks come long before the full one, and the work is spread over many slices');
+$whole = (new MenuRelief(MenuLevels::describe($levels['circuits'][1], false)['picture']))->finish();
+check($whole === $blocks[2][1], 'Built in one go, a picture is the same as built in slices');
+check($fits((new MenuRelief(MenuLevels::describe($levels['journeys'][0], true)['picture']))->finish(), MenuRelief::GRID, false), 'A journey\'s picture is its first landscape without a road');
 
 // A typed hex color repaints a car when the catalog says where its own paint is.
 $cars = json_decode(file_get_contents(dirname(__DIR__) . '/assets/vehicles/cars.json'), true, flags: JSON_THROW_ON_ERROR);

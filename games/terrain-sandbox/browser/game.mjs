@@ -3830,7 +3830,7 @@ function markup(journeyMarkup, grassMarkup)
 		, ['black-sand-coast', 'Black Sand Coast']
 
 		, ['yardang-desert', 'Yardang Desert']
-		, ['rice-terraces', 'Rice Terraces']
+		, ['rice-terraces', 'Terrace Farms']
 		, ['boreal-lakes', 'Boreal Lakes']
 		, ['paamayim-nekudotayim', 'Paamayim Nekudotayim']
 	];

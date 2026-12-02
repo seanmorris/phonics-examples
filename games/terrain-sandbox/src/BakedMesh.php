@@ -20,12 +20,13 @@ final class BakedMesh
 
 	/**
 	 * Read and upload one baked mesh.
-	 * @param string $file Path of the .mesh.bin.gz file.
+	 * @param string $file Path of the .mesh.bin.gz file. Ignored when the mesh's bytes are given.
+	 * @param string|null $bytes The unpacked mesh itself, for one built while the game runs.
 	 * @throws \RuntimeException When the file is unreadable or its sizes disagree with its header.
 	 */
-	public function __construct(string $file)
+	public function __construct(string $file, ?string $bytes = null)
 	{
-		$data = gzdecode(file_get_contents($file), self::MAX_BYTES);
+		$data = $bytes ?? gzdecode(file_get_contents($file), self::MAX_BYTES);
 		if($data === false || strlen($data) < 16) throw new \RuntimeException('Cannot read baked mesh');
 		$header = unpack('Vvertices/Vindices/Vwidth/Vheight', $data);
 		$vertexBytes = $header['vertices'] * self::STRIDE;

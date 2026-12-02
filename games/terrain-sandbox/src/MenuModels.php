@@ -9,7 +9,7 @@ use Phonics\Render\Program;
  * car turning on a dark floor in front of the title art's sunset, and a relief block of the chosen track.
  *
  * Both are baked meshes. The car is the one the sandbox drives, lit here by a low sun and a soft light from the
- * viewer's side. The relief comes from scripts/generate-terrain-menu-tracks.php.
+ * viewer's side. The relief is built by MenuRelief while the menu is up.
  */
 final class MenuModels
 {
@@ -465,17 +465,20 @@ GLSL;
 
 	/**
 	 * Draw a relief block seen from above and to one side.
-	 * @param string $file The relief's baked mesh.
-	 * @param array $ranges Its draw ranges from tracks.json: terrain, and edge and road when it has a road.
+	 * @param BakedMesh|null $mesh The block from MenuRelief, or null to draw the backdrop alone until one is ready.
+	 * @param array $ranges Its draw ranges: terrain, and edge and road when it has a road.
 	 * @param float $yaw The angle the viewer has walked round it, in radians.
 	 * @return int The texture holding the picture.
 	 */
-	public function relief(string $file, array $ranges, int $width, int $height, float $yaw): int
+	public function relief(?BakedMesh $mesh, array $ranges, int $width, int $height, float $yaw): int
 	{
 		$previous = glGetIntegerv(GL_FRAMEBUFFER_BINDING);
 		$target = $this->target('relief', $width, $height);
 		$this->open($target);
 		$this->art([.16, 0., .52, .52 * 1672 / 941 * $height / $width], [.55, .40, .72, .55]);
+
+		if($mesh === null) return $this->resolve($target, $previous);
+
 		$pitch = .62; $distance = 3.95; $at = [0., min(.12, $ranges['top'] * .3), 0.];
 		$eye = [$at[0] + sin($yaw) * cos($pitch) * $distance, $at[1] + sin($pitch) * $distance, $at[2] + cos($yaw) * cos($pitch) * $distance];
 		$p = $this->reliefProgram;
@@ -484,7 +487,6 @@ GLSL;
 		glUniform3f($p->location('uEye'), ...$eye);
 		glUniform3f($p->location('uSun'), ...self::unit([-.62, .42, .66]));
 		glUniform1f($p->location('uAlpha'), 1.);
-		$mesh = $this->mesh($file);
 		$mesh->bind();
 		glEnable(GL_DEPTH_TEST);
 		glDepthFunc(GL_LEQUAL);

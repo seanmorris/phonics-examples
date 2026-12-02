@@ -5,74 +5,56 @@ namespace TerrainSandbox;
 /**
  * Takes the sandbox from the front menu's choices to a race under way.
  *
- * Each step is an input the Lab or the pause menu could have sent. A track that ships with a save loads it, which
- * brings the surveyed road with it, then puts the cars on the grid or starts the drive. Without a save, or when the
- * save will not load, the launch builds the landscape, finds its default circuit and paves it, or builds a journey's
- * highway. The launch sends one step, waits for the session to finish the work behind it, then sends the next.
+ * A level is a sandbox save with its road already surveyed. Each step is an input the Lab or the pause menu could
+ * have sent: load the save, apply the chosen laps and pace, then put the cars on the grid or start the drive. The
+ * launch sends one step, waits for the session to finish the work behind it, then sends the next.
  */
 final class MenuLaunch
 {
 	/** Longest any one step may take, in seconds, before the launch gives up. */
 	private const PATIENCE = 240.;
-	/**
-	 * What the loading screen says: LOADING while a stored track loads and its cars are placed, which is over too
-	 * soon for steps to be read, and the name of each step when a track has to be built from nothing. The menu's
-	 * lettering has capitals and digits only.
-	 */
+	/** What the loading screen says. The menu's lettering has capitals and digits only. */
 	public string $message = 'LOADING';
 	public bool $done = false;
 	public ?string $error = null;
 	/**
-	 * Whether the world must be drawn behind the loading screen. Paving and placing the cars finish only once the
-	 * scene has taken up the new land, which it does as it draws. Building the land and surveying need no frames.
+	 * Whether the world must be drawn behind the loading screen. Placing the cars finishes only once the scene has
+	 * taken up the loaded land, which it does as it draws.
 	 */
 	public bool $world = false;
 	private int $step = 0;
 	private float $waited = 0.;
-	/** The track's save file, until it has been tried. */
-	private ?string $save;
-	/** Whether the load has been sent and its settings are still to follow. */
+	/** Whether the load has been sent. */
 	private bool $loaded = false;
-	/** Whether the track is being built from nothing, when the loading screen names each step. */
-	private bool $building = false;
 
 	/**
-	 * @param array $choice For a circuit: event 'circuit', preset, laps and rival as 'easy', 'normal', 'hard' or null
-	 *        for none. For a journey: event 'journey', west and destinations. Either may name a gzipped sandbox
-	 *        save of the finished track as save.
+	 * @param array $choice The level's 'save' file, gzipped or plain, and its 'event'. For 'circuit' also the 'laps',
+	 *        the 'rival' pace as 'easy', 'normal', 'hard' or null for none, and how many 'rivals' race, one unless
+	 *        given. For 'journey' nothing more.
 	 */
 	public function __construct(private readonly array $choice)
 	{
-		$this->save = $choice['save'] ?? null;
 	}
 
-	/**
-	 * The session refused the last input. A save that will not load is set aside and the track is built from
-	 * nothing instead. Anything else ends the launch.
-	 */
+	/** The session refused the last input, which ends the launch. */
 	public function rejected(string $reason): void
 	{
-		if($this->loaded && $this->step <= 3)
-		{
-			$this->loaded = false;
-			$this->step = 0;
-			$this->world = false;
-			$this->waited = 0.;
-			$this->building = true;
-
-			return;
-		}
-
-		$this->error = 'COULD NOT START THE RACE';
+		$this->error = $this->step === 0 ? 'COULD NOT LOAD THE TRACK' : 'COULD NOT START THE RACE';
 	}
 
-	/** Load the track's save, when it has one that reads. */
+	/** Load the level's save. */
 	private function load(): ?array
 	{
-		$file = $this->save;
-		$this->save = null;
-		$json = $file !== null && is_file($file) ? gzdecode((string)file_get_contents($file)) : false;
-		if($json === false) { $this->building = true; return null; }
+		$file = $this->choice['save'] ?? null;
+		$json = is_string($file) && is_file($file) ? (string)file_get_contents($file) : '';
+
+		if(str_starts_with($json, "\x1f\x8b")) $json = (string)gzdecode($json);
+
+		// The session takes any JSON without complaint, so a file that is not a sandbox save is turned away here.
+		$document = $json === '' ? null : json_decode($json, true);
+
+		if(!is_array($document) || ($document['schema'] ?? null) !== 'phonics-landscape-sandbox') return $this->fail('COULD NOT LOAD THE TRACK');
+
 		$this->loaded = $this->world = true;
 
 		return ['actions' => [['type' => 'load', 'json' => $json]]];
@@ -102,15 +84,6 @@ final class MenuLaunch
 		return null;
 	}
 
-	/** Send one action and move to the next step. */
-	private function send(string|array $action, string $message, array $values = []): array
-	{
-		$this->step++;
-		if($this->building) $this->message = $message;
-
-		return ['actions' => [$action]] + ($values ? ['values' => $values] : []);
-	}
-
 	private function circuit(Session $session): ?array
 	{
 		$rival = $this->choice['rival'] ?? null;
@@ -118,34 +91,23 @@ final class MenuLaunch
 		switch($this->step)
 		{
 			case 0:
-				// Loading and finding a circuit both start from free flight.
+				// A load starts from free flight.
 				if($session->mode !== 'fly') return ['actions' => ['fly']];
+				if(!$this->loaded) return $this->load();
+				if(($session->status()['circuit']['active'] ?? null) === null) return $this->fail('THIS TRACK HAS NO CIRCUIT');
+				$this->step = 1;
 				// A loaded course keeps its own lap count, so the chosen laps and pace follow the load.
-				$settings = ['gateLaps' => $this->choice['laps']] + ($rival === null ? [] : ['cpuDifficulty' => $rival]);
-				if($this->loaded)
-				{
-					// A save the session could not read leaves no circuit behind.
-					if(($session->status()['circuit']['active'] ?? null) === null) { $this->rejected('The save holds no circuit.'); return null; }
-					$this->step = 3;
-					return ['values' => $settings];
-				}
-				if(($packet = $this->load()) !== null) return $packet;
-				return $this->send(['type' => 'generate', 'preset' => $this->choice['preset']], 'BUILDING THE LAND', $settings);
+				return ['values' => ['gateLaps' => $this->choice['laps']]
+					+ ($rival === null ? [] : ['cpuDifficulty' => $rival, 'cpuRivals' => max(1, (int)($this->choice['rivals'] ?? 1))])];
 			case 1:
-				return $this->send('circuit-find', 'SURVEYING THE CIRCUIT');
-			case 2:
-				if($session->findingCircuit()) return null;
-				if(!($session->status()['circuit']['preview'] ?? false)) return $this->fail('NO CIRCUIT FOUND HERE');
-				$this->world = true;
-				return $this->send('circuit-dry', 'PAVING THE ROAD');
-			case 3:
 				if(!$session->canRaceCpu()) return null;
-				// The CPU race grids both cars. A solo run boards the car, then goes to the start line.
-				if($rival !== null) { $this->step++; return $this->send('cpu-race', 'TO THE GRID'); }
-				return $this->send('car', 'TO THE START');
-			case 4:
+				// The CPU race grids the cars. A solo run boards the car, then goes to the start line.
+				$this->step = $rival === null ? 2 : 3;
+				return ['actions' => [$rival === null ? 'car' : 'cpu-race']];
+			case 2:
 				if($session->mode !== 'car' || $session->findingCarSite()) return null;
-				return $this->send('race-reset', 'TO THE START');
+				$this->step = 3;
+				return ['actions' => ['race-reset']];
 			default:
 				if($session->mode === 'car') $this->done = true;
 				return null;
@@ -158,20 +120,15 @@ final class MenuLaunch
 		{
 			case 0:
 				if($session->mode !== 'fly') return ['actions' => ['fly']];
-				if($this->loaded)
-				{
-					if(!$session->preparingRoad() && !isset($session->landscape->recipe()['join'])) { $this->rejected('The save holds no journey.'); return null; }
-					$this->step = 1;
-					return null;
-				}
-				if(($packet = $this->load()) !== null) return $packet;
-				$this->world = true;
-				return $this->send(['type' => 'journey-build', 'west' => $this->choice['west'], 'destinations' => $this->choice['destinations']],
-					'SURVEYING THE HIGHWAY');
+				if(!$this->loaded) return $this->load();
+				if(!$session->preparingRoad() && !isset($session->landscape->recipe()['join'])) return $this->fail('THIS ROUTE HAS NO JOURNEY');
+				$this->step = 1;
+				return null;
 			case 1:
 				if($session->preparingRoad() || !isset($session->landscape->recipe()['join'])) return null;
 				if($session->mode === 'car') { $this->done = true; return null; }
-				return $this->send('journey-drive', 'TO THE START');
+				$this->step = 2;
+				return ['actions' => ['journey-drive']];
 			default:
 				if($session->mode === 'car' && !$session->preparingRoad()) $this->done = true;
 				return null;

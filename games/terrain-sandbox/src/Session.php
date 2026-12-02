@@ -87,6 +87,15 @@ final class Session
 	/** Entity IDs of the local driver's vehicles. Each holds its authoritative physics object. */
 	private array $vehicles = [];
 	private ?int $demoEntity = null, $opponentEntity = null;
+	/** Most CPU rivals a race may have. Each costs about a millisecond a frame to drive and keep apart from the rest. */
+	public const MAX_RIVALS = 5;
+	/** How many CPU rivals the next CPU race starts with. */
+	public int $cpuRivals = 1;
+	/**
+	 * The rivals after the first, which is $duel: each one's duel and its entity, and the contact kept for each pair
+	 * of rivals, the first included, by their places in the field.
+	 */
+	private array $field = [], $fieldEntities = [], $fieldContacts = [];
 	public string $cpuDifficulty = 'hard';
 	private ?CircuitDuel $duel = null;
 	private ?CircuitDriver $driver = null;
@@ -872,6 +881,7 @@ final class Session
 				elseif($name === 'jetView' && in_array($value,['chase','cockpit'],true)) { $this->jetView = $value; $this->dirty = true; }
 				elseif($name === 'cpuDifficulty' && !$this->duel && is_string($value) && isset(CircuitDriver::PACE[$value]))
 					$this->cpuDifficulty = $value;
+				elseif($name === 'cpuRivals' && !$this->duel && is_int($value)) $this->cpuRivals = max(1,min(self::MAX_RIVALS,$value));
 				elseif($name === 'jetControls') $this->setJetControls($value);
 				elseif($name === 'headlights') $this->setHeadlights($value);
 				elseif($name === 'invertPitch')
@@ -1032,7 +1042,8 @@ final class Session
 			];
 			$holdingGrid = $this->duel?->holding($this->time) ?? false;
 			if($this->duel && !$holdingGrid) {
-				if($this->duel->drive($seconds,$this->landscape,$this->water->level(),$this->headlightsLit())) $this->dirty = true;
+				foreach([$this->duel,...$this->field] as $rival)
+					if($rival->drive($seconds,$this->landscape,$this->water->level(),$this->headlightsLit())) $this->dirty = true;
 				if($this->message === 'Race CPU. Get ready!') $this->message = 'Go!';
 			}
 			$drivable = $holdingGrid || $this->car->step($seconds,$pedal,$steer,$this->landscape,$this->water->level(),
@@ -1058,9 +1069,16 @@ final class Session
 			else
 			{
 				$after = $this->car->state();
-				if($this->duel && !$holdingGrid && $this->duel->collide($this->car,$before,$after,$seconds,$this->landscape,$this->water->level())) {
-					$after = $this->car->state();
-					$this->dirty = true;
+				if($this->duel && !$holdingGrid) {
+					$rivals = [$this->duel,...$this->field];
+					// Each rival against the player, then each pair of rivals.
+					foreach($rivals as $rival) {
+						if(!$rival->collide($this->car,$before,$after,$seconds,$this->landscape,$this->water->level())) continue;
+						$after = $this->car->state();
+						$this->dirty = true;
+					}
+					foreach($this->fieldContacts as $i => $row) foreach($row as $j => $contact)
+						if($rivals[$i]->touch($rivals[$j],$contact,$seconds,$this->landscape,$this->water->level())) $this->dirty = true;
 				}
 				if(!$flooded && !$racing && !$this->delivery && $this->journeyEntrances && $before['recoveries'] === $after['recoveries']) {
 					$this->journeyClock ??= new JourneyClock;
@@ -1175,7 +1193,7 @@ final class Session
 			$motion = $entities->get($id, RacerMotion::class);
 			$race = $entities->get($id, Race::class);
 			$segment = $motion->take();
-			if($this->duel && $race->state === 'finished' && ($id === $this->opponentEntity || $id === $this->vehicles['car'])) continue;
+			if($this->duel && $race->state === 'finished' && ($id === $this->opponentEntity || $id === $this->vehicles['car'] || in_array($id,$this->fieldEntities,true))) continue;
 			if($segment === null && $race->state === 'idle') continue;
 			$event = $race->guard($this->course, $motion->vehicle, $motion->boarding);
 			if($event === null && !$this->paused && $segment !== null)
@@ -1317,12 +1335,61 @@ final class Session
 		$this->message = 'Race reset. Pass through the start gate to start the clock.';
 	}
 
+	/**
+	 * How the CPU race stands. With one rival this is that rival's standing against the player. With more, the
+	 * player's 'place' counts every rival ahead, 'cpuTime' is the first rival's finish, 'winner' is 'cpu' once any
+	 * rival has finished ahead of the player, and 'cpuDnf' is set only when every rival has retired.
+	 * @return array|null The standing with the number of 'rivals', or null outside a CPU race.
+	 */
 	public function cpuRace(): ?array
 	{
-		return $this->duel?->standing($this->race,$this->car,$this->time);
+		if(!$this->duel) return null;
+		$standing = $this->duel->standing($this->race,$this->car,$this->time);
+		if(!$this->field) return $standing + ['rivals'=>1];
+		$place = $standing['place']; $retired = (int)$standing['cpuDnf']; $first = $standing['cpuTime'];
+		foreach($this->field as $rival) {
+			$other = $rival->standing($this->race,$this->car,$this->time);
+			$place += $other['place']-1;
+			$retired += (int)$other['cpuDnf'];
+			if($other['cpuTime'] !== null) $first = min($first ?? INF,$other['cpuTime']);
+		}
+		$rivals = count($this->field)+1;
+		$player = $standing['playerTime'];
+		$winner = match(true) {
+			$player !== null && $first !== null && abs($player-$first) < 1e-8 => 'tie',
+			$player !== null || $first !== null => ($player ?? INF) < ($first ?? INF) ? 'player' : 'cpu',
+			$retired === $rivals => 'player',
+			default => null,
+		};
+		return ['place'=>$place,'winner'=>$winner,'cpuTime'=>$first,'cpuDnf'=>$retired === $rivals,'rivals'=>$rivals] + $standing;
 	}
 
 	public function opponentPose(float $alpha): ?array { return $this->duel?->pose($alpha); }
+
+	/**
+	 * Every CPU rival's pose, the first rival first.
+	 * @return list<array> Poses as opponentPose() gives one. Empty outside a CPU race.
+	 */
+	public function rivalPoses(float $alpha): array
+	{
+		return $this->duel ? array_map(static fn(CircuitDuel $rival): array => $rival->pose($alpha),[$this->duel,...$this->field]) : [];
+	}
+
+	/** Put the rivals after the first on the grid: built from the first, so they share its planned line. */
+	private function gridField(array $first): void
+	{
+		foreach($this->fieldEntities as $id) $this->systems->registry->destroy($id);
+		$this->field = $this->fieldEntities = $this->fieldContacts = [];
+		$sites = $this->cpuRivals > 1
+			? $this->duel->rows($this->car,$this->landscape,$this->water->heightRange()[1],$first,$this->cpuRivals-1) : [];
+		foreach($sites as $site) {
+			$rival = new CircuitDuel($this->circuit,$this->course,$this->landscape,$this->cpuDifficulty,$this->duel);
+			$rival->stage($site,$this->landscape,$this->water->level(),$this->time);
+			$this->fieldEntities[] = $this->systems->registry->create($rival->car,$rival->race,$rival->motion,$rival->driver);
+			$this->field[] = $rival;
+		}
+		for($i = 0; $i <= count($this->field); $i++) for($j = $i+1; $j <= count($this->field); $j++) $this->fieldContacts[$i][$j] = new CarContact;
+	}
 
 	private function gridBothCars(): void
 	{
@@ -1335,6 +1402,7 @@ final class Session
 			$this->opponentEntity = $this->systems->registry->create($d->car,$d->race,$d->motion,$d->driver);
 		}
 		$this->duel->stage($grid[1],$this->landscape,$this->water->level(),$this->time);
+		$this->gridField($grid[1]);
 		$this->car->spawn($grid[0],$this->landscape,$this->water->level());
 		$this->mode = 'car'; $this->paused = false; $this->boarding++;
 		$this->race = $this->systems->registry->get($this->vehicles['car'],Race::class);
@@ -1355,6 +1423,8 @@ final class Session
 	{
 		if(!$this->duel) return;
 		$this->systems->registry->destroy($this->opponentEntity);
+		foreach($this->fieldEntities as $id) $this->systems->registry->destroy($id);
+		$this->field = $this->fieldEntities = $this->fieldContacts = [];
 		$this->opponentEntity = $this->duel = null;
 		$this->race->reset();
 		$this->dirty = true;
@@ -4088,9 +4158,11 @@ final class Session
 				$standing['winner'] === 'tie' => 'TIE',
 				$standing['cpuDnf'] => 'CPU DNF',
 				$standing['winner'] === 'player' => 'YOU WIN',
-				$standing['winner'] === 'cpu' => 'CPU WINS',
+				// With one rival its win ends the contest. With more, the player still has a place to race for.
+				$standing['winner'] === 'cpu' && $standing['rivals'] === 1 => 'CPU WINS',
+				$standing['winner'] === 'cpu' && $standing['playerTime'] !== null => 'FINISHED '.$standing['place'].' OF '.($standing['rivals']+1),
 				$this->time < $this->duel->green+1. => 'GO',
-				default => 'POS '.$standing['place'].' OF 2',
+				default => 'POS '.$standing['place'].' OF '.($standing['rivals']+1),
 			};
 			$lap = $this->race->runningClock('car',$this->time)['lap'] ?? ($standing['playerTime'] !== null ? $this->course->laps() : 1);
 			return ['time'=>$standing['playerTime'] ?? max(0.,$this->time-$this->duel->green),'lap'=>$lap,'laps'=>$this->course->laps(),'standing'=>$label]
@@ -4254,7 +4326,7 @@ final class Session
 					?? $this->landscape->recipe()['join']['destinations'][$this->journeyDriver->exit]['preset'] ?? $this->square,
 				'arrived'=>$this->journeyDriver->arrived] : null,
 			'airPatrol' => $this->mode==='car' ? $this->airPatrol->snapshot() : null,
-			'cpuDifficulty'=>$this->cpuDifficulty, 'cpuRace'=>$this->cpuRace(), 'canRaceCpu'=>$this->canRaceCpu(),
+			'cpuDifficulty'=>$this->cpuDifficulty, 'cpuRivals'=>$this->cpuRivals, 'cpuRace'=>$this->cpuRace(), 'canRaceCpu'=>$this->canRaceCpu(),
 			'cpuDriver' => $this->driver?->phase, 'canWatchDriver' => $this->canWatchDriver(),
 			'carMap' => $this->carMap,'carWideMap' => $this->carWideMap,'headlights' => $this->headlights,'headlightsLit' => $this->headlightsLit(),'lampAdaptation' => $this->lampAdaptation,
 			'roadPoints' => $this->road,'sketchVisible'=>$this->roadEditor->sketchVisible(),'message' => $this->message,
