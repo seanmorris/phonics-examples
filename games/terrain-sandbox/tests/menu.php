@@ -95,7 +95,7 @@ foreach($levels['journeys'] as $level)
 // A level with several rivals puts them all on the grid, apart from one another, and they all race.
 [$session, $launch] = launch(['event' => 'circuit', 'laps' => 2, 'rival' => 'normal', 'rivals' => 3, 'save' => $levels['circuits'][1]['file']]);
 $standing = $session->cpuRace();
-$grid = [$session->carView(1.), ...$session->rivalPoses(1.)];
+$grid = [$session->car->state(), ...$session->rivalPoses(1.)];
 $apart = INF;
 foreach($grid as $i => $a) foreach($grid as $j => $b) if($i < $j) $apart = min($apart, hypot($a['x'] - $b['x'], $a['z'] - $b['z']));
 check($launch->done && $standing['rivals'] === 3 && count($grid) === 4 && $session->status()['cpuRivals'] === 3 && $standing['countdown'] > 0,
