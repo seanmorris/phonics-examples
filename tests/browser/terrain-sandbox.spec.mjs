@@ -184,6 +184,8 @@ test.beforeEach(async({page}) => {
 });
 
 test('race a separate CPU car on a dry circuit, restart both cars and return to solo driving', async({page}) => {
+	await page.emulateMedia({reducedMotion:'no-preference'});
+	await observeCheckpointDraws(page);
 	await page.setViewportSize({width: 960, height: 540});
 	await page.goto('/games/terrain-sandbox/');
 	const view = canvas(page);
@@ -228,6 +230,15 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 	expect(grid.cpuDriver).toBeNull();
 	expect(grid.cpuRace.difficulty).toBe('normal');
 	expect(grid.cpuRace.countdown).toBeGreaterThan(0);
+	expect(grid.checkpointAnnouncement).toMatch(/^READY [123]$/);
+	expect(grid.car.z).toBeLessThan(-25);
+	// Five small letters and one large digit in a single in-engine checkpoint draw.
+	await expect.poll(() => page.evaluate(() => window.checkpointDraws.some(draw => draw[4] === 6))).toBe(true);
+	// The three glyphs of GO! light up three times at release. Capture the actual draw opacity.
+	await expect.poll(() => page.evaluate(() => {
+		const levels = window.checkpointDraws.filter(draw => draw[4] === 3).map(draw => draw[2]);
+		return levels.filter((value,i) => value === 1 && levels[i-1] !== 1).length;
+	})).toBe(3);
 	await expect.poll(async() => (await status(page)).cpuRace?.place).toBe(2);
 	expect((await status(page)).car.speed).toBe(0);
 
@@ -243,9 +254,15 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 		await page.keyboard.up('w');
 	}
 
+	await page.emulateMedia({reducedMotion:'reduce'});
+	await page.evaluate(() => { window.checkpointDraws = []; });
 	await page.keyboard.press('r');
 	await expect.poll(async() => (await status(page)).cpuRace?.countdown ?? 0).toBeGreaterThan(0);
 	expect((await status(page)).car.speed).toBe(0);
+
+	await expect.poll(() => page.evaluate(() => window.checkpointDraws.filter(draw => draw[4] === 3).length)).toBeGreaterThan(0);
+	await expect.poll(async() => (await status(page)).checkpointAnnouncement ?? '').not.toBe('GO!');
+	expect(await page.evaluate(() => window.checkpointDraws.filter(draw => draw[4] === 3).every(draw => draw[2] === 1))).toBe(true);
 
 	const end = await field(page, '#terrain-section-race [data-action="cpu-race"]');
 	const otherDifficulty = page.locator('#terrain-section-race [data-value="cpuDifficulty"]');

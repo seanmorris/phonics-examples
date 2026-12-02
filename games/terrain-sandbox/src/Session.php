@@ -47,6 +47,7 @@ final class Session
 	public Watercraft $craft;
 	public Car $car;
 	public ?CircuitTrial $trial = null;
+	public ?int $trialCountdown = null;
 	public ?array $rivalPose = null, $spectatorPose = null;
 	private bool $trialRecover = false;
 	private ?array $searchOrigin = null;
@@ -1313,7 +1314,7 @@ final class Session
 	private function gridBothCars(): void
 	{
 		if(!$this->canRaceCpu()) return;
-		$grid = CircuitDuel::grid($this->car,$this->course,$this->landscape,$this->water->heightRange()[1]);
+		$grid = CircuitDuel::grid($this->car,$this->circuit,$this->course,$this->landscape,$this->water->heightRange()[1],$this->aspect);
 		if(!$grid) { $this->message = 'No dry grid row wide enough for both cars.'; return; }
 		if(!$this->duel) {
 			$this->duel = new CircuitDuel($this->circuit,$this->course,$this->landscape,$this->cpuDifficulty);
@@ -1479,6 +1480,7 @@ final class Session
 	{
 		$trial = $this->prepareTrial($spec);
 		$this->trial = $trial;
+		$this->trialCountdown = null;
 		$this->car = $trial->car;
 		$this->race = $trial->race;
 		$this->mode = 'car';
@@ -1490,6 +1492,7 @@ final class Session
 	public function leaveTrial(): void
 	{
 		$this->trial = null;
+		$this->trialCountdown = null;
 		$this->rivalPose = $this->spectatorPose = null;
 		$this->trialRecover = false;
 		$this->car = $this->systems->registry->get($this->vehicles['car'],Car::class);
@@ -4074,6 +4077,22 @@ final class Session
 	/** Sample the checkpoint and lap readout on the live or replay simulation clock. */
 	public function checkpointReadout(?array $events = null): ?array
 	{
+		$signal = $events['duelClock']['standing'] ?? '';
+		$sinceGreen = $events['duelClock']['time'] ?? 0.;
+		if($events === null && $this->trial) {
+			if(!$this->trial->running && $this->trialCountdown !== null) $signal = 'READY '.$this->trialCountdown;
+			elseif($this->trial->running && $this->trial->tick < CircuitTrial::HZ) {
+				$signal = 'GO';
+				$sinceGreen = $this->trial->tick / CircuitTrial::HZ;
+			}
+		}
+		if($events === null && $this->duel) {
+			$remaining = $this->duel->green - $this->time;
+			$sinceGreen = max(0.,-$remaining);
+			$signal = $this->duel->holding($this->time) ? 'READY '.(int)ceil($remaining-1e-8) : ($remaining > -1. ? 'GO' : '');
+		}
+		if(str_starts_with($signal,'READY ')) return ['title'=>'READY','numeral'=>(int)substr($signal,6),'startSignal'=>true,'age'=>1.];
+		if($signal === 'GO') return ['title'=>'GO!','startSignal'=>true,'age'=>$sinceGreen];
 		$finalLap = false;
 		$caption = '';
 		$place = null;

@@ -493,9 +493,26 @@ check($duel->mode==='car' && $local === $duel->car && !$duel->watchingDriver(),'
 check(count($registry->query(Car::class))===2 && $duel->cpuRace()['countdown']===3,'The second chassis joins the grid.');
 check($duel->cpuRace()['difficulty']==='hard','An unconfigured opponent is the original Hard driver.');
 $a = $local->state(); $b = $duel->opponentPose(1.);
+$gate=$duel->course->start();
+$extent=$duel->course->measure($gate)['extent'];
+foreach([$a,$b] as $pose) {
+	$eye=new \TerrainPhonics\Camera;
+	(new \TerrainSandbox\CarChase)->board($eye,$pose,$duel->landscape);
+	[$forward,$right,$up]=$eye->basis();
+	foreach([-1,1] as $side) foreach([$extent['bottom'],$extent['top']] as $height) {
+		$d=[$gate['x']+$side*$extent['halfWidth']*cos($gate['yaw'])-$eye->position[0],
+			$gate['y']+$height-$eye->position[1], $gate['z']-$side*$extent['halfWidth']*sin($gate['yaw'])-$eye->position[2]];
+		$dot=fn($v)=>$v[0]*$d[0]+$v[1]*$d[1]+$v[2]*$d[2];
+		$half=$dot($forward)*tan($eye->fov/2);
+		check($half>0 && abs($dot($right))<.95*$half && abs($dot($up))<.95*$half,
+			'Both chase views frame the start banner and feet with margin even in a square viewport.');
+	}
+}
+check($duel->checkpointReadout()['numeral']===3,'The grid opens with a large three.');
 check(hypot($a['x']-$b['x'],$a['z']-$b['z']) >= 2*Car::BODY_HALF_WIDTH,'Grid lanes clear both bodies.');
 $duel->input(['keys'=>['KeyW'=>true]],1/60,1.);
 for($i=0;$i<60;$i++) $duel->step(1/60);
+check($duel->checkpointReadout()['numeral']===2,'The next countdown beat replaces the numeral.');
 $act('pause');
 $time = $duel->time;
 for($i=0;$i<120;$i++) $duel->step(1/60);
@@ -509,6 +526,12 @@ $humanControls->restart($a['x'],$a['z']);
 $timingTitles = [];
 for($i=0;$i<8000;$i++) {
 	$s = $duel->cpuRace();
+	if(in_array($i,[0,60,120,180,241],true)) {
+		$expected=match($i){0=>3,60=>2,120=>1,180=>'GO!',241=>null};
+		$live=$duel->checkpointReadout();
+		$replay=$duel->checkpointReadout(['duelClock'=>$duel->runningClock()]);
+		check(($live['numeral'] ?? $live['title'] ?? null)===$expected && $replay===$live,'Live and recorded starts share the same countdown.');
+	}
 	if($s['cpuTime']!==null && $s['playerTime']!==null) break;
 	if($s['playerTime'] === null && ($readout = $duel->checkpointReadout())) {
 		check(!isset($readout['place']) && empty($readout['won']),'Intermediate timing gates show no ordinal.');

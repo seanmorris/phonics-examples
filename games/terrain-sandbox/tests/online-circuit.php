@@ -27,7 +27,14 @@ $local->course->setLaps(0);
 rejected(fn()=>$local->raceSpec());
 check($local->raceSpec(2)['laps']===2 && $local->course->laps()===0,'A finite copy preserves offline endless mode.');
 $local->driveTrial($spec);
+check($local->checkpointReadout()===null,'A prepared online grid waits for its shared start signal.');
+foreach([3,2,1] as $number) {
+	$local->trialCountdown=$number;
+	$local->step(1/60);
+	check($local->trial->tick===0 && $local->checkpointReadout()['numeral']===$number,'The shared beat updates the HUD while the trial is stationary.');
+}
 $local->trial->running=true;
+check($local->checkpointReadout()['title']==='GO!','The shared green starts the trial.');
 for($i=0;$i<120;$i++) $local->step(1/60);
 $local->input(['keys'=>['KeyW'=>true]],1/60,16/9);
 for($i=0;$i<1800 && $local->race->state!=='finished';$i++) $local->step(1/60);

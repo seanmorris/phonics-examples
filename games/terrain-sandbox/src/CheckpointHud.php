@@ -11,6 +11,7 @@ final class CheckpointHud
 	private array $font, $texture = [], $vao = [], $buffer = [];
 	private int $instances = 0, $timerInstances = 0, $rightInset = 0, $width = 0, $height = 0;
 	private ?float $seconds = -1.;
+	private ?int $numeral = null;
 	private string $title = '';
 	private string $caption = '';
 	private ?int $place = null;
@@ -178,6 +179,7 @@ GLSL);
 		$text = self::clock($timer['time']);
 		$lap = $timer['lap'] === null ? '' : 'LAP '.$timer['lap'].($timer['laps'] ? ' OF '.$timer['laps'] : '');
 		$standing = $timer['standing'] ?? '';
+		if($standing === 'GO' || str_starts_with($standing,'READY ')) $standing = '';
 		if($standing === 'YOU WIN') $standing = 'POS 1 OF 2';
 		$labels = $lap.'|'.$standing;
 		if($text !== $this->timerText || $labels !== $this->lapText) {
@@ -206,20 +208,24 @@ GLSL);
 	{
 		glBindVertexArray($this->vao[self::SPLIT]);
 		$seconds = isset($split['seconds']) ? (float)$split['seconds'] : null;
-		if($this->seconds !== $seconds || $this->title !== $split['title']
+		$numeral = $split['numeral'] ?? null;
+		$go = $split['title'] === 'GO!';
+		if($this->seconds !== $seconds || $this->numeral !== $numeral || $this->title !== $split['title']
 			|| $this->caption !== ($split['caption'] ?? '') || $this->place !== ($split['place'] ?? null)) {
 			$width = $this->width; $height = $this->height;
-			$this->title = $split['title']; $this->seconds = $seconds;
+			$this->title = $split['title']; $this->seconds = $seconds; $this->numeral = $numeral;
 			$this->caption = $split['caption'] ?? '';
 			$this->place = $split['place'] ?? null;
-			$y = 12.+min(166.,.182*$height,.272*$width);
+			// The countdown occupies the arrow's position so the start banner stays readable below it.
+			$y = ($split['startSignal'] ?? false) ? max(10.,.035*$height) : 12.+min(166.,.182*$height,.272*$width);
 			$titleHeight = max(16.,min(32.,.035*$height));
 			$gap = max(2.,min(6.,.005*$height));
 			$clockHeight = max(28.,min(66.,.068*$height));
-			$bytes = $this->line($this->title,$y,$titleHeight,0);
+			$bytes = $go ? '' : $this->line($this->title,$y,$titleHeight,0);
 			$y += $titleHeight+$gap;
-			if($this->seconds !== null) {
-				$bytes .= $this->line(self::clock($this->seconds),$y,$clockHeight,1);
+			if($go || $numeral !== null || $seconds !== null) {
+				$value = $seconds !== null ? self::clock($seconds) : ($go ? $this->title : (string)$numeral);
+				$bytes .= $this->line($value,$y,$clockHeight,1);
 				$y += $clockHeight+$gap;
 			}
 			$row = 2;
@@ -233,14 +239,20 @@ GLSL);
 			$this->instances = intdiv(strlen($bytes),44);
 		}
 		$age = $split['age'];
-		$flashAge = $age - (self::duration($this->caption !== '',$this->place !== null)-4.);
-		$dim = !$reducedMotion && $flashAge >= .52 && $flashAge < 1.32 && fmod($flashAge-.52,.4) < .16;
-		glUniform4f($this->program->location('checkpointPhase'),
-			$reducedMotion ? 1. : min(1.,$age/self::LABEL_WIPE),
-			$reducedMotion ? 1. : max(0.,min(1.,($age-self::CLOCK_START)/self::CLOCK_WIPE)),
-			$dim ? .25 : 1.,
-			$reducedMotion ? 2. : min($this->place !== null && $this->caption !== '' ? 2. : 1.,
-				max(0.,($age-self::CLOCK_START-self::CLOCK_WIPE)/self::LABEL_WIPE)));
+		if($split['startSignal'] ?? false) {
+			// Three bright beats in the first second of racing. Keep the word steady with reduced motion.
+			$visible = !$go || $reducedMotion || ((int)floor($age*5.+1e-8) % 2 === 0);
+			glUniform4f($this->program->location('checkpointPhase'),1.,1.,$visible ? 1. : 0.,1.);
+		} else {
+			$flashAge = $age - (self::duration($this->caption !== '',$this->place !== null)-4.);
+			$dim = !$reducedMotion && $flashAge >= .52 && $flashAge < 1.32 && fmod($flashAge-.52,.4) < .16;
+			glUniform4f($this->program->location('checkpointPhase'),
+				$reducedMotion ? 1. : min(1.,$age/self::LABEL_WIPE),
+				$reducedMotion ? 1. : max(0.,min(1.,($age-self::CLOCK_START)/self::CLOCK_WIPE)),
+				$dim ? .25 : 1.,
+				$reducedMotion ? 2. : min($this->place !== null && $this->caption !== '' ? 2. : 1.,
+					max(0.,($age-self::CLOCK_START-self::CLOCK_WIPE)/self::LABEL_WIPE)));
+		}
 		glDrawArraysInstanced(GL_TRIANGLES,0,6,$this->instances);
 	}
 

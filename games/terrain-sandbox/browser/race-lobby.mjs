@@ -194,7 +194,7 @@ export function activate({module,session,canvas,signal})
 	};
 
 	let spec = null, parent = null, verified = null, run = null, attempt = null, live = null, localTick = 0, lastAt = 0;
-	let startTimer, labelTimer, nextPage = null, parentLoaded = false, lastPoseKey = '', selectedKey = ''
+	let startTimer, countdownAt = null, lastBeat = null, nextPage = null, parentLoaded = false, lastPoseKey = '', selectedKey = ''
 		, open = false;
 
 	const entries = new Map();
@@ -246,19 +246,15 @@ export function activate({module,session,canvas,signal})
 		}).catch(() => thumbnailsByRecipe.delete(key));
 	}
 
-	function stopClocks() { clearTimeout(startTimer); clearInterval(labelTimer); }
+	function stopClocks() { clearTimeout(startTimer); countdownAt = lastBeat = null; }
 
 	function countdown(at)
 	{
 		stopClocks();
 		bar.hidden = false;
 
-		const update = () => {
-			clock.textContent = 'Start in ' + Math.max(0, (at-performance.now())/1000).toFixed(1) + ' s';
-		};
-
-		update();
-		labelTimer = setInterval(update, 100);
+		countdownAt = at;
+		clock.textContent = '';
 	}
 
 	async function go()
@@ -968,6 +964,14 @@ export function activate({module,session,canvas,signal})
 	module.terrainRaceInput = () => {
 		const command = commands.shift();
 		let packet = command ? {onlineCommand: command} : null;
+		if(countdownAt !== null) {
+			const beat = Math.min(3,Math.max(1,Math.ceil((countdownAt-performance.now())/1000)));
+			if(beat !== lastBeat) {
+				packet ??= {};
+				packet.onlineCountdown = lastBeat = beat;
+				notice.textContent = 'Ready '+beat;
+			}
+		}
 
 		if(attempt)
 		{

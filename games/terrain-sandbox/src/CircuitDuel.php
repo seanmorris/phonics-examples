@@ -35,19 +35,31 @@ final class CircuitDuel
 	}
 
 	/** Find two supported lanes on the same row before moving either car. */
-	public static function grid(Car $car, Course $course, Landscape $land, float $water): ?array
+	public static function grid(Car $car, Circuit $circuit, Course $course, Landscape $land, float $water, float $aspect): ?array
 	{
 		$gate = $course->start();
 		if($gate === null) return null;
 		$yaw = $gate['yaw']; $s = sin($yaw); $c = cos($yaw);
-		$room = $course->measure($gate)['window']['halfWidth'] - Car::BODY_HALF_WIDTH;
+		$size = $course->measure($gate);
+		$room = $size['window']['halfWidth'] - Car::BODY_HALF_WIDTH;
 		if($room < 1.35) return null;
 		$posts = $course->posts();
-		foreach([4.,8.,2.,14.] as $back) foreach([min(2.25,$room),1.35] as $side) {
-			$x = $gate['x']-$back*$s; $z = $gate['z']-$back*$c;
-			$left = $car->checkedSite($land,$water,$x-$side*$c,$z+$side*$s,$yaw,$posts);
-			$right = $car->checkedSite($land,$water,$x+$side*$c,$z-$side*$s,$yaw,$posts);
-			if($left && $right) return [$left,$right];
+		// Leave enough room for the chase camera to see the whole banner. Follow the incoming pavement
+		// and try closer rows if a bend, water, or the edge of the map prevents a two-car start.
+		$back = min($circuit->length * .2, max(32., $size['extent']['halfWidth'] * 2.2 / max(.25,$aspect), $size['extent']['top'] * 3.5));
+		$rows = $circuit->stations(array_map(fn($distance) => $circuit->length - $distance,
+			[$back, .75*$back, .5*$back, 12., 8., 4.]));
+		// An abrupt corner or an offset gantry can leave every upstream tangent facing away from the line.
+		foreach([14.,8.,4.,2.] as $backstop) $rows[] = [$gate['x']-$backstop*$s,$gate['z']-$backstop*$c,$yaw];
+		foreach($rows as [$x,$z,$heading]) {
+			$toX = $gate['x']-$x; $toZ = $gate['z']-$z;
+			if($toX*$s + $toZ*$c <= 1. || $toX*sin($heading)+$toZ*cos($heading) < .85*hypot($toX,$toZ)) continue;
+			$dx = cos($heading); $dz = -sin($heading);
+			foreach([min(2.25,$room),1.35] as $side) {
+				$left = $car->checkedSite($land,$water,$x-$side*$dx,$z-$side*$dz,$heading,$posts);
+				$right = $car->checkedSite($land,$water,$x+$side*$dx,$z+$side*$dz,$heading,$posts);
+				if($left && $right) return [$left,$right];
+			}
 		}
 		return null;
 	}

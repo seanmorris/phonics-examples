@@ -224,6 +224,10 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	unset($input['values']['carModel']);
 	$online->update($input['onlineCommand'] ?? null);
 	if($online->verifying() && $verificationTimer === null) $verificationTimer = $window->setInterval($advanceVerification,10);
+	if($session->trial !== null && !$session->trial->running && in_array($input['onlineCountdown'] ?? null,[1,2,3],true)) {
+		$session->trialCountdown = $input['onlineCountdown'];
+		$session->dirty = true;
+	}
 	if($session->trial !== null && isset($input['onlineFollow']) && count($input['onlineFollow']) === 6) {
 		$session->spectatorPose = array_combine(['x','y','z','yaw','pitch','roll'],$input['onlineFollow']);
 		$session->dirty = true;
@@ -675,7 +679,8 @@ $engine->start(
 			}
 			foreach($visibleSites as $site) ($beacon ??= new DeliveryBeacon)->smoke($site,$viewCamera,$width,$height,$session->time);
 			if($lightSources) ($flightLights ??= new FlightLights)->draw($lightSources,$viewCamera,$width,$height,$session->time,$session->atmosphere->uniforms()['nightVisibility']);
-			if($target !== null) ($arrow ??= new NavigationArrow)->draw($target,$arrowBearing,$viewCamera,$width,$height);
+			$split = $session->checkpointReadout($sample === null ? null : $events);
+			if($target !== null && !($split['startSignal'] ?? false)) ($arrow ??= new NavigationArrow)->draw($target,$arrowBearing,$viewCamera,$width,$height);
 			$jet = $session->mode === 'jet';
 			$car = $session->mode === 'car';
 			$craft = $session->mode === 'craft';
@@ -699,7 +704,6 @@ $engine->start(
 						'showRoute'=>$raceGuidance, 'markers'=>($events['sites'] ?? $session->delivery?->sites()) ?: ($target === null ? [] : [$target])];
 			}
 			if($frame !== null && (!$liveSession->menu || $pauseMenu->screenshotView())) {
-				$split = $session->checkpointReadout($sample === null ? null : $events);
 				if($clock !== null || $split !== null) $checkpointHud->draw($split,$clock,$width,$height,$reducedMotion,(int)round($width*$hudInset));
 			}
 			// The pause menu draws last, over the frozen frame and its charts.
@@ -767,6 +771,7 @@ $engine->start(
 			$split = $session->checkpointReadout($sample === null ? null : $events);
 			if($split !== null)
 				$status['checkpointAnnouncement'] = $split['title']
+					. (isset($split['numeral']) ? ' '.$split['numeral'] : '')
 					. (isset($split['seconds']) ? ' '.CheckpointHud::clock($split['seconds']) : '')
 					. (isset($split['place']) ? ' '.$split['place'].CheckpointHud::suffix($split['place']) : '')
 					. (isset($split['caption']) ? ' '.$split['caption'] : '');
