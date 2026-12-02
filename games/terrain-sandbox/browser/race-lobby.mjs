@@ -1065,12 +1065,19 @@ export function activate({module,session,canvas,signal})
 		, {signal}
 	);
 
-	module.terrainRaceLobby = async() => {
+	const openRoom = async() => {
 		open = true;
 		padTimer ??= setInterval(padFocus, 100);
-		await lobby.open();
-		entered();
 
+		try
+		{
+			await lobby.open();
+			entered();
+		}
+		catch(error)
+		{
+			announce(error.message);
+		}
 	};
 
 	const padFocus = () => {
@@ -1130,13 +1137,13 @@ export function activate({module,session,canvas,signal})
 
 	let heldButton, padTimer;
 
-	const openRoom = () => void module.terrainRaceLobby().catch(e => announce(e.message));
+	module.terrainRaceLobby = openRoom;
 	frame.querySelector('[data-online-race]').addEventListener('click', openRoom, {signal});
 
 	if(new URLSearchParams(location.hash.slice(1)).has('terrain-ghost')
 		|| new URLSearchParams(location.hash.slice(1)).has('phonics-game')
 	)
-		void module.terrainRaceLobby().catch(e => announce(e.message));
+		void openRoom();
 
 	return () => {
 		disposed = true;

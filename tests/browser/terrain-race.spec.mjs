@@ -3,6 +3,22 @@ import {execFileSync} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
 import {MatrixFixture} from './fixtures/terrain-race-room.mjs';
 
+test('Multiplayer in the front menu opens Matrix sign-in for a new driver', async({page}) => {
+	const errors = [];
+	page.on('pageerror', error => errors.push(error.message));
+	await page.goto('/games/terrain-sandbox/?menu');
+	const row = page.locator('[data-menu-live]');
+	await expect(row).toContainText('Press any key', {timeout: 60000});
+	const canvas = page.locator('.terrain-stage canvas').first();
+	await canvas.press('Enter', {delay: 100});
+	await expect(row).toHaveText('Main Menu: Single Player');
+	await canvas.press('ArrowDown', {delay: 100});
+	await expect(row).toHaveText('Main Menu: Multiplayer');
+	await canvas.press('Enter', {delay: 100});
+	await expect(page.getByRole('button', {name: 'Continue with Matrix'})).toBeVisible();
+	expect(errors).toEqual([]);
+});
+
 test('durable ghost, verified successor, live race, spectator, recovery and rematch',async({browser,baseURL},info)=>{
 	test.setTimeout(600000);
 	const file=info.outputPath('course.json');
