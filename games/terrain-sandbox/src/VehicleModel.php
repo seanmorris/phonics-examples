@@ -47,6 +47,13 @@ final class VehicleModel
 	private ?array $lamps;
 
 	/** Upload the baked model once on boarding, or again when the context is restored. */
+	/** A chosen paint color from paint(), or null to draw the car in its own. */
+	public ?array $paint = null;
+	/** The cabin glass's tint and where to find the glass, from glass(), or null for a model without any. */
+	public ?array $glass = null;
+	/** The window tint cars start with, and the brightest any channel of a tint may be, so glass stays close to black. */
+	public const TINT = '#0b0d10', TINT_LIMIT = 64 / 255;
+
 	public function __construct(string $meshFile)
 	{
 		$hinges = self::hinges($meshFile);
@@ -76,6 +83,10 @@ final class VehicleModel
 					glUniform4f($this->program->location('uBrakeHousing'), ...$this->lamps['brakeHousing']);
 				if(isset($this->lamps['lensApertures']))
 					glUniform4fv($this->program->location('uLensApertures[0]'), 4, array_merge(...$this->lamps['lensApertures']));
+				if(isset($this->lamps['headLenses']))
+					glUniform4fv($this->program->location('uHeadLens[0]'), 2,
+						array_slice(array_merge(array_merge(...$this->lamps['headLenses']), array_fill(0, 8, 0.)), 0, 8));
+				if(isset($this->lamps['tailLens'])) glUniform4f($this->program->location('uTailLens'), ...$this->lamps['tailLens']);
 			}
 		}
 		catch(\Throwable $error)
@@ -159,8 +170,9 @@ final class VehicleModel
 	 * Read the pop-up headlights and the headlamps that the importer writes beside a car's mesh as lamps.json.
 	 * @param string $meshFile Path of the baked mesh.
 	 * @return array|null 'pods': the hinge's 'point' in model meters, its 'axis', which is +X, and the 'angle' in
-	 * radians that opens the pods; 'headlamps': one beam per pod with the pods open, each a 'position' in model
-	 * meters and a unit 'direction'. Null for a mesh without lamps.
+	 * radians that opens the pods, with 'covers' set where only covers turn and the headlamps beneath them stay put;
+	 * 'headlamps': one beam per pod with the pods open, each a 'position' in model meters and a unit 'direction'.
+	 * Null for a mesh without lamps.
 	 */
 	public static function lamps(string $meshFile): ?array
 	{
@@ -199,15 +211,16 @@ final class VehicleModel
 	 * @param array $lamps The car's pods and headlamps from lamps().
 	 * @param array $pose Pose as draw() takes it, with the levels from Session::carLamps() under 'lamps'.
 	 * @return list<array> One beam per pod: its 'position' and unit 'direction' in world meters, and its 'level' from
-	 * 0 to 1, the headlamps' brightness scaled by how much of the beam clears the nose as the pods rise (BEAM_CLEAR).
-	 * The beams swing with the pods and turn with the body, so a car on its side or roof shines them wherever its nose
-	 * points.
+	 * 0 to 1, the headlamps' brightness scaled by how much of the beam clears the nose as the pods open (BEAM_CLEAR).
+	 * The beams swing with pods that carry their lamps, stay put behind covers that drop away from fixed lamps, and
+	 * turn with the body, so a car on its side or roof shines them wherever its nose points.
 	 */
 	public static function beams(array $lamps, array $pose): array
 	{
 		$basis = self::basis($pose);
-		// The headlamps are listed with the pods open. Turn them back about +X to the pods' current angle.
-		$angle = $lamps['pods']['angle'] * ($pose['lamps']['pods'] - 1);
+		// The headlamps are listed with the pods open. Turn them back about +X to the pods' current angle, unless
+		// only the covers move.
+		$angle = empty($lamps['pods']['covers']) ? $lamps['pods']['angle'] * ($pose['lamps']['pods'] - 1) : 0.0;
 		$c = cos($angle); $s = sin($angle);
 		[, $hingeY, $hingeZ] = $lamps['pods']['point'];
 
@@ -277,6 +290,51 @@ final class VehicleModel
 	 * @param array $pose Position, orientation and moving parts. A car with lamps also reads the levels from
 	 * Session::carLamps() under 'lamps'; without them its lamps keep the last levels drawn, dark at first.
 	 */
+	/**
+	 * Read a paint color the player typed for a car.
+	 * @param array $car The car's catalog entry, with its own paint and where the mesh keeps it.
+	 * @param string $hex Six hexadecimal digits, with or without a leading #.
+	 * @return array{float,float,float,float,float,float,float}|null The car's own color and how to find it (1 for a
+	 *         vertex color, 2 for a color printed in the texture), then the chosen color, each channel 0 to 1 in
+	 *         sRGB. Null when the value is not a color, the car has no paint to change or it is the car's own color.
+	 */
+	public static function paint(array $car, string $hex): ?array
+	{
+		$channels = static fn(string $value): ?array => preg_match('/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i', trim($value), $m) === 1
+			? [hexdec($m[1]) / 255, hexdec($m[2]) / 255, hexdec($m[3]) / 255] : null;
+		$from = $channels((string)($car['paint'] ?? ''));
+		$to = $channels($hex);
+		$where = ['vertex' => 1., 'texture' => 2.][$car['paintIn'] ?? ''] ?? null;
+		if($from === null || $to === null || $where === null || $from === $to) return null;
+
+		return [...$from, $where, ...$to];
+	}
+
+	/**
+	 * Work out how a car's cabin glass is drawn.
+	 * @param array $car The car's catalog entry, which says where the mesh keeps its glass.
+	 * @param string|null $hex A tint the player chose, as six hexadecimal digits, or null for the usual one.
+	 * @return array{float,float,float,float,float,float,float,float}|null The tint in sRGB, darkened until no channel
+	 *         passes TINT_LIMIT; then 1 for window parts alone, 2 for those and a vertex color, or 3 for those and gray
+	 *         printed in the texture; then the four numbers that color or gray is found by. Null when the catalog
+	 *         names no glass.
+	 */
+	public static function glass(array $car, ?string $hex = null): ?array
+	{
+		$channels = static fn(string $value): ?array => preg_match('/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i', trim($value), $m) === 1
+			? [hexdec($m[1]) / 255, hexdec($m[2]) / 255, hexdec($m[3]) / 255] : null;
+		$tint = $channels($hex ?? '') ?? $channels(self::TINT);
+		$brightest = max($tint);
+		if($brightest > self::TINT_LIMIT) $tint = array_map(static fn(float $c): float => $c * self::TINT_LIMIT / $brightest, $tint);
+
+		return match($car['glassIn'] ?? null) {
+			'tag' => [...$tint, 1., 0., 0., 0., 0.],
+			'vertex' => ($from = $channels((string)($car['glass'] ?? ''))) === null ? null : [...$tint, 2., ...$from, 0.],
+			'print' => count($car['glassPrint'] ?? []) === 4 ? [...$tint, 3., ...array_map('floatval', array_values($car['glassPrint']))] : null,
+			default => null,
+		};
+	}
+
 	public function draw(array $pose, Camera $camera, Atmosphere $sky, Water $water, int $width, int $height): void
 	{
 		$basis = $pose['basis'] ?? self::basis($pose);
@@ -310,18 +368,34 @@ final class VehicleModel
 		glUniformMatrix3fv($p->location('uRotation'), 1, false, $basis);
 		glUniform3f($p->location('uOrigin'), $pose['x'] - $camera->position[0], $pose['y'] - $camera->position[1],
 			$pose['z'] - $camera->position[2]);
+		// The paint can change between frames, so it is set each time, to nothing when the car keeps its own.
+		$paint = $this->paint ?? [0., 0., 0., 0., 0., 0., 0.];
+		glUniform4f($p->location('uPaintFrom'), ...array_slice($paint, 0, 4));
+		glUniform3f($p->location('uPaintTo'), ...array_slice($paint, 4));
+		$tinted = $this->glass ?? [0., 0., 0., 0., 0., 0., 0., 0.];
+		glUniform4f($p->location('uGlassTint'), ...array_slice($tinted, 0, 4));
+		glUniform4f($p->location('uGlassFrom'), ...array_slice($tinted, 4));
 		$this->mesh->bind();
 		$glass = $this->lamps['glassIndices'] ?? 0;
 		if($glass)
 		{
 			$opaque = $this->mesh->indexCount - $glass;
 			$this->mesh->drawRange(0, $opaque);
+			if($this->glass !== null)
+			{
+				// The glass parts hold the cabin windows and clear covers such as lamp lenses. The windows are
+				// opaque, so they are drawn first and hide what is behind them. The covers stay see-through.
+				glUniform1f($p->location('uGlassPass'), 1.);
+				$this->mesh->drawRange($opaque, $glass);
+				glUniform1f($p->location('uGlassPass'), 2.);
+			}
 			glDepthMask(false);
 			glEnable(GL_BLEND);
 			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
 			glUniform1f($p->location('uGlassTransparency'), 1 - $this->lamps['glassOpacity']);
 			$this->mesh->drawRange($opaque, $glass);
 			glUniform1f($p->location('uGlassTransparency'), 0.);
+			glUniform1f($p->location('uGlassPass'), 0.);
 			glDisable(GL_BLEND);
 			glDepthMask(true);
 		}

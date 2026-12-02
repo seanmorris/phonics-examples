@@ -1511,7 +1511,33 @@ export function activate({module, canvas, session, services})
 	// Car appearance and headlights are local preferences.
 	const headlights = controls.get('headlights');
 	const carModel = frame.querySelector('[data-car-model]');
+	const carPaint = frame.querySelector('[data-car-paint]');
+	const ownPaint = frame.querySelector('[data-car-paint-own]');
+	const carTint = frame.querySelector('[data-car-tint]');
+	const ownTint = frame.querySelector('[data-car-tint-own]');
+	const HEX_COLOR = /^#?([0-9a-f]{6})$/i;
+	// Windows are opaque and close to black: the tint cars start with, and the brightest any channel may be.
+	const USUAL_TINT = '#0b0d10', TINT_LIMIT = 64;
+	// The player's paint for each repainted car, and each car's own, all as #rrggbb. Then their window tints.
+	const paints = {}, stockPaints = {}, tints = {};
 	let savedModel = 'testarossa';
+
+	/** Show the chosen car's paint. A color input always holds a color, so an unpainted car shows its own. */
+	const showPaint = () => {
+		carPaint.value = paints[carModel.value] ?? stockPaints[carModel.value] ?? '#000000';
+		carPaint.disabled = !stockPaints[carModel.value];
+		ownPaint.disabled = !paints[carModel.value];
+		carTint.value = tints[carModel.value] ?? USUAL_TINT;
+		ownTint.disabled = !tints[carModel.value];
+	};
+
+	/** Darken a color until no channel passes the limit, keeping its hue, so glass stays close to black. */
+	const darkTint = color => {
+		const channels = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16));
+		const scale = Math.min(1, TINT_LIMIT / Math.max(...channels, 1));
+
+		return '#' + channels.map(channel => Math.round(channel * scale).toString(16).padStart(2, '0')).join('');
+	};
 
 	shell.bridge('terrainCarCatalog', json => {
 		const cars = JSON.parse(json);
@@ -1523,6 +1549,8 @@ export function activate({module, canvas, session, services})
 		{
 			carModel.add(new Option(car.name, id));
 
+			if(car.paint) stockPaints[id] = car.paint;
+
 			if(!car.source) continue;
 
 			const source = document.createElement('a');
@@ -1531,17 +1559,23 @@ export function activate({module, canvas, session, services})
 			const license = document.createElement('a');
 			license.href = car.licenseUrl;
 			license.textContent = car.license;
-			credits.append(source, ' (', license, '). ');
+			// A license that asks for changes to be noted has them listed after it.
+			credits.append(source, ' (', license, car.changes ? '; ' + car.changes : '', '). ');
 		}
 
 		carModel.value = Object.hasOwn(cars, savedModel) ? savedModel : 'testarossa';
 		values.carModel = carModel.value;
+		values.carPaints = {...paints};
+		values.carTints = {...tints};
+		showPaint();
 	});
 
 	const rememberCar = () => {
 		try
 		{
-			localStorage.setItem(CAR_PREFERENCE, JSON.stringify({headlights: headlights.value, model: carModel.value}));
+			const choice = {headlights: headlights.value, model: carModel.value, paints, tints};
+
+			localStorage.setItem(CAR_PREFERENCE, JSON.stringify(choice));
 		}
 		catch
 		{
@@ -1556,6 +1590,20 @@ export function activate({module, canvas, session, services})
 		if(HEADLIGHTS.includes(saved?.headlights)) values.headlights = headlights.value = saved.headlights;
 
 		if(typeof saved?.model === 'string') savedModel = saved.model;
+
+		for(const [id, color] of Object.entries(saved?.paints ?? {}))
+		{
+			const hex = HEX_COLOR.exec(String(color));
+
+			if(hex) paints[id] = '#' + hex[1].toLowerCase();
+		}
+
+		for(const [id, color] of Object.entries(saved?.tints ?? {}))
+		{
+			const hex = HEX_COLOR.exec(String(color));
+
+			if(hex) tints[id] = darkTint('#' + hex[1].toLowerCase());
+		}
 	}
 	catch
 	{
@@ -1566,6 +1614,50 @@ export function activate({module, canvas, session, services})
 
 	carModel.addEventListener('change', () => {
 		values.carModel = carModel.value;
+		showPaint();
+		rememberCar();
+	}, {signal});
+
+	// The car is repainted as the picker moves. Its color is saved once the picker settles.
+	carPaint.addEventListener('input', () => {
+		const color = carPaint.value.toLowerCase();
+
+		if(color === stockPaints[carModel.value]) delete paints[carModel.value];
+		else paints[carModel.value] = color;
+
+		ownPaint.disabled = !paints[carModel.value];
+		values.carPaints = {...paints};
+	}, {signal});
+
+	carPaint.addEventListener('change', rememberCar, {signal});
+
+	ownPaint.addEventListener('click', () => {
+		delete paints[carModel.value];
+		values.carPaints = {...paints};
+		showPaint();
+		rememberCar();
+	}, {signal});
+
+	// The windows take the picked color darkened to stay close to black. The picker shows that color once it settles.
+	carTint.addEventListener('input', () => {
+		const tint = darkTint(carTint.value.toLowerCase());
+
+		if(tint === USUAL_TINT) delete tints[carModel.value];
+		else tints[carModel.value] = tint;
+
+		ownTint.disabled = !tints[carModel.value];
+		values.carTints = {...tints};
+	}, {signal});
+
+	carTint.addEventListener('change', () => {
+		showPaint();
+		rememberCar();
+	}, {signal});
+
+	ownTint.addEventListener('click', () => {
+		delete tints[carModel.value];
+		values.carTints = {...tints};
+		showPaint();
 		rememberCar();
 	}, {signal});
 
@@ -2108,6 +2200,16 @@ export function activate({module, canvas, session, services})
 
 			// New land does not come from settings typed for the old, so they no longer wait to be applied.
 			if(latest && state.generation !== latest.generation) keepLandform(false);
+
+			// The front menu can choose a car before the Lab opens its paint and tint pickers.
+			if(
+				latest && state.carModel && state.carModel !== latest.carModel
+				&& state.carModel !== carModel.value && !values.carModel
+			) {
+				carModel.value = state.carModel;
+				showPaint();
+				rememberCar();
+			}
 
 			latest = state;
 
@@ -4330,6 +4432,10 @@ function markup(journeyMarkup, grassMarkup)
 	<section class="terrain-section" role="tabpanel" id="terrain-section-explore" aria-labelledby="terrain-tab-explore" data-tab-panel="explore" hidden>
 	<h2>Vehicles</h2>
 	<label class="terrain-field">Car model<select data-car-model></select></label>
+	<label class="terrain-field">Car paint<input data-car-paint type="color"></label>
+	<button type="button" data-car-paint-own>Use the car's own paint</button>
+	<label class="terrain-field">Window tint<input data-car-tint type="color"></label>
+	<button type="button" data-car-tint-own>Use the usual tint</button>
 	<div class="terrain-row"><button data-action="car">Drive car · C</button><button data-action="craft">Watercraft · B</button><button data-action="jet">Fly F5 · J</button><button data-action="fly" hidden>Return to flight · F</button></div>
 	<div data-jet-actions hidden><div class="terrain-row"><button data-action="jet-view">Cockpit · V</button><button data-action="balloon-practice">Balloon practice</button><button data-action="balloons-reset">Reset balloons</button></div>
 	<p class="terrain-note">The F5's launch, Vulcan, balloon and view buttons show at the top left of the view for the controller or keyboard you are using.</p></div>

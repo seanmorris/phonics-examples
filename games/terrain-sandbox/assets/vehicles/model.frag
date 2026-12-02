@@ -14,10 +14,24 @@ flat in vec2 vSurface;
 flat in vec3 vGlow;
 uniform vec3 uLampGlow[5];
 uniform vec4 uLensApertures[4], uReverseHousing, uBrakeHousing;
+// Where each bulb sits behind a separate headlamp lens, as |x|, height and how far its glow reaches across and up,
+// for up to two bulbs a side, and a separate tail lamp lens as |x|, height and half sizes, in model meters. Zero
+// where a car has none.
+uniform vec4 uHeadLens[2], uTailLens;
 flat in float vLabelFit;
 in float vBanner;
 uniform vec2 uUvOffset;
 uniform sampler2D uDashboard;
+uniform vec4 uPaintFrom;
+uniform vec3 uPaintTo;
+// How this car's cabin glass is found, and the tint it is drawn in, in sRGB. The tint's fourth number is 0 for a model
+// with no such glass, 1 for its window parts alone, 2 for those and the vertex color in uGlassFrom, and 3 for those
+// and gray printed in the body texture. uGlassFrom then holds the gray's darkest and lightest value, the height in
+// meters the windows start at and how far back they reach.
+uniform vec4 uGlassTint, uGlassFrom;
+// A car's glass is drawn in turns: 0 draws everything, 1 only the cabin glass and 2 only what is not.
+uniform float uGlassPass;
+flat in float vGlass;
 uniform vec3 uSunDirection, uSunlight, uNightAmbient;
 uniform float uDaylight, uExposure, uEngineThrust;
 uniform mat3 uRotation;
@@ -55,11 +69,26 @@ float lensMask(vec2 pos, vec4 aperture)
 	return 1. - smoothstep(.75, 1., dot(squared, squared));
 }
 
+// Swap a car's own paint for a chosen color in one texel of its printed texture. A texel is paint when it has the
+// paint's hue and is not gray. Its brightness carries over, so printed shading stays, and a texel where the paint
+// blends into a white stripe or a dark edge keeps the same share of white or dark.
+vec3 repaint(vec3 print, vec3 from, vec3 to)
+{
+	float high = max(print.r, max(print.g, print.b)), low = min(print.r, min(print.g, print.b)), chroma = high - low;
+	float fromHigh = max(from.r, max(from.g, from.b)), fromLow = min(from.r, min(from.g, from.b)), fromChroma = fromHigh - fromLow;
+	float sameHue = smoothstep(.80, .95, dot(normalize((print - low) / max(chroma, 1e-4) + 1e-4), normalize((from - fromLow) / max(fromChroma, 1e-4) + 1e-4)));
+	float share = clamp(chroma / max(high, 1e-4) * fromHigh / max(fromChroma, 1e-4), 0., 1.);
+	vec3 painted = mix(vec3(high), to * high / max(fromHigh, 1e-4), share);
+	return mix(print, min(painted, vec3(1.)), sameHue * smoothstep(.08, .16, chroma));
+}
+
 void main()
 {
 	vec3 normal = normalize(gl_FrontFacing ? vNormal : -vNormal);
 	vec3 view = normalize(-vRelative);
 	vec3 base = linearColor(vPaint.rgb);
+	// What the texture prints at this point, before any repainting. A lit lamp shows it.
+	vec3 lensPrint = vec3(1.);
 	if(vSurface.y > .5)
 	{
 		vec2 uv = vUv;
@@ -69,11 +98,41 @@ void main()
 			float middle = uUvOffset.y + .125;
 			uv.y = middle + clamp((uv.y - middle) * vLabelFit, -.109375, .109375);
 		}
-		base *= linearColor(texture(uDashboard, uv).rgb);
+		vec3 print = texture(uDashboard, uv).rgb;
+		lensPrint = print;
+		// The body and the panels around printed lamps carry the car's paint. Lamps and wheels have tags of their own.
+		int printed = int(vSurface.y * 255.0 + .5);
+		if(uPaintFrom.w == 2.0 && (printed == 224 || printed == 229))
+		{
+			// A printed lamp is not paint, even where its lens is the paint's own red. The openings are taken a
+			// little larger here, to cover the lens out to its dark rim and no body beyond it.
+			float lens = 0.;
+			if(printed == 229)
+			{
+				vec3 local = (vRelative-uOrigin)*uRotation;
+				vec2 pos = vec2(abs(local.x),local.y);
+				vec4 wider = vec4(1., 1., 1.06, 1.06);
+				lens = local.z < 0. ? max(lensMask(pos,uLensApertures[0]*wider),lensMask(pos,uLensApertures[1]*wider))
+					: max(lensMask(pos,uLensApertures[2]*wider),lensMask(pos,uLensApertures[3]*wider));
+			}
+			print = mix(repaint(print, uPaintFrom.rgb, uPaintTo), print, lens);
+		}
+		base *= linearColor(print);
 	}
 
-	float roughness = max(vPaint.a, .08);
-	float metallic = vSurface.x;
+	// Cabin glass is opaque and takes the car's tint. A car whose windows are printed gray in its body texture has
+	// them found by that gray, above its beltline and ahead of its tail panel.
+	bool cabinGlass = uGlassTint.w > 0.0 && vGlass > .5;
+	if(uGlassTint.w == 3.0 && !cabinGlass && int(vSurface.y * 255.0 + .5) == 224)
+	{
+		vec3 local = (vRelative-uOrigin)*uRotation;
+		float high = max(lensPrint.r, max(lensPrint.g, lensPrint.b)), low = min(lensPrint.r, min(lensPrint.g, lensPrint.b));
+		cabinGlass = high - low < .07 && high > uGlassFrom.x && high < uGlassFrom.y && local.y > uGlassFrom.z && local.z > uGlassFrom.w;
+	}
+	// Glass scatters little light of its own, so the tint is taken well down. What shows is mostly what it reflects.
+	if(cabinGlass) base = linearColor(uGlassTint.rgb) * .3;
+	float roughness = cabinGlass ? .08 : max(vPaint.a, .08);
+	float metallic = cabinGlass ? 0.0 : vSurface.x;
 	float gloss = mix(96.0, 3.0, roughness);
 	float facingSun = max(0.0, dot(normal, uSunDirection));
 	vec3 halfway = normalize(view + uSunDirection);
@@ -100,9 +159,45 @@ void main()
 			float reverse = lensMask(pos,uLensApertures[1]);
 			float tail = lensMask(pos,uLensApertures[0])*(1.-reverse);
 			rearLens = tail + reverse;
-			emission = (uLampGlow[0]*tail + uLampGlow[2]*reverse) * lensFacing;
+			// A lit tail lamp shows what is printed on its lens: bright over the reflectors, dim along the ribs
+			// between them and toward the rim. One even glow across the opening reads as a flat sticker.
+			float relief = mix(.28, 1.55, smoothstep(.18, .80, dot(lensPrint, vec3(.60, .25, .15))));
+			// The bulbs sit behind the middle of the lens, so the glow is strongest there and falls off to the rim.
+			vec2 fromMiddle = (pos - uLensApertures[0].xy) / max(uLensApertures[0].zw, vec2(1e-4));
+			relief *= clamp(1.25 - .60 * dot(fromMiddle, fromMiddle), .5, 1.25);
+			emission = (uLampGlow[0]*tail*relief + uLampGlow[2]*reverse) * lensFacing;
 		}
-		else emission = uLampGlow[4]*max(lensMask(pos,uLensApertures[2]),lensMask(pos,uLensApertures[3]));
+		else
+		{
+			// Each printed headlamp glows brightest at its middle and dims toward its rim.
+			float glow = 0.;
+			for(int i = 2; i < 4; i++)
+			{
+				vec2 off = (pos - uLensApertures[i].xy) / max(uLensApertures[i].zw, vec2(1e-4));
+				glow = max(glow, lensMask(pos,uLensApertures[i]) * clamp(1.5 - 1.1 * dot(off, off), .35, 1.5));
+			}
+			emission = uLampGlow[4] * glow;
+		}
+	}
+	// A lamp behind a separate lens is brightest at its bulb and falls off across the lens. One even glow over the
+	// whole lens reads as a flat patch and hides the lamp behind it.
+	if(tag == 228 && uHeadLens[0].z > 0.)
+	{
+		vec3 local = (vRelative-uOrigin)*uRotation;
+		float spot = 0.;
+		for(int i = 0; i < 2; i++)
+		{
+			if(uHeadLens[i].z <= 0.) continue;
+			vec2 off = (vec2(abs(local.x),local.y) - uHeadLens[i].xy) / uHeadLens[i].zw;
+			spot = max(spot, exp(-dot(off, off)));
+		}
+		emission *= mix(.12, 2.4, spot);
+	}
+	if(tag == 226 && uTailLens.z > 0.)
+	{
+		vec3 local = (vRelative-uOrigin)*uRotation;
+		vec2 off = (vec2(abs(local.x),local.y) - uTailLens.xy) / uTailLens.zw;
+		emission *= clamp(1.4 - .9 * dot(off, off), .28, 1.4);
 	}
 	// Smoked lenses reflect a fraction of direct daylight. The bulbs emit through the lens independently.
 	float day = clamp(uDaylight, 0., 1.);
@@ -146,12 +241,19 @@ void main()
 		light += 4.*returned*base;
 	}
 	float opacity = 1.0 - uGlassTransparency;
-	if(tag == 231)
+	if(cabinGlass)
+	{
+		// Dark glass shows little of its own color. The sky catches it, most of all at grazing angles.
+		light += mix(vec3(.24,.32,.40), vec3(.55,.62,.70), rim) * uDaylight * (.012 + .22 * rim);
+		opacity = 1.0;
+	}
+	else if(tag == 231)
 	{
 		// Tinted cabin glass transmits less of the interior at grazing angles and catches a faint sky reflection.
 		light *= mix(vec3(.07,.085,.10), vec3(.18,.22,.25), rim);
 		opacity = 1.0 - uGlassTransparency * (.60 - .24 * rim);
 	}
+	if((uGlassPass == 1.0 && !cabinGlass) || (uGlassPass == 2.0 && cabinGlass)) discard;
 	light = waterColumnLight(light, vRelative, uEyeAndWaterHeight.x, uEyeAndWaterHeight.y, vec3(uDaylight) + uNightAmbient);
 	vec3 exposed = 1.0 - exp(-light * uExposure);
 	vec3 displayColor = mix(12.92 * exposed, 1.055 * pow(exposed, vec3(1.0/2.4)) - .055,

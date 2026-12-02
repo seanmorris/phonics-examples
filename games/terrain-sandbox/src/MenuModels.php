@@ -57,15 +57,23 @@ layout(location=4) in vec2 aSurface;
 uniform mat4 uViewProjection;
 uniform mat3 uRotation;
 uniform float uMirror;
-out vec3 vWorld, vNormal;
+uniform vec4 uPaintFrom; // the car's own paint, then 1 for a vertex color or 2 for one printed in the texture
+uniform vec3 uPaintTo;   // the color chosen in its place
+uniform vec4 uGlassTint, uGlassFrom; // the cabin glass's tint and how the glass is found, as in the sandbox's car shader
+out vec3 vWorld, vNormal, vLocal;
+flat out float vGlass;
 out vec2 vUv;
 flat out vec4 vPaint;
 flat out vec2 vSurface;
 void main(){
+	vLocal = aPosition;
 	vWorld = uRotation * aPosition; vNormal = uRotation * aNormal;
 	vWorld.y *= uMirror; vNormal.y *= uMirror;
 	vUv = aUv; vPaint = aPaint; vSurface = aSurface;
+	if(uPaintFrom.w == 1. && distance(aPaint.rgb, uPaintFrom.rgb) < .02) vPaint.rgb = uPaintTo;
 	int tag = int(aSurface.y * 255. + .5);
+	vGlass = tag == 231 ? 1. : 0.;
+	if(uGlassTint.w == 2. && distance(aPaint.rgb, uGlassFrom.rgb) < .02) vGlass = 1.;
 	// Deep red lens plastic, as the sandbox's own car shader has it.
 	if(tag == 2 || tag == 3) vPaint.rgb *= .48;
 	gl_Position = uViewProjection * vec4(vWorld, 1.);
@@ -75,23 +83,67 @@ GLSL;
 	private const CAR = <<<'GLSL'
 #version 300 es
 precision highp float;
-in vec3 vWorld, vNormal;
+in vec3 vWorld, vNormal, vLocal;
 in vec2 vUv;
 flat in vec4 vPaint;
 flat in vec2 vSurface;
 uniform sampler2D uAtlas;
+uniform vec4 uLensApertures[4]; // printed lamp openings: tail, reverse, then two at the front, as |x|, y and half sizes
 uniform vec3 uEye, uSun;
 uniform float uMirror;
+uniform vec4 uPaintFrom;
+uniform vec3 uPaintTo;
+uniform vec4 uGlassTint, uGlassFrom;
+flat in float vGlass;
 out vec4 color;
 // SKY
 vec3 linearColor(vec3 c){ return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(vec3(.04045), c)); }
+// Swap a car's own paint for a chosen color in one texel of its printed texture. A texel is paint when it has the
+// paint's hue and is not gray. Its brightness carries over, so printed shading stays, and a texel where the paint
+// blends into a white stripe or a dark edge keeps the same share of white or dark.
+vec3 repaint(vec3 print, vec3 from, vec3 to)
+{
+	float high = max(print.r, max(print.g, print.b)), low = min(print.r, min(print.g, print.b)), chroma = high - low;
+	float fromHigh = max(from.r, max(from.g, from.b)), fromLow = min(from.r, min(from.g, from.b)), fromChroma = fromHigh - fromLow;
+	float sameHue = smoothstep(.80, .95, dot(normalize((print - low) / max(chroma, 1e-4) + 1e-4), normalize((from - fromLow) / max(fromChroma, 1e-4) + 1e-4)));
+	float share = clamp(chroma / max(high, 1e-4) * fromHigh / max(fromChroma, 1e-4), 0., 1.);
+	vec3 painted = mix(vec3(high), to * high / max(fromHigh, 1e-4), share);
+	return mix(print, min(painted, vec3(1.)), sameHue * smoothstep(.08, .16, chroma));
+}
 void main(){
 	vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal), v = normalize(uEye - vWorld);
 	// The mirrored copy's triangles wind the other way.
 	if(uMirror < 0.) n = -n;
 	vec3 base = linearColor(vPaint.rgb);
-	if(vSurface.y > .5) base *= linearColor(texture(uAtlas, vUv).rgb);
-	float rough = max(vPaint.a, .08), metal = vSurface.x, gloss = mix(96., 3., rough);
+	int tag = int(vSurface.y * 255. + .5);
+	if(vSurface.y > .5){
+		vec3 print = texture(uAtlas, vUv).rgb;
+		// The body and the panels around printed lamps carry the car's paint, as in the sandbox's own car shader.
+		if(uPaintFrom.w == 2. && (tag == 224 || tag == 229)){
+			// A printed lamp is not paint, even where its lens is the paint's own red.
+			float lens = 0.;
+			if(tag == 229){
+				vec2 pos = vec2(abs(vLocal.x), vLocal.y);
+				for(int i = vLocal.z < 0. ? 0 : 2; i < (vLocal.z < 0. ? 2 : 4); i++){
+					vec4 a = uLensApertures[i];
+					if(a.z <= 0.) continue;
+					vec2 d = abs((pos - a.xy) / (a.zw * 1.06)), sq = d * d;
+					lens = max(lens, 1. - smoothstep(.75, 1., dot(sq, sq)));
+				}
+			}
+			print = mix(repaint(print, uPaintFrom.rgb, uPaintTo), print, lens);
+		}
+		base *= linearColor(print);
+	}
+	// Cabin glass is opaque and takes the car's tint, found as the sandbox finds it.
+	bool cabinGlass = uGlassTint.w > 0. && vGlass > .5;
+	if(uGlassTint.w == 3. && !cabinGlass && tag == 224){
+		vec3 raw = texture(uAtlas, vUv).rgb;
+		float high = max(raw.r, max(raw.g, raw.b)), low = min(raw.r, min(raw.g, raw.b));
+		cabinGlass = high - low < .07 && high > uGlassFrom.x && high < uGlassFrom.y && vLocal.y > uGlassFrom.z && vLocal.z > uGlassFrom.w;
+	}
+	if(cabinGlass) base = linearColor(uGlassTint.rgb) * .3;
+	float rough = cabinGlass ? .08 : max(vPaint.a, .08), metal = cabinGlass ? 0. : vSurface.x, gloss = mix(96., 3., rough);
 	vec3 f0 = mix(vec3(.04), base, metal), diffuse = base * (1. - metal);
 	float shine = pow(max(dot(n, normalize(v + uSun)), 0.), gloss) * (gloss + 2.) / 8.;
 	vec3 light = mix(vec3(.10,.06,.15), vec3(.44,.32,.58), n.y * .5 + .5) * (diffuse + metal * f0)
@@ -101,7 +153,6 @@ void main(){
 	light += vec3(.95,.80,.92) * max(dot(n, fillFrom), 0.) * (diffuse + f0 * pow(max(dot(n, normalize(v + fillFrom)), 0.), gloss) * (gloss + 2.) / 8.);
 	float fresnel = pow(1. - max(dot(n, v), 0.), 5.);
 	light += sunsetSky(reflect(-v, n), uSun) * mix(f0, vec3(1.), fresnel) * (1. - rough) * .55;
-	int tag = int(vSurface.y * 255. + .5);
 	if(tag == 2 || tag == 226) light += vec3(1.5,.10,.04) * .5;
 	color = vec4(pow(light / (1. + light * .55), vec3(1. / 2.2)), 1.);
 }
@@ -190,6 +241,8 @@ GLSL;
 	private array $meshes = [];
 	/** Half width, half length and height of each loaded car, for its shadow. */
 	private array $extents = [];
+	/** Each loaded car's printed lamp openings, as sixteen numbers. */
+	private array $apertures = [];
 	private array $vao = [];
 
 	/** @param int $art The title art's texture, drawn behind both models. */
@@ -318,10 +371,14 @@ GLSL;
 	 * @param int $width Picture width in pixels.
 	 * @param int $height Picture height in pixels.
 	 * @param float $turn The turntable's angle in radians.
+	 * @param array|null $paint A chosen paint color from VehicleModel::paint(), or null for the car's own.
+	 * @param array|null $glass The cabin glass's tint and where it is, from VehicleModel::glass(), or null for none.
 	 * @return int The texture holding the picture.
 	 */
-	public function car(string $file, int $width, int $height, float $turn): int
+	public function car(string $file, int $width, int $height, float $turn, ?array $paint = null, ?array $glass = null): int
 	{
+		$paint ??= [0., 0., 0., 0., 0., 0., 0.];
+		$glass ??= [0., 0., 0., 0., 0., 0., 0., 0.];
 		$previous = glGetIntegerv(GL_FRAMEBUFFER_BINDING);
 		$target = $this->target('car', $width, $height);
 		$this->open($target);
@@ -335,6 +392,7 @@ GLSL;
 		[$s, $c] = [sin($turn), cos($turn)];
 		$mesh = $this->mesh($file);
 		$extent = $this->extents[$file] ??= self::extent($file);
+		$apertures = $this->apertures[$file] ??= self::lampOpenings($file);
 		$floor = function(float $sheen) use ($matrix, $eye, $sun, $extent, $s, $c): void
 		{
 			glDisable(GL_DEPTH_TEST);
@@ -350,7 +408,7 @@ GLSL;
 			glBindVertexArray($this->vao[0]);
 			glDrawArrays(GL_TRIANGLES, 0, 6);
 		};
-		$draw = function(float $mirror) use ($matrix, $eye, $sun, $mesh, $s, $c): void
+		$draw = function(float $mirror) use ($matrix, $eye, $sun, $mesh, $s, $c, $paint, $glass, $apertures): void
 		{
 			glEnable(GL_DEPTH_TEST);
 			glDepthFunc(GL_LESS);
@@ -360,6 +418,11 @@ GLSL;
 			glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $matrix);
 			glUniformMatrix3fv($p->location('uRotation'), 1, false, [$c, 0., -$s, 0., 1., 0., $s, 0., $c]);
 			glUniform1f($p->location('uMirror'), $mirror);
+			glUniform4f($p->location('uPaintFrom'), ...array_slice($paint, 0, 4));
+			glUniform3f($p->location('uPaintTo'), ...array_slice($paint, 4));
+			glUniform4fv($p->location('uLensApertures[0]'), 4, $apertures);
+			glUniform4f($p->location('uGlassTint'), ...array_slice($glass, 0, 4));
+			glUniform4f($p->location('uGlassFrom'), ...array_slice($glass, 4));
 			glUniform1i($p->location('uAtlas'), 0);
 			glUniform3f($p->location('uEye'), ...$eye);
 			glUniform3f($p->location('uSun'), ...$sun);
@@ -374,6 +437,14 @@ GLSL;
 		$draw(1.);
 
 		return $this->resolve($target, $previous);
+	}
+
+	/** A car's printed lamp openings, from the lamp file beside its mesh. A car with separate lamp parts has none. */
+	private static function lampOpenings(string $file): array
+	{
+		$lamps = is_file(dirname($file) . '/lamps.json') ? json_decode(file_get_contents(dirname($file) . '/lamps.json'), true) : null;
+
+		return array_pad(array_merge(...($lamps['lensApertures'] ?? [[]])), 16, 0.);
 	}
 
 	/** Half width and half length of a baked car, read from its vertices. */
