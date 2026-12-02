@@ -31,6 +31,13 @@ final class Scene
 	private array $litDrawn = ['ground' => false, 'water' => false];
 
 	public ?Weather $weather = null;
+	/**
+	 * Blasts whose flash may light the land this frame, each [x, y, z, age]: where it went off in meters and the
+	 * seconds since. The brightest lights the land, with shadows, unless lightning already does. Set each frame.
+	 *
+	 * @var list<array{0:float,1:float,2:float,3:float}>
+	 */
+	public array $flashes = [];
 	private ?WeatherRenderer $weatherRenderer = null;
 	private ?AuroraRenderer $auroraRenderer = null;
 	private ?Program $moonProgram = null, $moonGlowProgram = null;
@@ -2755,6 +2762,7 @@ final class Scene
 
 			if($this->weatherRenderer || $c['coverage'] > 0 || $c['kind'] !== 'none' || $c['fireworks'] > 0
 				|| $this->weather->fired() || $this->weather->finale() || max($this->weather->ground($time)) > 0.
+				|| $this->flashes
 			)
 			($this->weatherRenderer ??= new WeatherRenderer)->prepare(
 				$this->weather
@@ -2765,6 +2773,7 @@ final class Scene
 				, $camera->position
 				, $environment['exposure']
 				, $camera->basis()[0]
+				, $this->flashes
 			);
 		} else $this->weatherRenderer?->clear();
 

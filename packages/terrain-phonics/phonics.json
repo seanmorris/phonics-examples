@@ -286,7 +286,7 @@
     "src/RoadFill.php": "sha256-ZQTSb7l3L/RsT3VTGmrDwcycovNA0JcN59sNOcHVlBI=",
     "src/RoadMarkings.php": "sha256-IuoijO8bmw4CZkOt0mXMTGpZFkYmTgempoy4Hmh7Yc0=",
     "src/RoadsideDetail.php": "sha256-XJucK5imCDqC/RiBg/kM+34XY8wLljMuxYzswTeqVtw=",
-    "src/Scene.php": "sha256-hg7UQ06DHx/kDN6zBq2ItZtssBqrkSK7gQjh8fiCCo4=",
+    "src/Scene.php": "sha256-CUA9OJj21SZVSsONGKKLVyGK5ugMoEQJuZ1kQjOp3iQ=",
     "src/SpotLights.php": "sha256-UV3N6+v9gGmuWMJpAMODcNQfgLrZFzQ+Vl7HMngnZlc=",
     "src/Starfield.php": "sha256-yrNA9TgYMPCyeNFtimW6/QL2mccUC6Ayavvm+ra38y4=",
     "src/SurfaceLayers.php": "sha256-+Kdq82GTdINNe8MoFcFCQbs7uwe/T40WodIArb95vZA=",
@@ -300,7 +300,7 @@
     "src/WaterSurface.php": "sha256-+DUw7TxoxoITBkKuESNbgpTnAv/1yHWzvjEXHCp4wR8=",
     "src/Watercraft.php": "sha256-IiQdz2+IfnYgz8gavhI7roZ8Z58+ForWcXB8TjnrS08=",
     "src/Weather.php": "sha256-vR6DdWikzNwEn9K/31oADg/KxQ3lQHE+nMlvXMMfiQo=",
-    "src/WeatherRenderer.php": "sha256-uRKvfrR75KjnExFa2L5nSW3HIM9g8JGg6rJQzD2cuGs=",
+    "src/WeatherRenderer.php": "sha256-kf/mddiyW00XJbDEE5svsEmGjOYoA4tlEyhfrBK6Lmw=",
     "textures/cloud-noise.r8": "sha256-Eko16789FESS13qMxJRtsRxHukcrWq9R8EuJAsbqPR8=",
     "textures/moon-license.txt": "sha256-+7RlHAk16rvco/AbjyMm7PRSKIf+o2CbR0QssR2dk9I=",
     "textures/moon.rg8": "sha256-5cRqd5ioRciMEbZwR3O2B2K0ulNUFkmS6UbXFuY8cOA="

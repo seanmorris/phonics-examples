@@ -1127,7 +1127,9 @@ test('F5 cockpit, charge and Vulcan controls work in balloon practice', async({p
 		);
 
 		gl.drawArraysInstanced = (...args) => {
-			if(el.sawBurst || args[1] !== 0 || args[2] !== 72 || !JSON.parse(el.dataset.terrainSandbox).balloons.hit)
+			if(el.sawBurst || args[0] !== gl.TRIANGLE_STRIP || args[2] !== 4
+				|| !gl.getUniformLocation(gl.getParameter(gl.CURRENT_PROGRAM), 'uStreaks')
+			)
 				return draw(...args);
 
 			read(before);
@@ -1135,11 +1137,16 @@ test('F5 cockpit, charge and Vulcan controls work in balloon practice', async({p
 			read(after);
 
 			for(let i = 0; i < after.length; i += 4)
-				if(after[i] > 190 && after[i] > after[i+2]+70 && after[i] > before[i]+35)
+			{
+				// The flash also lights the scene before the fireball draws. Red can already be near saturation.
+				const warmth = after[i] - after[i+2], previous = before[i] - before[i+2];
+
+				if(after[i] > 190 && warmth > 70 && warmth > previous + 35)
 				{
 					el.sawBurst = true;
 					break;
 				}
+			}
 		};
 	});
 

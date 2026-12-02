@@ -18,6 +18,7 @@
       "src/AirPatrol.php",
       "src/BakedMesh.php",
       "src/BeachBalls.php",
+      "src/BlastRenderer.php",
       "src/BalloonPractice.php",
       "src/BurstAcoustics.php",
       "src/Car.php",
@@ -183,7 +184,7 @@
   },
   "integrity": {
     "LICENSE": "sha256-vs3gOjyLmy49WMe2XKf/2eGOmBYjlsw3QFKYPB+qpHw=",
-    "application.php": "sha256-4DvRCOAobI8LI2u9uJmIJ3b6ulNIhHKsB/6BjY/Z/Xo=",
+    "application.php": "sha256-HANwt8AmW9pV1dLxwwWN8nyRBHVenBVBP8wmffV2j9Y=",
     "assets/balloon/license.txt": "sha256-ob++2jsdjl/L1b12yi+FN1gI07TOsaCfqxkXGCWoox8=",
     "assets/balloon/mesh.bin.gz": "sha256-uznxgVVl2Wu+cWyCZUJaAZw1kFLmykiPAjkngfIgJSM=",
     "assets/beach-ball/license.txt": "sha256-xErfEyveHKWdOKptS69x0YrDQ6awp7GVrpClLwkY2n0=",
@@ -258,6 +259,7 @@
     "src/BakedMesh.php": "sha256-1MqrtTAIIDZhjEDhIuxWA6Ih7cjozE0POGC/YbewYU4=",
     "src/BalloonPractice.php": "sha256-XR3jcKgz3B54l7sVvdB5uB09HsYd4MWDuPjBW83iJx0=",
     "src/BeachBalls.php": "sha256-nRBqQ2NBqRx4pjiiQJRKcBrgvxDMfsgGFbPWUM/rWZA=",
+    "src/BlastRenderer.php": "sha256-ZPju9XyJ9KJQc4cuwPNjAPz/guGE8mr9nXOyTl1JBy4=",
     "src/BurstAcoustics.php": "sha256-1sHfD9l1aVhUFfGMwVsBLYxuSWH9PM/kHbJaqERShws=",
     "src/Car.php": "sha256-nRO7h6j/6EjTmdWeW7E0Snzeg1HvNmVyOoqKAMR7rso=",
     "src/CarChase.php": "sha256-CRbXlPLS+girRnrrBOKzWCpar0PPWQI0tF90dUTqUb4=",
@@ -290,7 +292,7 @@
     "src/DriveRegion.php": "sha256-nQn1P6DOKFKObQbiogOO3TnkDRLwV05jl+1xyx9QHOw=",
     "src/DriverControls.php": "sha256-c26KkKnOJKH4B2Xk1C/VlTEFkh7Men/wO4jXpxBtyM0=",
     "src/FlightLights.php": "sha256-pNYo/DQ5Qa7pxCkUYLKTa7L69z9S1WkpCS+FXlUh0Lc=",
-    "src/FlightTrails.php": "sha256-6YaNWoNuKpe4S08p3dlnmzGGyu7QUkGbog+wtww0+pg=",
+    "src/FlightTrails.php": "sha256-hdB/vSBd+kvcMwnBLyAsxcdcfG1ov/cdRCaZKJnLwW4=",
     "src/GateDuck.php": "sha256-Q5t/VO+sPbkFj/F+PoUsFhzn6Sj86e1NEwdSmgif4PY=",
     "src/GateModel.php": "sha256-X8eWk34EL7hM8/yRkyrLNQbCF5pgNxAQLZ/34uT82l8=",
     "src/GateShapes.php": "sha256-87BqK76awS6WFEBlW/YePaCdAjLwjmoKN53riMIXE6g=",
@@ -332,7 +334,7 @@
     "src/Straightaways.php": "sha256-5cL4YKX4yl7SI+tEnviswFlo8jPibGgtUWPVDjY8gCk=",
     "src/TireDust.php": "sha256-UlsXN2zY98Odn1UAxcMfXI1Kg/T7+TJxqGLJ33bi4BY=",
     "src/TracerBatch.php": "sha256-Zrq0Y4693qBmRRpWuc4QICiByrh8TdYkX/ua7OLmWr8=",
-    "src/TrailRenderer.php": "sha256-j31jDar1Cf9yJafqcOi3uIbQ1kfEjXdPfVWL+z35QuU=",
+    "src/TrailRenderer.php": "sha256-/6NYC/Q+uLhkx4WPThf0W/hyq+9dinz7L23y6aH7NK4=",
     "src/VehicleModel.php": "sha256-h2gDM+qiR0jffjeQpQ2rIJsJNSiHJbnl3wf8wazQl4c="
   }
 }

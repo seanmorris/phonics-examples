@@ -5,7 +5,7 @@ namespace TerrainSandbox;
 use Phonics\Render\Program;
 use TerrainPhonics\Camera;
 
-/** One instanced transparent draw for the active vehicle's airborne particles. */
+/** One instanced transparent draw for the active vehicle's airborne particles. Blasts have their own renderer. */
 final class TrailRenderer
 {
 	private const PUFFS = 12;
@@ -21,7 +21,7 @@ final class TrailRenderer
 layout(location=0) in vec3 sampleCorner;
 layout(location=1) in vec4 startPoint;
 layout(location=2) in vec4 endPoint;
-layout(location=3) in vec3 style; // vapor, smoke, burst or dust; lifetime; density
+layout(location=3) in vec3 style; // vapor, smoke, damaged-engine puff or dust; lifetime; density
 uniform mat4 viewProjection;
 uniform vec3 eye;
 uniform vec2 projectionScale, smokeFade;
@@ -33,11 +33,7 @@ out float burstLife;
 out float ember;
 void main() {
 	bool dust = style.x == 3.;
-	bool burst = style.x == 2.;
-	vec4 point = dust || burst ? startPoint : mix(startPoint, endPoint, sampleCorner.z);
-	// A car flash moves between two centers. Keep its original birth time as the particles expand.
-	if (burst && endPoint.w > style.z)
-		point.xyz = mix(startPoint.xyz, endPoint.xyz, clamp((clock-style.z)/(endPoint.w-style.z),0.,1.));
+	vec4 point = dust ? startPoint : mix(startPoint, endPoint, sampleCorner.z);
 	float age = clock - point.w;
 	if (age < 0.0 || age >= style.y) { gl_Position = vec4(2.,2.,2.,1.); return; }
 	float life = age / style.y;
@@ -67,22 +63,6 @@ void main() {
 		gl_Position = p;
 		burstLife = -2.;
 		opacity = .54*style.z * smoothstep(0.,.07,life) * (1.-smoothstep(.14,1.,life));
-		return;
-	}
-	if (burst) {
-		// The same twelve quads form a central flash and an expanding shell of smoke puffs.
-		float part = floor(sampleCorner.z * 12.);
-		float y = 1.-2.*sampleCorner.z, ring = sqrt(1.-y*y);
-		float angle = part*2.39996 + fract(point.w*1.73)*6.283;
-		vec3 spread = vec3(ring*cos(angle),y,ring*sin(angle)) * (1.-exp(-5.*life))*11.;
-		if (part < .5) spread = vec3(0.);
-		spread.y += 5.*life;
-		vec4 p = viewProjection * vec4((point.xyz-eye)+spread,1.);
-		p.xy += disk * projectionScale * (3.+7.*smoothstep(0.,.65,life));
-		gl_Position = p;
-		pattern = angle;
-		burstLife = life;
-		opacity = (1.-smoothstep(.35,1.,life))*smoothstep(.25,3.,p.w);
 		return;
 	}
 	float smoke = style.x;
@@ -119,11 +99,6 @@ void main() {
 		ink *= mix(vec3(.55,.43,.31),vec3(.82,.73,.59),.5+.5*sin(pattern));
 		r += .08*sin(8.*disk.y+pattern)*cos(7.*disk.x-pattern);
 	}
-	if (burstLife >= 0.) {
-		float heat = burstLife + .21*d;
-		ink = mix(vec3(1.,.98,.75),vec3(1.,.40,.055),smoothstep(.04,.28,heat));
-		ink = mix(ink,tint*vec3(.32,.28,.26),smoothstep(.27,.71,heat));
-	}
 	color = vec4(ink, opacity * (1.-smoothstep(.12,1.,r)));
 }
 GLSL);
@@ -159,7 +134,7 @@ GLSL);
 		glBindVertexArray($this->vao[0]);
 		if($trails !== $this->source || $this->revision !== $trails->revision)
 		{
-			$bytes = $trails->instances();
+			$bytes = $trails instanceof FlightTrails ? $trails->trailInstances() : $trails->instances();
 			$this->count = intdiv(strlen($bytes),FlightTrails::STRIDE);
 			glBindBuffer(GL_ARRAY_BUFFER,$this->buffers[1]);
 			glBufferData(GL_ARRAY_BUFFER,strlen($bytes),$bytes,GL_DYNAMIC_DRAW);
