@@ -74,9 +74,10 @@ function pavement(array $a,array $b): array
 /** Exact straight and circular sections. Signed degrees turn to the driver's right. */
 function warningCourse(array $sections,bool $closed=false): Landscape
 {
-	$r=45.; $heading=0.; $p=[0.,0.,0.]; $edits=[];
+	$heading=0.; $p=[0.,0.,0.]; $edits=[];
 	if(!$closed) $edits[]=pavement([0.,0.,-450.],$p);
-	foreach($sections as [$turn,$straight]) {
+	foreach($sections as $section) {
+		[$turn,$straight]=$section; $r=$section[2] ?? 45.;
 		$next=$heading+deg2rad($turn); $side=$turn<=>0;
 		$q=[$p[0]+$side*$r*(cos($next)-cos($heading)),0.,$p[2]+$side*$r*(sin($next)-sin($heading))];
 		$h=4./3.*tan(abs($next-$heading)/4.)*$r;
@@ -101,6 +102,47 @@ foreach([[RoadWarnings::CURVE,55,0],[RoadWarnings::HAIRPIN,160,0],[RoadWarnings:
 		$track->close();
 	}
 }
+// The harder second turn gets the pole. Its face must describe the road the driver sees from that pole.
+foreach([-1,1] as $side) {
+	foreach([[20,70.,45.],[20,112.,150.],[40,80.,150.]] as [$degrees,$gap,$radius]) {
+		$track=warningCourse([[$side*$degrees,$gap,$radius],[-$side*75,180.]]);
+		$signs=warnings($track,RoadWarnings::SWERVE);
+		check(count($signs)===1 && $signs[0][4]===$side*RoadWarnings::SWERVE && !warnings($track,RoadWarnings::CURVE),
+			'A pole before or on an unsigned opposite bend shows one swerve, pointing into the first bend.');
+		$track->close();
+	}
+	foreach([[20,160.],[-20,70.],[3,70.]] as [$degrees,$gap]) {
+		$track=warningCourse([[$side*$degrees,$gap],[-$side*75,180.]]);
+		$signs=warnings($track,RoadWarnings::CURVE);
+		check(count($signs)===1 && $signs[0][4]===-$side*RoadWarnings::CURVE && !warnings($track,RoadWarnings::SWERVE),
+			'A bend behind the pole, a same-direction approach, and spline wiggles keep the single-turn sign.');
+		$track->close();
+	}
+}
+$bends=[];
+for($corner=0;$corner<4;$corner++) array_push($bends,[110.,180.],[-20.,70.]);
+$lap=warningCourse($bends,true);
+$signs=warnings($lap,RoadWarnings::SWERVE);
+check(array_column($signs,4)===array_fill(0,4,-RoadWarnings::SWERVE),
+	'The mild left after the last corner contributes to the first warning across the lap line.');
+$lap->close();
+
+$branch=warningCourse([[-20.,70.],[75.,180.]]);
+foreach($branch->roadRecords() as $i=>$road) {
+	[$a,$b]=$road['points'];
+	if(abs(hypot($a[0]-$b[0],$a[2]-$b[2])-70.)>.001) continue;
+	if($a[2]>$b[2]) [$a,$b]=[$b,$a];
+	$join=[($a[0]+$b[0])/2.,0.,($a[2]+$b[2])/2.];
+	$branch->queue(['replaceAt'=>$i]+pavement($a,$join));
+	$branch->queue(pavement($join,$b));
+	$branch->queue(pavement([250.,0.,-350.],$join));
+}
+$branch->commit();
+check(array_column(warnings($branch,RoadWarnings::SWERVE),4)===[-RoadWarnings::SWERVE]
+	&& array_column(warnings($branch,RoadWarnings::CURVE),4)===[RoadWarnings::CURVE],
+	'Only the incoming arm with a mild left shows a swerve before the shared right turn.');
+$branch->close();
+
 // An 80 m straight separates the two turns. Each normal 400 ft warning would precede the first turn's exit.
 foreach([90,-90] as $next) {
 	$pair=warningCourse([[90,80.],[$next,220.]]);

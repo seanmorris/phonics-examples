@@ -13,6 +13,7 @@ final class RoadWarnings
 	private const POLE_SPACING=100*DisplayUnits::FOOT;
 	private const FACE_WIDTH=5.30; // Keep separate turn diamonds clear of one another.
 	private const PAIR_DISTANCE=200*DisplayUnits::FOOT;
+	private const MIN_APPROACH_TURN=M_PI/24; // A 7.5 degree bend is visible even when it needs no sign of its own.
 	private const STEP=6.; // Survey interval in meters; vertical grades use a two-interval wheel path on either side.
 	private array $sections=[], $starts=[], $features=[], $posts=[];
 	private float $length=0.;
@@ -129,9 +130,12 @@ final class RoadWarnings
 		$turnPosts=[];
 		foreach($paths as $path) {
 			$approaches=[];
-			foreach($path->posts as [$hazard,$at,$travel,$symbol,$minimum]) {
+			foreach($path->posts as [$hazard,$at,$travel,$symbol,$minimum,$onward]) {
 				$placed=$path->post($at,$travel,$symbol,$minimum,$hazard,$roads);
-				if($placed!==null) $approaches[$travel][]=$placed;
+				if($placed!==null) {
+					$placed['symbol']=$path->approachSymbol($placed,$onward);
+					$approaches[$travel][]=$placed;
+				}
 				yield null;
 			}
 			foreach($approaches as $travel=>$approach) yield from $path->sharedPoles($approach,$travel,$roads,$turnPosts);
@@ -367,10 +371,40 @@ final class RoadWarnings
 					$at-=$path->length; $minimum-=$path->length; $hazard-=$path->length;
 					$path=array_pop($onward);
 				}
-				$path->posts[]=[$hazard,$at,$travel,$symbol,$minimum];
+				$path->posts[]=[$hazard,$at,$travel,$symbol,$minimum,$onward];
 			}
 			yield null;
 		}
+	}
+
+	/** Warn of an unsigned bend between the pole and the main turn, along this driver's approach to a junction. */
+	private function approachSymbol(array $site,array $onward): int
+	{
+		$symbol=$site['symbol'];
+		if(!in_array(abs($symbol),[self::CURVE,self::HAIRPIN],true) || $site['lead']<=0.) return $symbol;
+		$side=$symbol<=>0;
+		$pole=$site['at']; $hazard=$pole+$site['lead'];
+		// An advance sign can stand partway round the mild bend. Count its earlier sweep only
+		// if the road is still turning that way after the driver reaches the pole.
+		$from=$this->closed ? $pole-self::LEAD : max(0.,$pole-self::LEAD);
+		$opposite=0.;
+		foreach([$this,...array_reverse($onward)] as $path) {
+			$end=$path->closed ? $hazard : min($hazard,$path->length);
+			$heading=$path->pose($from)['heading'];
+			while($from<$end) {
+				$next=min($from+self::STEP,$from<$pole ? $pole : $end);
+				[$ax,$az]=$heading;
+				$heading=$path->pose($next)['heading'];
+				[$bx,$bz]=$heading;
+				$turn=-$side*atan2($ax*$bz-$az*$bx,$ax*$bx+$az*$bz);
+				$opposite=$turn>1.e-5 ? $opposite+$turn : 0.;
+				if($next>$pole && $opposite>=self::MIN_APPROACH_TURN) return -$side*self::SWERVE;
+				$from=$next;
+			}
+			if($hazard<=$end) break;
+			$hazard-=$path->length; $pole=$from=0.;
+		}
+		return $symbol;
 	}
 
 	private function oneCluster(array $features): bool
