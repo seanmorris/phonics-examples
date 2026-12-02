@@ -643,6 +643,8 @@ foreach([30,60,120] as $hz) {
 		expect(count($b)===11 && abs($b[4]-(5.+100.*min(.080,$tick/$hz)))<.0001 &&
 			abs($b[7]-$b[3]-min(.080,$tick/$hz))<.00001,"A single flash follows the nose for precisely 80 ms at $hz Hz.");
 	}
+	$blast=$effects->blasts(1.);
+	expect(count($blast)===1 && $blast[0][4]===true,"The blast renderer is told the hit was on the car at $hz Hz.");
 }
 foreach([0.,100.] as $speed) {
 	$effects=new FlightTrails; $car=$base;

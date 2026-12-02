@@ -49,10 +49,11 @@ final class FlightTrails
 
 	/**
 	 * The blasts alive at a point within the last step: where each is now, a car flash moving with the car until it
-	 * lets go, and how long ago it went off.
+	 * lets go, how long ago it went off, and whether it hit the car. Only a car hit is carried, so only its record
+	 * spans time.
 	 *
 	 * @param float $alpha Share of the last step elapsed.
-	 * @return list<array{0:float,1:float,2:float,3:float}> X, height, Z and age in seconds.
+	 * @return list<array{0:float,1:float,2:float,3:float,4:bool}> X, height, Z, age in seconds, and car hit.
 	 */
 	public function blasts(float $alpha): array
 	{
@@ -67,13 +68,15 @@ final class FlightTrails
 
 			if($age < 0. || $age >= self::BLAST_LIFE) continue;
 
-			if($end > $start)
+			$car = $end > $start;
+
+			if($car)
 			{
 				$t = max(0.,min(1.,($clock-$start)/($end-$start)));
 				[$x,$y,$z] = [$x+($ex-$x)*$t,$y+($ey-$y)*$t,$z+($ez-$z)*$t];
 			}
 
-			$blasts[] = [$x,$y,$z,$age];
+			$blasts[] = [$x,$y,$z,$age,$car];
 		}
 
 		return $blasts;

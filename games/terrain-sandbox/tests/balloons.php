@@ -87,6 +87,9 @@ $impact = bursts($trails);
 check(count($impact) === 1 && $impact[0][2] < 36
 	&& abs(($impact[0][0]/6.7)**2 + (($impact[0][1]-100)/10)**2 + (($impact[0][2]-36)/6.7)**2 - 1) < 1e-5,
 	'One burst appears on the near surface of the popped balloon');
+$blast = $trails->blasts(1.);
+check(count($blast) === 1 && $blast[0][4] === false && abs($blast[0][1] - $impact[0][1]) < 1e-4,
+	'The blast renderer gets the balloon pop where it happened, not as a car hit');
 $first = array_values(unpack('g*',substr($trails->instances(),0,FlightTrails::STRIDE)));
 check($first[8] === 1.0 && abs($first[2] + 2.45) < 1e-4 && abs($first[0]-2.65) < 1e-4 && $first[6] > $first[2],
 	'Smoke starts at the tail of the projectile on the left wing');
