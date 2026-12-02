@@ -68,7 +68,7 @@ foreach($catalog['circuits'] as $entry)
 {
 	[$session, $launch, $messages] = launch(['event' => 'circuit', 'preset' => $entry['preset'], 'laps' => 5, 'rival' => 'easy', 'save' => $dir . $entry['save']]);
 	$status = $session->status();
-	check($launch->done && $messages === ['LOADING THE TRACK', 'TO THE GRID'], $entry['name'] . ' starts from its save without a survey');
+	check($launch->done && $messages === ['LOADING'], $entry['name'] . ' starts from its save without a survey, under one steady message');
 	check($session->mode === 'car' && $session->cpuRace() !== null && $session->cpuDifficulty === 'easy' && $status['race']['laps'] === 5
 		&& $session->landscape->recipe()['preset'] === $entry['preset'], $entry['name'] . ' loads onto the grid with the chosen laps and rival');
 	check(abs($status['circuit']['length'] / 1609.344 - $entry['miles']) < .06, $entry['name'] . ' loads the circuit the menu shows');
@@ -77,7 +77,7 @@ foreach($catalog['circuits'] as $entry)
 foreach($catalog['journeys'] as $entry)
 {
 	[$session, $launch, $messages] = launch(['event' => 'journey', 'save' => $dir . $entry['save']] + array_intersect_key($entry, ['west' => 1, 'destinations' => 1]));
-	check($launch->done && $session->mode === 'car' && isset($session->landscape->recipe()['join']) && !in_array('SURVEYING THE HIGHWAY', $messages, true),
+	check($launch->done && $session->mode === 'car' && isset($session->landscape->recipe()['join']) && $messages === ['LOADING'],
 		$entry['name'] . ' starts its drive from its save without building the highway');
 	$session->close();
 }

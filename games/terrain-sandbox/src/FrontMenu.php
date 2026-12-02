@@ -198,6 +198,7 @@ final class FrontMenu
 			$this->message = '';
 			$session->paused = false;
 			$this->go('loading');
+			$this->announce();
 
 			return;
 		}
@@ -529,7 +530,12 @@ final class FrontMenu
 		$this->box(['x' => 640., 'y' => 360., 'w' => 760., 'h' => 150., 'kind' => MenuArt::PANEL, 'fill' => MenuArt::PLUM, 'border' => 4.6, 'radius' => 10., 'cut' => 30.,
 			'glints' => [[.7, -1, 46, .55], [.25, 1, 40, .45]]], $k);
 		$this->text($this->choice()['name'], 640, 332, 30, $k);
-		$this->text($this->launch?->message ?? 'LOADING', 640, 388, 15, $k, ['alpha' => $this->reduced ? 1. : .7 + .3 * sin($this->clock * 5)]);
+		// The words stay where three dots would center them, and the dots come and go after them.
+		$words = $this->launch?->message ?? 'LOADING';
+		$left = 640 - $this->art->measure($words . '...', 15) / 2;
+		$this->text($words, $left, 388, 15, $k, ['align' => 'left']);
+		$dots = $this->reduced ? 3 : (int)floor(($this->clock - $this->entered) * 2.5) % 4;
+		if($dots) $this->text(str_repeat('.', $dots), $left + $this->art->measure($words, 15), 388, 15, $k, ['align' => 'left']);
 	}
 
 	/**
