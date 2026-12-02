@@ -14,7 +14,11 @@ final class MenuLaunch
 {
 	/** Longest any one step may take, in seconds, before the launch gives up. */
 	private const PATIENCE = 240.;
-	/** What the loading screen says. The menu's lettering has capitals and digits only. */
+	/**
+	 * What the loading screen says: LOADING while a stored track loads and its cars are placed, which is over too
+	 * soon for steps to be read, and the name of each step when a track has to be built from nothing. The menu's
+	 * lettering has capitals and digits only.
+	 */
 	public string $message = 'LOADING';
 	public bool $done = false;
 	public ?string $error = null;
@@ -29,6 +33,8 @@ final class MenuLaunch
 	private ?string $save;
 	/** Whether the load has been sent and its settings are still to follow. */
 	private bool $loaded = false;
+	/** Whether the track is being built from nothing, when the loading screen names each step. */
+	private bool $building = false;
 
 	/**
 	 * @param array $choice For a circuit: event 'circuit', preset, laps and rival as 'easy', 'normal', 'hard' or null
@@ -52,6 +58,7 @@ final class MenuLaunch
 			$this->step = 0;
 			$this->world = false;
 			$this->waited = 0.;
+			$this->building = true;
 
 			return;
 		}
@@ -65,9 +72,8 @@ final class MenuLaunch
 		$file = $this->save;
 		$this->save = null;
 		$json = $file !== null && is_file($file) ? gzdecode((string)file_get_contents($file)) : false;
-		if($json === false) return null;
+		if($json === false) { $this->building = true; return null; }
 		$this->loaded = $this->world = true;
-		$this->message = 'LOADING THE TRACK';
 
 		return ['actions' => [['type' => 'load', 'json' => $json]]];
 	}
@@ -100,7 +106,7 @@ final class MenuLaunch
 	private function send(string|array $action, string $message, array $values = []): array
 	{
 		$this->step++;
-		$this->message = $message;
+		if($this->building) $this->message = $message;
 
 		return ['actions' => [$action]] + ($values ? ['values' => $values] : []);
 	}
