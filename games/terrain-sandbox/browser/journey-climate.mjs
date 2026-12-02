@@ -28,6 +28,16 @@ const labels = {
 	, lightning: 'Lightning · %'
 };
 
+function currentConditions({status, schema})
+{
+	const weather = status.weather.controls;
+	const state = {kind: weather.kind};
+
+	for(const key of Object.keys(schema.ranges)) state[key] = weather[key] ?? status.settings[key];
+
+	return state;
+}
+
 function mount(root, map, signal, context)
 {
 	root.innerHTML = `<summary>Sky and weather boundaries</summary>
@@ -37,6 +47,7 @@ function mount(root, map, signal, context)
 	<label class="terrain-field">Edit conditions<select data-stop></select></label>
 	<div class="journey-actions"><button type="button" data-add>Add boundary</button><button type="button" data-plot aria-pressed="false">Place on map</button><button type="button" data-remove>Remove boundary</button></div>
 	<label class="terrain-field" data-position-row>Position from west edge · %<input type="number" min="0.01" max="100" step="any" data-position></label>
+	<button type="button" data-copy-current>Copy current sky and weather</button>
 	<p role="status" class="terrain-note" data-note></p>
 	<label class="terrain-field">Weather preset<select data-preset><option value="">Custom</option></select></label>
 	<label class="terrain-field">Precipitation type<select data-kind><option value="none">None</option><option value="rain">Rain</option><option value="snow">Snow</option></select></label>
@@ -157,6 +168,7 @@ function mount(root, map, signal, context)
 		}
 
 		preset.disabled = el('kind').disabled = inherited;
+		el('copy-current').disabled = inherited || !ctx.status;
 		el('kind').value = current.kind;
 
 		const matches = ([,values]) => Object.entries(values).every(([k,v]) => current[k]===v);
@@ -222,13 +234,7 @@ function mount(root, map, signal, context)
 
 		if(enable.checked && ctx.schema && ctx.status)
 		{
-			const values = {...ctx.status.settings,...ctx.status.weather.controls};
-			const keys = ['kind',...Object.keys(ctx.schema.ranges)];
-
-			drafts.set(
-				layout
-				, disabled.get(layout) ?? {initial: Object.fromEntries(keys.map(k => [k,values[k]])),stages: {}}
-			);
+			drafts.set(layout, disabled.get(layout) ?? {initial: currentConditions(ctx), stages: {}});
 		}
 		else if(draft())
 		{
@@ -245,6 +251,12 @@ function mount(root, map, signal, context)
 	on(square, 'change', () => {selected = null; render();});
 
 	on(stop, 'change', () => {selected = stop.value==='' ? null : rows()[Number(stop.value)]; render();});
+
+	on(el('copy-current'), 'click', () => {
+		edit(currentConditions(context()));
+
+		if(!plotting) el('note').textContent = 'Current sky and weather copied.';
+	});
 
 	on(el('plot'), 'click', () => {plotting = !plotting; render();});
 

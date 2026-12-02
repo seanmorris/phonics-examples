@@ -6143,6 +6143,66 @@ test('journey weather boundaries can be plotted, applied and restored', async({p
 	expect(moved.stages.E[0].state.kind).toBe('snow');
 });
 
+test('journey boundaries copy a snapshot of the current sky and weather', async({page}) => {
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	await press(page, 'pause');
+	await expect.poll(async() => (await status(page)).paused).toBe(true);
+
+	const home = await status(page), doc = fixture(), recipe = doc.landscape.recipe;
+	recipe.worldSize = 16384;
+	recipe.join = {version: 2, span: 16384, destinations: [{...recipe, preset: 'canyon'}]};
+	doc.camera.position = [-14336,200,0]; // Halfway to the first boundary.
+
+	const initial = {
+		...home.settings
+		, ...home.weather.controls
+		, elevation: -48.5
+		, coverage: 0
+		, kind: 'none'
+		, intensity: 0
+	};
+
+	const rain = {...initial, elevation: 8, coverage: 77, wind: 21.5, kind: 'rain', intensity: 84};
+	doc.journeyClimate = {initial, stages: {W: [{at: 50, state: rain}], E: [{at: 75, state: initial}]}};
+	await load(page, doc);
+	await expect.poll(async() => (await status(page)).settings.elevation).toBe(-20.25);
+
+	await labPage(page, 'Journey');
+	const editor = page.locator('[data-journey-climate]');
+	await editor.evaluate(node => {node.open = true;});
+
+	const copy = editor.getByRole('button', {name: 'Copy current sky and weather'});
+	await editor.locator('[data-square]').selectOption('E');
+	await expect(copy).toBeDisabled();
+	await editor.locator('[data-stop]').selectOption('0');
+
+	const live = await status(page), conditions = {...live.settings, ...live.weather.controls};
+	await copy.click();
+	await expect(editor.locator('[data-position]')).toHaveValue('75');
+	await expect(editor.locator('[data-field=elevation]')).toHaveValue('-20.25');
+	await expect(editor.locator('[data-field=coverage]')).toHaveValue('38.5');
+	await expect(editor.locator('[data-kind]')).toHaveValue('rain');
+
+	const before = (await save(page)).journeyClimate;
+	expect(before.stages.E[0].state).toMatchObject({elevation: -48.5, kind: 'none'});
+
+	await (await field(page, '[data-weather-preset=snow]')).click();
+	await expect.poll(async() => (await status(page)).weather.controls.kind).toBe('snow');
+	await labPage(page, 'Journey');
+	await expect(editor.locator('[data-kind]')).toHaveValue('rain');
+	await editor.locator('[data-apply]').click();
+	const after = (await save(page)).journeyClimate;
+	const copied = Object.fromEntries(Object.keys(before.initial).map(key => [key, conditions[key]]));
+	expect(after).toEqual({...before, stages: {...before.stages, E: [{at: 75, state: copied}]}});
+
+	await labPage(page, 'Journey');
+	await editor.locator('[data-square]').selectOption('W');
+	await expect(editor.locator('[data-stop]')).toHaveValue('');
+	await copy.click();
+	await expect(editor.locator('[data-field=elevation]')).toHaveValue('-20.25');
+});
+
 test('weather boundary dragging follows the inspected network stage and both simple fork arms', async({page}) => {
 	await page.goto('/games/terrain-sandbox/');
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});

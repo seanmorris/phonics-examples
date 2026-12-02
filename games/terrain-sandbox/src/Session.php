@@ -4203,6 +4203,9 @@ final class Session
 				if($branch!==null && $branch===$this->nextSquare && !$this->network->nodes[$branch]['exits']) $arrival=$branch;
 			}
 		}
+		$settings = $this->settings;
+		// A preset transition can change the visible aurora while keeping the author's departure value.
+		if($settings['aurora'] != $this->atmosphere->aurora()) $settings['aurora'] = $this->atmosphere->aurora();
 		return ['journeyBraking'=>$this->mode === 'car' && $this->journeyClock?->holdingControls($this->time),
 			'journeySignVersion'=>$this->journeySigns->version,'journeyCheckpoints'=>$this->journeySigns->checkpoints,
 			'journeySplit'=>$this->mode === 'car' && !$this->delivery && !$this->course->count() ? $this->journeyClock?->split : null,
@@ -4213,7 +4216,7 @@ final class Session
 			'pickProgress' => $this->pickQuery?->stats(),'lastPick' => $this->lastPick,'recipe' => $this->landscape->recipe(),'revision' => $this->landscape->revision(),
 			'weather'=>['controls'=>$this->weather->controls(),'ground'=>$this->weather->ground($this->time)],
 			'atmosphereLayers'=>$this->atmosphere->layers(),'atmosphereOrigin'=>$this->atmosphereOrigin,'atmosphereReply'=>$this->atmosphereReply,
-			'settings' => $this->settings,'hiddenSurfaceLayers'=>$this->hiddenLayerIds,'surfaceLayers'=>$this->activeLayers()->layers,'materialReply'=>$this->materialReply,'surfaceOrigin'=>$this->surfaceLayers ? 'authored' : 'preset',
+			'settings' => $settings,'hiddenSurfaceLayers'=>$this->hiddenLayerIds,'surfaceLayers'=>$this->activeLayers()->layers,'materialReply'=>$this->materialReply,'surfaceOrigin'=>$this->surfaceLayers ? 'authored' : 'preset',
 			'surfacePreset'=>$this->materialPreset ?? self::materialStyle($this->landscape->recipe()),
 			'grass'=>(int)round($this->settings['grass']),
 			'grassSetting'=>['origin'=>$this->grassSetting ? 'authored' : 'surface','preset'=>$this->grassSetting['preset'] ?? null,

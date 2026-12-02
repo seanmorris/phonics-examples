@@ -105,6 +105,10 @@ final class DemoPlayback
 		if($s->course->floats()) $s->course->float($s->water,$s->time);
 		$sun = [$frame['azimuth'],$frame['elevation']];
 		if($sun !== $this->sun) {
+			$azimuth = $frame['azimuth'];
+			if($azimuth < 0. || $azimuth > 360.) $azimuth -= 360.*floor($azimuth/360.);
+			$s->settings['azimuth'] = $azimuth;
+			$s->settings['elevation'] = $frame['elevation'];
 			[$a,$e] = array_map('deg2rad',$sun);
 			$s->atmosphere->setSun([sin($a)*cos($e),sin($e),cos($a)*cos($e)]);
 			$this->sun = $sun;

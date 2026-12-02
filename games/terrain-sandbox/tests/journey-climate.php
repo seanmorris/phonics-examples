@@ -164,6 +164,8 @@ foreach([[-$edge,-$edge,0.], [0.,-$edge,50.], [$edge,-$edge,100.], [$edge,0.,50.
 	$polar->camera->position=[$x,5000.,$z];
 	$polar->step(1/60);
 	checkClimate(closeClimate($polar->atmosphere->aurora(),$expected),'Preset aurora fades on either fork and when driving back.');
+	checkClimate(closeClimate($polar->status()['settings']['aurora'],$expected) && $polar->settings['aurora']==0.,
+		'The Lab reports the visible aurora and preserves the departure setting.');
 }
 $polar->replayJourneyLight(['mode'=>'car','camera'=>$polar->camera,'vehicle'=>['x'=>0.,'z'=>-$edge]]);
 checkClimate(closeClimate($polar->atmosphere->aurora(),50.),'A seek samples the same connector at the recorded car position.');
