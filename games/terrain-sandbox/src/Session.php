@@ -1302,8 +1302,7 @@ final class Session
 					$this->jet->board($this->camera,$this->landscape,$water,Race::JET_FLOOR);
 					$this->flightTrails = new FlightTrails;
 				} else {
-					$this->camera->position = [$x,max($ground,$water,$gate['y'])+45,$z];
-					$this->camera->yaw = M_PI-$yaw; $this->camera->pitch = -.4;
+					$this->viewStartGate($gate, $x, $z, $yaw, max($ground, $water));
 				}
 				$placed = true;
 				break;
@@ -1656,11 +1655,23 @@ final class Session
 		$this->setting('waterLevel',$flooded ? $circuit->floodedLevel : $circuit->dryLevel);
 		[$x,$z,$yaw] = $circuit->approach();
 		$this->mode = 'fly';
-		$this->camera->position = [$x,max($this->landscape->height($x,$z),$this->water->level())+45,$z];
-		$this->camera->yaw = M_PI-$yaw; $this->camera->pitch = -.4;
+		$this->viewStartGate($course->start(), $x, $z, $yaw, max($this->landscape->height($x,$z), $this->water->level()));
 		$this->message = $flooded ? 'Flooded circuit ready. Board the jet ski and pass through the start arch.'
 			: 'Dry circuit ready. Board the car and pass through the start gate.';
 		$this->dirty = true;
+	}
+
+	/** Keep the boarding position and heading, with the start banner in view and road visible beyond it. */
+	private function viewStartGate(array $gate, float $x, float $z, float $yaw, float $surface): void
+	{
+		$depth = max(1., ($gate['x']-$x)*sin($yaw) + ($gate['z']-$z)*cos($yaw));
+		$top = $this->course->measure($gate)['extent']['top'];
+		$banner = $gate['y'] + ($gate['height'] + $top)/2;
+		$eye = max($surface + 4., $banner + $depth*tan(.4));
+		$this->camera->position = [$x, $eye, $z];
+		$this->camera->yaw = M_PI-$yaw;
+		$this->camera->pitch = atan2($banner-$eye, $depth) + .1*$this->camera->fov;
+		$this->camera->roll = 0.;
 	}
 
 	/**

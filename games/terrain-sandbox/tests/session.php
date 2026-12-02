@@ -2503,6 +2503,29 @@ expect($narrowLoad->course->export() === $manual->course->export(), 'Older minim
 $narrowLoad->close();
 $manual->close();
 
+// On Yardang the start sits below the old fixed-height view, even after the dry course is ready.
+$yardang = new Session;
+input($yardang, ['actions'=>[['type'=>'generate','preset'=>'yardang-desert','seed'=>'yardang-desert']]]);
+input($yardang, ['values'=>['circuitRelief'=>100 * TerrainSandbox\DisplayUnits::FOOT], 'actions'=>['circuit-find']]);
+while($yardang->findingCircuit()) $yardang->advanceCircuit(8.);
+$planned = $yardang->status()['circuit']['gates'];
+expect(count($planned ?? []) === 8, 'The 100 ft Yardang circuit has a start and seven planned checkpoints');
+foreach(['circuit-dry','circuit-dry','race-reset'] as $action) {
+	input($yardang, ['actions'=>[$action]]);
+	while($yardang->preparingRoad()) input($yardang, []);
+	if($candidate = $yardang->takeCandidate()) $yardang->publishLandscape($candidate);
+	$start = $yardang->course->start();
+	expect($start !== null && $yardang->course->count() === count($planned),
+		'Applying, reapplying and restarting Yardang keep its start and checkpoints');
+	$inner = clone $yardang->camera;
+	$inner->fov *= .65;
+	$banner = $start['y'] + $start['height'];
+	expect(TerrainPhonics\Camera::inView($inner->clipPlanes(1280,720), $inner->position,
+		['x'=>$start['x'], 'z'=>$start['z'], 'size'=>0.], $banner, $banner),
+		'The Yardang start banner is comfortably inside the view from the boarding position');
+}
+$yardang->close();
+
 $longLab = new Session(['worldSize'=>32768,'heightScale'=>0.,'detailAmplitude'=>0.]);
 $longLab->road = [[-11500.,2.,0.],[11500.,2.,0.]];
 input($longLab,['actions'=>['road-apply']]);
