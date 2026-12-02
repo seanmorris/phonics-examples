@@ -1352,6 +1352,23 @@ async function installCarPad(page)
 	});
 }
 
+test('controller Start opens the title prompt once and A selects the first menu item', async({page}) => {
+	await installCarPad(page);
+	await page.goto('/games/terrain-sandbox/?menu');
+	const row = page.locator('[data-menu-live]');
+	await expect(row).toContainText('Press any key', {timeout: slow(60_000)});
+	await page.evaluate(() => window.testCarButton(9, true));
+	await expect(row).toHaveText('Main Menu: Single Player');
+	await page.evaluate(async() => {
+		for(let frame = 0; frame < 30; frame++) await new Promise(requestAnimationFrame);
+		window.testCarButton(9, false);
+	});
+	await expect(row).toHaveText('Main Menu: Single Player');
+	await page.evaluate(() => window.testCarButton(0, true));
+	await expect(row).toHaveText('Single Player: Circuit');
+	await page.evaluate(() => window.testCarButton(0, false));
+});
+
 test('Back and the shoulders step the soundtrack without using nitrous or changing handling', async({page}) => {
 	await page.setViewportSize({width: 600,height: 400});
 	await page.addInitScript(() => localStorage.setItem('terrain-sandbox.music.off', '1'));

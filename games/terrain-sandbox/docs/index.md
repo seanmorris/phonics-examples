@@ -329,7 +329,7 @@ The sandbox reads gamepads that the browser maps to the standard layout, such as
 
 ## Start from the front menu
 
-Add `?menu` to the sandbox's address to open on the Cruisin PHP title screen instead of the Lab. Press any key or button, or tap, to reach the main menu.
+Add `?menu` to the sandbox's address to open on the Cruisin PHP title screen. Press **Start** or **A** on a controller, press any key, or tap to reach the main menu.
 
 - **Single Player** offers **Circuit** or **Journey**, then a screen with the car and the track. The car turns on its stand. The track panel shows a relief model of the land the track runs through, with the road drawn on it and a checkered mark at the start. The model is built from the landscape while you look: a rough block appears at once and sharpens over a second or two. A journey shows the whole of its first landscape. On a circuit you also choose the number of laps and an easy, normal or hard pace for the CPU rival, or no rival to race the clock. Beside that choice the screen shows the track's rivals, up to five: a chip in the color each races in, with the cars' names when they fit. The race clock then shows your place among them all. **Start race** loads the track and puts the cars on the grid. Each track is a saved landscape with its road already surveyed, so nothing is searched for at the start.
 - **Multiplayer** opens the race lobby described in [Race another driver](online-racing.md). The menu steps aside when a race agreed there begins.

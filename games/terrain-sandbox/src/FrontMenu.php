@@ -264,7 +264,7 @@ final class FrontMenu
 
 	/**
 	 * Read the keys, pad and pointer, and move the launch on.
-	 * @param array $pad The page's pad as menu buttons: up, down, left, right, confirm, back.
+	 * @param array $pad The page's pad as menu buttons: up, down, left, right, confirm, back, Start.
 	 * @return bool Whether the canvas needs drawing again, which is always while the menu shows.
 	 */
 	public function update(Engine $engine, Session $session, float $elapsed, array $pad = []): bool
@@ -306,6 +306,8 @@ final class FrontMenu
 		$down = [];
 		foreach(['up', 'down', 'left', 'right', 'confirm', 'back'] as $i => $name)
 			if(!empty($frame['buttons'][$name]) || (is_numeric($pad[$i] ?? null) && $pad[$i] >= .5)) $down[$name] = true;
+		// SDL calls Start "pause". On the title screen it activates the prompt once, just like A.
+		if($this->screen === 'title' && (!empty($frame['buttons']['pause']) || ($pad[6] ?? 0) >= .5)) $down['confirm'] = true;
 		// A button that opened the menu must be let go before it counts here.
 		$this->blocked = array_intersect_key($this->blocked ?? $down, $down);
 		$pressed = [];
@@ -368,7 +370,7 @@ final class FrontMenu
 		if(!$this->shown) return;
 		$row = $this->rows()[$this->focus] ?? null;
 		$text = match(true) {
-			$this->screen === 'title' => 'Cruisin PHP. Press any key to start.',
+			$this->screen === 'title' => 'Cruisin PHP. Press any key or press Start on your controller.',
 			$this->screen === 'loading' => 'Loading.',
 			$this->screen === 'select' => match($row) {
 				'car' => 'Car: ' . $this->cars[$this->car]['said'],
