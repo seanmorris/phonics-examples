@@ -5,6 +5,7 @@ require_once (getenv('PHONICS_TERRAIN_ROOT') ?: dirname(__DIR__,3).'/packages/te
 require_once dirname(__DIR__).'/autoload.php';
 
 use TerrainSandbox\CircuitTrial;
+use TerrainSandbox\CircuitOnline;
 use TerrainSandbox\Session;
 
 function check(bool $condition,string $message): void { if(!$condition) throw new RuntimeException($message); }
@@ -49,6 +50,15 @@ $verify=static function(array $tape) use ($remote,$spec) {
 };
 $result=$verify($run);
 check($run['ticks']===$result['ticks'] && $run['splits']===$result['splits'],'Two drivers reproduce the same race.');
+if(isset(CircuitOnline::PREVIOUS_GATE_SIMULATORS[$spec['simulator']])) {
+	$older=$spec;
+	$older['simulator']=CircuitOnline::PREVIOUS_GATE_SIMULATORS[$spec['simulator']];
+	$job=$remote->prepareTrial($older)->verify($run);
+	foreach($job as $_) {}
+	check($job->getReturn()===$result,'A published challenge from the previous gate layout replays identically.');
+	$older['world']['circuit']['route']['gateLayout']=2;
+	rejected(fn()=>CircuitTrial::document($older));
+}
 check($result['poses'][0][0]===0 && end($result['poses'])[0]===$run['ticks'],'Ghost spans the grid and finish.');
 $bad=$run;$bad['ticks']--; $bad['inputs']=substr($bad['inputs'],0,-4);rejected(fn()=>$verify($bad));
 $bad=$run;$bad['ticks']++; $bad['inputs'].='AAAA';rejected(fn()=>$verify($bad));

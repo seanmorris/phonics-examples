@@ -5,6 +5,11 @@ namespace TerrainSandbox;
 /** Browser commands run on the input boundary; replay verification yields between physics ticks. */
 final class CircuitOnline
 {
+	/** These exact builds replay identical inputs on unversioned courses. A physics update needs its own verification. */
+	public const PREVIOUS_GATE_SIMULATORS = [
+		'713db238b92dfdea08896e72d1b3947dbeee17ea84445dee46a6968aef41f995' => 'dc59f6012ec355d6eebe32fe0f75daaec42362db9d8cd1d9b5ef52585e0edb67',
+	];
+
 	private ?string $parked = null;
 	private ?\Generator $verification = null;
 	private ?int $request = null;

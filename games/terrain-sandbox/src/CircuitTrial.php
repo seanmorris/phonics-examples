@@ -52,8 +52,12 @@ final class CircuitTrial
 
 	public static function document(array $spec): array
 	{
-		if(($spec['rules'] ?? null) !== self::RULES || ($spec['simulator'] ?? null) !== self::simulator()) throw new \InvalidArgumentException('Incompatible race rules.');
 		$world = $spec['world'] ?? [];
+		$current = self::simulator();
+		$published = $spec['simulator'] ?? null;
+		$compatible = $published === $current || (is_string($published) && !isset($world['circuit']['route']['gateLayout'])
+			&& (CircuitOnline::PREVIOUS_GATE_SIMULATORS[$current] ?? null) === $published);
+		if(($spec['rules'] ?? null) !== self::RULES || !$compatible) throw new \InvalidArgumentException('Incompatible race rules.');
 		$laps = self::laps($spec['laps'] ?? null);
 		$gates = $world['course']['gates'] ?? [];
 		if(!is_array($gates) || count($gates) < 2 || ($gates[0]['role'] ?? '') !== 'start'

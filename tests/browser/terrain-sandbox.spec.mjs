@@ -2990,7 +2990,9 @@ test('Arctic Meltwater can place an editable causeway circuit at its original wa
 	await expect.poll(async() => (await status(page)).circuit).toMatchObject({searching: false, preview: false});
 	await control(page, 'circuit-find').click();
 	await expect.poll(async() => (await status(page)).circuit.preview, {timeout: slow(340_000)}).toBe(true);
-	expect((await status(page)).revision).toBe(0);
+
+	const preview = await status(page);
+	expect(preview.revision).toBe(0);
 
 	await control(page, 'circuit-dry').click();
 	await expect.poll(async() => (await status(page)).circuit.active, {timeout: slow(80_000)}).toBe('dry');
@@ -2999,8 +3001,9 @@ test('Arctic Meltwater can place an editable causeway circuit at its original wa
 	expect(applied.settings.waterLevel).toBe(water);
 	expect(applied.settings.circuitCauseways).toBe(true);
 
-	const waypointCount = Math.min(33, Math.max(8, Math.ceil(applied.circuit.length/240)));
-	expect(applied.course.gates).toHaveLength(Math.round(waypointCount/3));
+	expect(applied.course.gates).toHaveLength(preview.circuit.gates.length);
+	expect(applied.course.gates.length).toBeGreaterThan(1);
+	expect(applied.course.gates.length).toBeLessThanOrEqual(Math.max(3, Math.round(applied.circuit.length/1609.344)));
 
 	await labPage(page, 'Roads');
 	await expect(page.locator('[data-road-layer] > summary').nth(1)).toContainText(/Road/i);

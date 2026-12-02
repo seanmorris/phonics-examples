@@ -2509,7 +2509,7 @@ input($yardang, ['actions'=>[['type'=>'generate','preset'=>'yardang-desert','see
 input($yardang, ['values'=>['circuitRelief'=>100 * TerrainSandbox\DisplayUnits::FOOT], 'actions'=>['circuit-find']]);
 while($yardang->findingCircuit()) $yardang->advanceCircuit(8.);
 $planned = $yardang->status()['circuit']['gates'];
-expect(count($planned ?? []) === 8, 'The 100 ft Yardang circuit has a start and seven planned checkpoints');
+expect(count($planned ?? []) === 4, 'The 100 ft Yardang circuit has a start and three planned checkpoints');
 foreach(['circuit-dry','circuit-dry','race-reset'] as $action) {
 	input($yardang, ['actions'=>[$action]]);
 	while($yardang->preparingRoad()) input($yardang, []);

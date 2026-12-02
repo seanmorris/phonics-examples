@@ -641,7 +641,8 @@ foreach([true,false] as $paved) {
 	if($paved) $lake->landscape->queue(['type'=>'road','points'=>[[0,0,-60],[0,0,-20]],'width'=>10,'shoulder'=>2]);
 	$lake->landscape->queue(['type'=>'lower','x'=>0,'z'=>20,'radius'=>20,'amount'=>5]);
 	$lake->landscape->commit();
-	input($lake,['values'=>['waterLevel'=>-1.]]);
+	// The departure bank must be dry before the car reaches the lake.
+	input($lake,['values'=>['waterLevel'=>-1.,'waterChoppiness'=>0.]]);
 	$lake->course->place('start','road',0,0,-35,0);
 	if($paved) $lake->course->place('checkpoint','road',25,0,42,0);
 	$lake->camera->position = [0,20,-48]; $lake->camera->yaw = M_PI;
@@ -1446,9 +1447,28 @@ foreach(range(8,33) as $count) {
 	$indices = $loop->gateWaypointIndices();
 	$gaps = [];
 	foreach($indices as $i=>$index) $gaps[] = ($indices[$i+1] ?? $count)-$index;
-	expect(count($loop->waypoints()) === $count && count($loop->gates()) === (int)round($count/3)
+	$expected = max(3,(int)round($loop->length/1609.344));
+	expect(count($loop->waypoints()) === $count && count($loop->gates()) === $expected
 		&& $indices[0] === 0 && max($gaps)-min($gaps) <= 1, 'Gate density includes the closing leg at every route size');
 }
+$session = new Session(['worldSize'=>8192,'heightScale'=>0.,'detailAmplitude'=>0.]);
+$mile = 1609.344;
+$square = new Circuit([[0.,0.],[0.,$mile],[$mile,$mile],[$mile,0.]],-5.,2.);
+$unversioned = $square->export(); unset($unversioned['gateLayout']);
+$older = Circuit::import($unversioned,4096.);
+expect(count($older->gates()) === 9 && count($square->gates()) === 4 && $older->waypoints() === $square->waypoints(),
+	'Four miles of road keep all their guidance anchors when nine scored gates become four');
+foreach([$older,$square] as $route) foreach(['dry','flooded'] as $variant) {
+	$file = json_decode($session->save(),true,flags:JSON_THROW_ON_ERROR);
+	$file['course'] = $route->course($session->landscape,$shapes,1,$variant === 'flooded')->export();
+	$file['circuit'] = ['route'=>$route->export(),'variant'=>$variant];
+	$session->load(json_encode($file,JSON_THROW_ON_ERROR));
+	$restored = json_decode($session->save(),true,flags:JSON_THROW_ON_ERROR);
+	expect($restored['course'] == $file['course'],
+		'Restoring an existing dry or flooded race keeps every scored split in the same place');
+	expect($restored['circuit']['route'] == $file['circuit']['route'], 'A saved route keeps the same gate layout on resave');
+}
+$session->close();
 $loop = new Circuit([[0.,0.],[0.,240.],[240.,240.],[240.,0.]],-5.,null);
 expect($loop->gates() === array_map(fn($i) => $loop->waypoints()[$i], [0,3,5]), 'The short loop keeps three of its eight stations');
 expect($loop->waypointAhead(1,0.,4.) === [0.,120.,0.] && $loop->waypointAhead(1,0.,160.) === [0.,240.,0.]
@@ -1545,7 +1565,8 @@ foreach([120.,1609.344,19312.128,160934.4] as $length) {
 		}
 		[$x,$z] = $gates[$nextGate];
 		$next = $nextGate === 0 ? $length : $station($x,$z);
-		expect($next-$at >= 100*TerrainSandbox\DisplayUnits::FOOT-1e-6 && $next-$lastGate >= 150*TerrainSandbox\DisplayUnits::FOOT-1e-6,
+		$gateFloor = max(150*TerrainSandbox\DisplayUnits::FOOT,min(804.672,$length/4));
+		expect($next-$at >= 100*TerrainSandbox\DisplayUnits::FOOT-1e-6 && $next-$lastGate >= $gateFloor-1e-6,
 			'Every approach and the lap seam respect both spacing floors');
 		$at = $lastGate = $next; $count++;
 	}
@@ -1971,7 +1992,7 @@ input($karst,['actions'=>['circuit-dry']]);
 while($karst->preparingRoad()) input($karst,[]);
 $karst->publishLandscape($karst->takeCandidate());
 $gates = $karst->course->export()['gates'];
-expect(count($gates) === 4 && max(array_column($gates,'width')) < 39.5 && $paved($karst,$karst->course) === 0,
+expect(count($gates) === 3 && max(array_column($gates,'width')) < 39.5 && $paved($karst,$karst->course) === 0,
 	'Every Karst Bay causeway gate spans one width of road with its posts off the pavement');
 // The search put the lap line on a slight bend 24 m from where it now stands. It moves only once the circuit is chosen.
 $causeway = (fn() => $this->circuit)->call($karst);

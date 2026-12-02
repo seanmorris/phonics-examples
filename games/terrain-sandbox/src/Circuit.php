@@ -10,6 +10,8 @@ final class Circuit
 	public const MIN_LENGTH = 120.;
 	public const MAX_POINTS = 1024;
 	private const MIN_GATE_SPACING = 150 * DisplayUnits::FOOT;
+	private const TARGET_GATE_SPACING = 5280 * DisplayUnits::FOOT;
+	private const DISTANCE_GATE_LAYOUT = 2;
 	private const MIN_WAYPOINT_SPACING = 100 * DisplayUnits::FOOT;
 	public readonly float $length;
 	private array $vertexStations = [];
@@ -33,7 +35,8 @@ final class Circuit
 		public readonly ?float $featureArea = null,
 		public readonly array $road = [],
 		public readonly ?float $heightDifference = null,
-		public readonly ?float $startHeight = null
+		public readonly ?float $startHeight = null,
+		private readonly int $gateLayout = self::DISTANCE_GATE_LAYOUT
 	)
 	{
 		$length = 0.0;
@@ -110,61 +113,64 @@ final class Circuit
 	}
 
 	/**
-	 * Where each scored gate stands along the route, keyed by its waypoint. A gate keeps its waypoint's station
-	 * unless that site is not clear. Then it moves the shortest way along the route, up to 64 m and short of the
-	 * neighboring waypoints, to one that is. The lap line stays where the route begins.
+	 * Scored stations by waypoint index. Space them by driving distance around the whole lap, including the
+	 * return to start. The older layout used one gate per three waypoint anchors.
 	 * @param bool $legacySites True repeats the sites used before November 2026, which ignored the posts.
 	 */
 	private function gateStations(bool $legacySites = false): array
 	{
 		if(isset($this->gateSites[$legacySites])) return $this->gateSites[$legacySites];
-		$stations = $this->waypointStations();
-		$sites = [];
-		foreach($this->gateWaypointIndices() as $order => $index) {
-			$at = $stations[$index];
-			if($order && !$legacySites && !$this->clearSite($at)) {
-				$earliest = $stations[$index-1];
-				$latest = $stations[$index+1] ?? $this->length;
-				// A fork's gate has to stay beyond its junction, so it only moves onward.
-				$ways = isset($this->forkStations[$index]) ? [1] : [-1,1];
-				for($step = 8.; $step <= 64.; $step += 8.) {
-					foreach($ways as $way) {
-						$moved = $at+$way*$step;
-						if($moved <= $earliest+8. || $moved >= $latest-8. || !$this->clearSite($moved)) continue;
-						$at = $moved;
-						break 2;
-					}
-				}
-			}
-			$sites[$index] = $at;
-		}
-		return $this->gateSites[$legacySites] = $sites;
-	}
-
-	/** Keep roughly one station in three. Prefer a nearby fork and leave room either side of the lap line. */
-	public function gateWaypointIndices(): array
-	{
 		if($this->length <= 0.) return [];
 		$stations = $this->waypointStations();
 		$count = count($stations);
-		$gates = max(1, min((int)round($count/3), (int)floor($this->length/self::MIN_GATE_SPACING)));
+		$minimum = self::MIN_GATE_SPACING;
+		$gates = max(1, min((int)round($count/3), (int)floor($this->length/$minimum)));
+		// Scoring fewer gates must not pull a fork from farther down the road into a split.
+		$forkWindow = .45*($this->length/$gates);
+		$byDistance = $this->gateLayout === self::DISTANCE_GATE_LAYOUT;
+		if($byDistance) {
+			// Keep a start and two checkpoints on short loops when room allows.
+			$gates = min($gates,max(3,(int)round($this->length/self::TARGET_GATE_SPACING)));
+			$minimum = max($minimum,min(self::TARGET_GATE_SPACING/2,$this->length/4));
+		}
 		$spacing = $this->length/$gates;
-		$indices = [0];
+		$sites = [0 => 0.];
 		$last = 0.;
 		for($i = 1; $i < $gates; $i++) {
 			$best = null; $bestGap = INF; $bestFork = false;
 			foreach($stations as $index=>$at) {
 				$gap = abs($at-$i*$spacing);
-				if($gap > .45*$spacing || $at-$last < self::MIN_GATE_SPACING || $this->length-$at < self::MIN_GATE_SPACING) continue;
+				if($gap > $forkWindow || $at-$last < $minimum || $this->length-$at < $minimum) continue;
 				$fork = isset($this->forkStations[$index]);
 				if(($bestFork && !$fork) || ($fork === $bestFork && $gap >= $bestGap)) continue;
 				$best = $index; $bestGap = $gap; $bestFork = $fork;
 			}
 			if($best === null) continue;
-			$indices[] = $best;
-			$last = $stations[$best];
+			$at = $stations[$best];
+			if(!$legacySites && !$this->clearSite($at)) {
+				// Stay between the adjacent waypoints and on the far side of a fork.
+				$ways = isset($this->forkStations[$best]) ? [1] : [-1,1];
+				for($step = 8.; $step <= 64.; $step += 8.) {
+					foreach($ways as $way) {
+						$moved = $at+$way*$step;
+						if($moved <= $stations[$best-1]+8. || $moved >= ($stations[$best+1] ?? $this->length)-8.) continue;
+						if($byDistance && ($moved-$last < $minimum || $this->length-$moved < $minimum)) continue;
+						if(!$this->clearSite($moved)) continue;
+						$at = $moved;
+						break 2;
+					}
+				}
+			}
+			$sites[$best] = $at;
+			$last = $byDistance ? $at : $stations[$best];
 		}
-		return $indices;
+		return $this->gateSites[$legacySites] = $sites;
+	}
+
+	/** Waypoint anchors that carry a physical gate. All other anchors still guide the driver. */
+	public function gateWaypointIndices(): array
+	{
+		return array_keys($this->gateStations());
 	}
 
 	/** @return list<array{float,float,float}> X, Z and the heading through each scored gate in race order. */
@@ -404,6 +410,7 @@ final class Circuit
 	public function export(): array
 	{
 		$record = ['points'=>$this->points, 'dryLevel'=>$this->dryLevel, 'floodedLevel'=>$this->floodedLevel];
+		if($this->gateLayout === self::DISTANCE_GATE_LAYOUT) $record['gateLayout'] = $this->gateLayout;
 		if($this->featureArea !== null)
 			$record += ['featureArea'=>$this->featureArea, 'junctions'=>$this->junctions];
 		if($this->heightDifference !== null) $record['heightDifference'] = $this->heightDifference;
@@ -416,7 +423,10 @@ final class Circuit
 		$invalid = static fn() => new \InvalidArgumentException('Invalid saved circuit.');
 		$number = static fn(mixed $value): bool => (is_float($value) || is_int($value)) && is_finite((float)$value);
 		if(!is_array($record) || array_diff(array_keys($record),
-			['points','dryLevel','floodedLevel','junctions','featureArea','heightDifference','startHeight'])) throw $invalid();
+			['points','dryLevel','floodedLevel','junctions','featureArea','heightDifference','startHeight','gateLayout'])) throw $invalid();
+		// Unversioned routes keep their original gates and split order in demos and multiplayer challenges.
+		$layout = array_key_exists('gateLayout',$record) ? $record['gateLayout'] : 1;
+		if(!in_array($layout,[1,self::DISTANCE_GATE_LAYOUT],true)) throw $invalid();
 		$points = $record['points'] ?? [];
 		$dry = $record['dryLevel'] ?? null;
 		$wet = $record['floodedLevel'] ?? null;
@@ -433,7 +443,7 @@ final class Circuit
 			|| !is_array($junctions) || !array_is_list($junctions) || count($junctions)>self::MAX_POINTS
 			|| $area === null && $junctions || $relief !== null && !$number($relief)
 			|| $startHeight !== null && !$number($startHeight)) throw $invalid();
-		$circuit = new self($points, (float)$dry, $wet === null ? null : (float)$wet, $junctions, $area, [], $relief,$startHeight);
+		$circuit = new self($points, (float)$dry, $wet === null ? null : (float)$wet, $junctions, $area, [], $relief,$startHeight,$layout);
 		if($circuit->length<self::MIN_LENGTH) throw $invalid();
 		foreach($junctions as $junction)
 			if(!$number($junction) || $junction<0 || $junction>=$circuit->length) throw $invalid();
