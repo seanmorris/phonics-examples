@@ -58,7 +58,7 @@ void main()
 		ivec2 odd=cell&1;
 		if(morph>0. && any(notEqual(odd,ivec2(0)))) {
 			// Match the same parent triangle as clipHeight. Decode categories and cyclic dash phase before mixing.
-			ivec2 edge=ivec2(odd.x,-odd.y);
+			ivec2 edge=parentOffset(cell);
 			vec3 a0,b0; vec4 a1,b1,ma,mb,fa,fb;
 			clipPaint(cell-edge,a0,a1,ma,fa);
 			clipPaint(cell+edge,b0,b1,mb,fb);

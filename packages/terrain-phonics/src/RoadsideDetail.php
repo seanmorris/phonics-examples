@@ -66,6 +66,77 @@ final class RoadsideDetail
 		}
 	}
 
+	/**
+	 * Choose triangle diagonals in world space, once per road layout. A texel describes
+	 * the road's direction and the containing quads at four coarser spacings. The
+	 * renderer can then refine a parent face without ever cutting across its diagonal.
+	 */
+	public function diagonalMap(float $spacing): \Generator
+	{
+		$level = max(0, (int)round(log(64. / $spacing, 2)));
+		$tile = $spacing * (2 ** $level);
+		$votes = [];
+		foreach($this->segments as $index => [$ax, $az, $dx, $dz, $inverseLength2, $radius]) {
+			if(($index & 63) === 0) yield;
+			// The signed vote is weighted by chord length. Reversing a road leaves it unchanged.
+			$vote = 2. * $dx * $dz * sqrt($inverseLength2);
+			if(abs(2. * $dx * $dz * $inverseLength2) < .01) continue;
+			$reach = $radius + .5 * M_SQRT2 * $tile;
+			$x0 = (int)floor(($ax + min(0., $dx) - $radius) / $tile);
+			$x1 = (int)floor(($ax + max(0., $dx) + $radius) / $tile);
+			$z0 = (int)floor(($az + min(0., $dz) - $radius) / $tile);
+			$z1 = (int)floor(($az + max(0., $dz) + $radius) / $tile);
+			for($z = $z0; $z <= $z1; $z++)
+			for($x = $x0; $x <= $x1; $x++) {
+				$vx = ($x + .5) * $tile - $ax;
+				$vz = ($z + .5) * $tile - $az;
+				$t = max(0., min(1., ($vx * $dx + $vz * $dz) * $inverseLength2));
+				$weight = 1. - hypot($vx - $t * $dx, $vz - $t * $dz) / $reach;
+				if($weight > 0.) $votes[0][$z][$x] = ($votes[0][$z][$x] ?? 0.) + $weight * $vote;
+			}
+		}
+
+		// A 16-by-16 tile region meets the unmodified coarse grid along all four edges.
+		$roots = [];
+		for($i = 0; $i < 4; $i++) {
+			foreach($votes[$i] ?? [] as $z => $row) {
+				yield;
+				foreach($row as $x => $vote) {
+					if($i === 0 && $vote > 0.) $roots[$z >> 4][$x >> 4] = true;
+					if($i < 3) $votes[$i + 1][$z >> 1][$x >> 1] = ($votes[$i + 1][$z >> 1][$x >> 1] ?? 0.) + $vote;
+				}
+			}
+		}
+		if(!$roots) return null;
+
+		$left = min(array_map(static fn($row) => min(array_keys($row)), $roots)) * 16;
+		$right = (max(array_map(static fn($row) => max(array_keys($row)), $roots)) + 1) * 16;
+		$top = min(array_keys($roots)) * 16;
+		$height = (max(array_keys($roots)) + 1) * 16 - $top;
+		$width = $right - $left;
+		$bytes = str_repeat("\0", $width * $height);
+		foreach($roots as $rz => $row)
+		foreach($row as $rx => $_) {
+			for($z = $rz * 16; $z < ($rz + 1) * 16; $z++) {
+				yield;
+				for($x = $rx * 16; $x < ($rx + 1) * 16; $x++) {
+					$code = (int)(($votes[0][$z][$x] ?? 0.) > 0.);
+					$ascending = false;
+					for($i = 3; $i >= 0; $i--) {
+						$cx = $x >> $i;
+						$cz = $z >> $i;
+						$preferred = ($votes[$i][$cz][$cx] ?? 0.) > 0.;
+						// The two children bisected by the parent diagonal must inherit it.
+						$ascending = (($cx ^ $cz) & 1) ? ($ascending && $preferred) : ($ascending || $preferred);
+						$code |= (int)$ascending << ($i + 1);
+					}
+					$bytes[($z - $top) * $width + $x - $left] = chr($code);
+				}
+			}
+		}
+		return ['origin' => [$left, $top], 'width' => $width, 'height' => $height, 'level' => $level, 'bytes' => $bytes];
+	}
+
 	/** Rasterize occupied tiles in small turns before the display needs this window. */
 	public function prepareWindow(array $window): \Generator
 	{

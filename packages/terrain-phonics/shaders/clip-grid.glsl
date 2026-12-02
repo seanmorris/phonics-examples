@@ -1,4 +1,6 @@
-uniform ivec2 uDrawCell, uRingMin, uRingMax;
+uniform ivec4 uDrawCell; // origin, independent-quad row width (zero for strips), tile shift
+uniform ivec2 uRingMin, uRingMax, uDiagonalOrigin;
+uniform highp sampler2D uRoadDiagonals;
 uniform float uRoadsidePad;
 uniform vec3 uRoadsideUV, uParentSafe;
 uniform highp sampler2D uRoadsideMask;
@@ -14,8 +16,29 @@ float heightAt(ivec2 cell) {
 	uvec4 b=uvec4(t*255.+.5);
 	return uintBitsToFloat(b.x|(b.y<<8)|(b.z<<16)|(b.w<<24));
 }
+bool roadAscending(ivec2 cell, int shift) {
+	if(shift < -3) return false;
+	ivec2 tile = (shift > 0 ? cell >> shift : cell << (-shift)) - uDiagonalOrigin;
+	if(any(lessThan(tile,ivec2(0))) || any(greaterThanEqual(tile,textureSize(uRoadDiagonals,0)))) return false;
+	int bits = int(texelFetch(uRoadDiagonals,tile,0).r*255.+.5);
+	if(shift <= 0) return (bits & (1 << (1-shift))) != 0;
+	bool preferred = (bits & 1) != 0, ancestor = (bits & 2) != 0;
+	if(preferred == ancestor) return preferred;
+	int mask = (1 << shift)-1;
+	ivec2 local = cell & mask;
+	bool onDiagonal = ancestor ? local.x == local.y : local.x+local.y == mask;
+	return onDiagonal ? ancestor : preferred;
+}
+ivec2 parentOffset(ivec2 cell) {
+	ivec2 odd=cell & 1;
+	if(odd.x*odd.y != 0 && uDrawCell.z > 0 && roadAscending(cell >> 1,uDrawCell.w-1)) return odd;
+	return ivec2(odd.x,-odd.y);
+}
 ivec2 clipCell() {
-	return uDrawCell+ivec2(gl_VertexID/2,gl_InstanceID+(gl_VertexID&1));
+	if(uDrawCell.z == 0) return uDrawCell.xy+ivec2(gl_VertexID/2,gl_InstanceID+(gl_VertexID&1));
+	ivec2 cell = uDrawCell.xy+ivec2(gl_InstanceID % uDrawCell.z, gl_InstanceID / uDrawCell.z);
+	ivec2 corner=ivec2(gl_VertexID/2,gl_VertexID&1);
+	return cell+(roadAscending(cell,uDrawCell.w) ? ivec2(1-corner.y,corner.x) : corner);
 }
 // Collapse unmatched edge midpoints to the exact same integer coordinates as the parent.
 ivec2 clipStitchedCell(ivec2 c) {
@@ -32,7 +55,7 @@ vec3 clipNormalAt(ivec2 c, int stride) {
 }
 vec3 clipNormal(ivec2 c, float morph) {
 	if(morph<=0.) return clipNormalAt(c,1);
-	ivec2 odd=c&ivec2(1), edge=ivec2(odd.x,-odd.y);
+	ivec2 odd=c&ivec2(1), edge=parentOffset(c);
 	// Interpolate the parent's vertex normals before normalizing in the fragment shader.
 	// Fine and coarse triangles then shade the same while their coverage is exchanged.
 	vec3 parent=clipNormalAt(c-edge,2);
@@ -72,7 +95,7 @@ float clipMorph(ivec2 c) {
 	// Roughly 14% to 55% grade. The level pavement and open valley use their ordinary morph.
 	float bank=smoothstep(.01,.125,1.-clipNormalAt(c,1).y);
 	// A cut lip can have a level tangent while lying far from its coarse triangle.
-	ivec2 edgeOffset=ivec2(c.x&1,-(c.y&1));
+	ivec2 edgeOffset=parentOffset(c);
 	if(bank<1. && any(notEqual(edgeOffset,ivec2(0)))) {
 		float residual=abs(heightAt(c)-.5*(heightAt(c-edgeOffset)+heightAt(c+edgeOffset)));
 		bank=max(bank,smoothstep(.03,.25,residual/uGridStep));
@@ -80,7 +103,7 @@ float clipMorph(ivec2 c) {
 	return mix(base,extended,roadside*bank);
 }
 float clipHeight(ivec2 c,float morph) {
-	ivec2 odd=c&ivec2(1), edge=ivec2(odd.x,-odd.y);
+	ivec2 odd=c&ivec2(1), edge=parentOffset(c);
 	float h=heightAt(c);
 	if(morph>0. && any(notEqual(odd,ivec2(0)))) h=mix(h,.5*(heightAt(c-edge)+heightAt(c+edge)),morph);
 	return h;

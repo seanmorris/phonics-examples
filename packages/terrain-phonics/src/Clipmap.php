@@ -26,6 +26,8 @@ final class Clipmap
 	private array $roads = [], $roadTexture = [], $roadOverlays = [], $lastAtlas = [];
 	private int $roadOverlayBuilds = 0;
 	private ?RoadsideDetail $roadside = null;
+	private array $diagonalTexture = [];
+	private ?array $roadDiagonals = null;
 	// Road mask windows and their occupied bounds are cached independently at each spacing.
 	private array $roadsideTextures = [], $roadsideSizes = [], $roadsideWindows = [], $roadsideBounds = [];
 	private array $roadsideRects = [], $capacities = [];
@@ -203,8 +205,9 @@ final class Clipmap
 			$this->joined = $joined;
 		}
 
-		if($switched || $roads !== $this->roads || ($roads && $r['worldSize'] !== ($this->recipe['worldSize'] ?? null)))
-		$this->uploadRoads($roads, $r['worldSize'], $atlas);
+		if($switched || $roads !== $this->roads || ($roads && ($r['worldSize'] !== ($this->recipe['worldSize'] ?? null)
+			|| $r['spacing'] !== ($this->recipe['spacing'] ?? null))))
+		$this->uploadRoads($roads, $r['worldSize'], $r['spacing'], $atlas);
 
 		if(!$newRecipe) return;
 
@@ -337,10 +340,35 @@ final class Clipmap
 	 * Replace the resident spatial index, including the empty state after undo.
 	 * @param array $roads Normalized road operations in application order.
 	 * @param float $extent Width of the editable square in meters.
+	 * @param float $spacing Finest terrain grid spacing in meters.
+	 * @param ?array $atlas Prepared road data for a journey arrival.
 	 * @return void Updates the generator uniforms and the texture byte counters.
 	 */
-	private function uploadRoads(array $roads, float $extent, ?array $atlas): void
+	private function uploadRoads(array $roads, float $extent, float $spacing, ?array $atlas): void
 	{
+		if($roads !== $this->roads || $spacing !== ($this->recipe['spacing'] ?? null)) {
+			$map = null;
+			if($roads) {
+				if($atlas !== null && array_key_exists('diagonals', $atlas)) $map = $atlas['diagonals'];
+				else {
+					$this->roadside ??= new RoadsideDetail($roads);
+					$work = $this->roadside->diagonalMap($spacing);
+					foreach($work as $_) {}
+					$map = $work->getReturn();
+				}
+			}
+			if($map !== null) {
+				if(!$this->diagonalTexture) glGenTextures(1, $this->diagonalTexture);
+				self::texture($this->diagonalTexture[0]);
+				glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, $map['width'], $map['height'], 0, GL_RED, GL_UNSIGNED_BYTE, $map['bytes']);
+				$this->uploads += strlen($map['bytes']);
+				unset($map['bytes']);
+			} elseif($this->diagonalTexture) {
+				glDeleteTextures(1, $this->diagonalTexture);
+				$this->diagonalTexture = [];
+			}
+			$this->roadDiagonals = $map;
+		}
 		$this->roads = $roads;
 		$p = $this->generator;
 
@@ -402,6 +430,7 @@ final class Clipmap
 			}
 		}
 
+		unset($atlas['diagonals']);
 		$this->lastAtlas = $atlas;
 		$this->roadBytes = strlen($data);
 
@@ -1367,6 +1396,7 @@ final class Clipmap
 		if($roads) {
 			$atlas = yield from RoadAtlas::buildSteps($roads, $recipe['worldSize'], $this->roadOverlays);
 			$this->roadside = yield from RoadsideDetail::prepare($roads);
+			$atlas['diagonals'] = yield from $this->roadside->diagonalMap($recipe['spacing']);
 			$spans = self::spans($recipe, $quality, true, true);
 			[, $roadLevels] = self::roadsideProfile($recipe, $quality);
 			// Overlapping rings share cached roadside tiles.
@@ -1627,6 +1657,43 @@ final class Clipmap
 		}
 	}
 
+	/** Bind the world-fixed road lookup on vertex texture unit 16, above the scene's fragment bindings. */
+	private function bindRoadDiagonals(Program $p): void
+	{
+		$map = $this->roadDiagonals;
+		if($map !== null) {
+			glActiveTexture(GL_TEXTURE0 + 16);
+			glBindTexture(GL_TEXTURE_2D, $this->diagonalTexture[0]);
+			glUniform2i($p->location('uDiagonalOrigin'), ...$map['origin']);
+		}
+		glUniform1i($p->location('uRoadDiagonals'), $map !== null ? 16 : 7);
+	}
+
+	private function diagonalShift(int $index): int
+	{
+		return $this->roadDiagonals === null ? -4 : $this->roadDiagonals['level'] - $index;
+	}
+
+	/** Draw the same two faces per cell, rotating their shared edge only inside the road map. */
+	private function drawStrip(int $location, int $shift, int $left, int $top, int $right, int $bottom): void
+	{
+		$width = $right - $left;
+		$rows = $bottom - $top;
+		if($shift >= -3) {
+			$map = $this->roadDiagonals;
+			[$ox,$oz] = $map['origin'];
+			$scale = 2 ** $shift;
+			if($right > $ox * $scale && $bottom > $oz * $scale
+				&& $left < ($ox + $map['width']) * $scale && $top < ($oz + $map['height']) * $scale) {
+				glUniform4i($location, $left, $top, $width, $shift);
+				glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, $width * $rows);
+				return;
+			}
+		}
+		glUniform4i($location, $left, $top, 0, -4);
+		glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * ($width + 1), $rows);
+	}
+
 	/**
 	 * Report the rectangle a resident terrain grid covers. An overlay sizes itself to this before calling
 	 * drawGroundPatch() on the finest grid or drawGroups() on the first few.
@@ -1695,10 +1762,10 @@ final class Clipmap
 		glUniform1i($p->location('uPacked'), (int)$this->packed);
 		glUniform1i($p->location('uElevations'), 7);
 		glUniform1i($p->location('uInk'), 8);
+		$this->bindRoadDiagonals($p);
 		$this->bindGrid($p, $camera, $index, $level);
 		glBindVertexArray($this->vao[0]);
-		glUniform2i($p->location('uDrawCell'), $left, $top);
-		glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * ($right - $left + 1), $bottom - $top);
+		$this->drawStrip($p->location('uDrawCell'), $this->diagonalShift($index), $left, $top, $right, $bottom);
 		glBindVertexArray(0);
 		glActiveTexture(GL_TEXTURE0);
 
@@ -1987,6 +2054,7 @@ final class Clipmap
 		$count = 0;
 		$activeRegion = null;
 		$drawCell = $p->location('uDrawCell');
+		$this->bindRoadDiagonals($p);
 		glBindVertexArray($this->vao[0]);
 		glUniform1i($p->location('uPacked'), (int)$this->packed);
 		glUniform1i($p->location('uElevations'), 7);
@@ -1998,6 +2066,7 @@ final class Clipmap
 		foreach($groups as $index => $visible)
 		{
 			$this->bindGrid($p, $camera, $index, $this->levels[$index]);
+			$shift = $this->diagonalShift($index);
 
 			foreach($visible as $strip)
 			{
@@ -2006,8 +2075,7 @@ final class Clipmap
 					$bindRegion($activeRegion);
 				}
 				[$left,$top,$right,$bottom] = $strip;
-				glUniform2i($drawCell, $left, $top);
-				glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * ($right - $left + 1), $bottom - $top);
+				$this->drawStrip($drawCell, $shift, $left, $top, $right, $bottom);
 			}
 
 			$count += count($visible);
@@ -2355,6 +2423,7 @@ final class Clipmap
 	 */
 	public function close(): void
 	{
+		if($this->diagonalTexture) glDeleteTextures(1, $this->diagonalTexture);
 		foreach($this->roadsideTextures as $texture) glDeleteTextures(1, $texture);
 
 		foreach($this->levels as $level) self::release($level);
