@@ -234,6 +234,28 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 	expect(grid.car.z).toBeLessThan(-25);
 	// Five small letters and one large digit in a single in-engine checkpoint draw.
 	await expect.poll(() => page.evaluate(() => window.checkpointDraws.some(draw => draw[4] === 6))).toBe(true);
+
+	const map = page.locator('.terrain-flight-map');
+	const [mapBox, dialBox] = await Promise.all([map.boundingBox(), page.locator('.terrain-speedometer').boundingBox()]);
+	expect(mapBox.x + mapBox.width + 6).toBeLessThanOrEqual(dialBox.x);
+	await map.evaluate(el => {
+		const ctx = el.getContext('2d'), rect = ctx.rect.bind(ctx);
+		ctx.rect = (x, y, w, h) => {
+			// The local car draws its square around the translated origin in its own paint color.
+			if(w === h && x === -w/2 && y === -h/2) {
+				const {e, f} = ctx.getTransform();
+				el.carMarkerOffset = Math.hypot(e - el.width/2, f - el.height/2) / el.width;
+			}
+			return rect(x, y, w, h);
+		};
+	});
+	const carOffset = () => map.evaluate(el => el.carMarkerOffset ?? Infinity);
+	await expect.poll(carOffset).toBeLessThan(.02);
+	await view.evaluate(el => el.terrainSandboxDebug.action('vehicle-wide-map'));
+	await expect.poll(carOffset).toBeGreaterThan(.18);
+	await view.evaluate(el => el.terrainSandboxDebug.action('vehicle-wide-map'));
+	await expect.poll(carOffset).toBeLessThan(.02);
+
 	// The three glyphs of GO! light up three times at release. Capture the actual draw opacity.
 	await expect.poll(() => page.evaluate(() => {
 		const levels = window.checkpointDraws.filter(draw => draw[4] === 3).map(draw => draw[2]);
@@ -245,26 +267,6 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 	}
 	await expect.poll(async() => (await status(page)).cpuRace?.place).toBe(2);
 	expect((await status(page)).car.speed).toBe(0);
-
-	const map = page.locator('.terrain-flight-map');
-	const [mapBox, dialBox] = await Promise.all([map.boundingBox(), page.locator('.terrain-speedometer').boundingBox()]);
-	expect(mapBox.x + mapBox.width + 6).toBeLessThanOrEqual(dialBox.x);
-	const carOffset = () => map.evaluate(el => {
-		const {width} = el, pixels = el.getContext('2d').getImageData(0, 0, width, width).data;
-		let x = 0, y = 0, count = 0;
-		for(let i = 0; i < pixels.length; i += 4) {
-			if(pixels[i] !== 255 || pixels[i+1] !== 252 || pixels[i+2] !== 228 || pixels[i+3] !== 255) continue;
-			x += i/4 % width + .5;
-			y += Math.floor(i/4 / width) + .5;
-			count++;
-		}
-		return Math.hypot(x/count - width/2, y/count - width/2) / width;
-	});
-	await expect.poll(carOffset).toBeLessThan(.02);
-	await view.evaluate(el => el.terrainSandboxDebug.action('vehicle-wide-map'));
-	await expect.poll(carOffset).toBeGreaterThan(.18);
-	await view.evaluate(el => el.terrainSandboxDebug.action('vehicle-wide-map'));
-	await expect.poll(carOffset).toBeLessThan(.02);
 
 	await view.focus();
 	await page.keyboard.down('w');
