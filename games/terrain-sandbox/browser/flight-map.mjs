@@ -272,7 +272,8 @@ export function activate({module, canvas, session})
 		}
 
 		ctx.closePath();
-		ctx.fillStyle = '#fffce4';
+		// A car is marked in its paint. Other vehicles keep the cream marker.
+		ctx.fillStyle = data.vehicle === 'car' && data.paint ? data.paint : '#fffce4';
 		ctx.strokeStyle = '#1b2824';
 
 		ctx.lineWidth = 1.5;
@@ -281,7 +282,7 @@ export function activate({module, canvas, session})
 		ctx.restore();
 
 		// Paint small airborne contacts last so a seeker over the bumper remains visible inside the car square.
-		for(const [kind, x, z] of data.traffic ?? [])
+		for(const [kind, x, z, paint] of data.traffic ?? [])
 		{
 			const [dx, dy] = offset(x, z);
 			const fit = Math.min(1, (mid-7)/Math.max(1, edgeDistance(dx, dy)));
@@ -301,7 +302,7 @@ export function activate({module, canvas, session})
 			{
 				ctx.rect(px-3.5, py-3.5, 7, 7);
 
-				ctx.fillStyle = '#fd9e47';
+				ctx.fillStyle = paint ?? '#fd9e47';
 			}
 			else
 			{

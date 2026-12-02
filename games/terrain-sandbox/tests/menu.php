@@ -133,4 +133,33 @@ foreach([...$catalog['circuits'], ...$catalog['journeys']] as $entry)
 }
 foreach($catalog['circuits'] as $entry) check(isset($entry['road'], $entry['edge']) && $entry['miles'] > 1, $entry['name'] . ' shows its road and length');
 
+// A typed hex color repaints a car when the catalog says where its own paint is.
+$cars = json_decode(file_get_contents(dirname(__DIR__) . '/assets/vehicles/cars.json'), true, flags: JSON_THROW_ON_ERROR);
+foreach($cars as $id => $car)
+{
+	$paint = TerrainSandbox\VehicleModel::paint($car, '#7A3FD1');
+	check(preg_match('/^#[0-9a-f]{6}$/', $car['paint'] ?? '') === 1 && in_array($car['paintIn'] ?? '', ['vertex', 'texture'], true), $id . ' names its own paint and where the mesh keeps it');
+	check($paint !== null && count($paint) === 7 && $paint[3] === ($car['paintIn'] === 'vertex' ? 1. : 2.)
+		&& abs($paint[4] - 0x7a / 255) < 1e-9 && abs($paint[5] - 0x3f / 255) < 1e-9 && abs($paint[6] - 0xd1 / 255) < 1e-9, $id . ' takes a hex color with capitals and a leading #');
+	check(TerrainSandbox\VehicleModel::paint($car, '7a3fd1') === $paint, $id . ' takes the same color without the #');
+	check(TerrainSandbox\VehicleModel::paint($car, $car['paint']) === null, $id . ' in its own color needs no repainting');
+	foreach(['', '#7a3', '#7a3fd1ff', 'purple', '#gggggg'] as $bad) check(TerrainSandbox\VehicleModel::paint($car, $bad) === null, $id . ' ignores "' . $bad . '"');
+}
+check(TerrainSandbox\VehicleModel::paint(['name' => 'No paint listed'], '#7a3fd1') === null, 'A car with no paint in the catalog is left alone');
+
+// Every car's cabin glass is found one of three ways and drawn in a tint that stays close to black.
+$limit = TerrainSandbox\VehicleModel::TINT_LIMIT;
+foreach($cars as $id => $car)
+{
+	$usual = TerrainSandbox\VehicleModel::glass($car);
+	check($usual !== null && count($usual) === 8 && in_array($usual[3], [1., 2., 3.], true) && max(array_slice($usual, 0, 3)) < .1,
+		$id . ' has cabin glass the shader can find, in a near-black tint');
+	$bright = TerrainSandbox\VehicleModel::glass($car, '#ff8000');
+	check(abs(max(array_slice($bright, 0, 3)) - $limit) < 1e-9 && abs($bright[1] / $bright[0] - 128 / 255) < 1e-9 && $bright[2] === 0.,
+		$id . ' darkens a bright tint to the limit and keeps its hue');
+	check(TerrainSandbox\VehicleModel::glass($car, '#201008') === [0x20 / 255, 0x10 / 255, 0x08 / 255, ...array_slice($usual, 3)], $id . ' takes a dark tint as it is');
+	check(TerrainSandbox\VehicleModel::glass($car, 'not a color') === $usual, $id . ' falls back to the usual tint');
+}
+check(TerrainSandbox\VehicleModel::glass(['name' => 'No glass listed']) === null, 'A model with no glass in the catalog has none tinted');
+
 echo "$checks front menu checks passed.\n";

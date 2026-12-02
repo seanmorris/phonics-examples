@@ -42,6 +42,10 @@ final class FrontMenu
 	private const SETTLE = 24;
 	/** Whether the menu covers the canvas. */
 	public bool $shown = false;
+	/** Paint colors the player chose, by car ID, as VehicleModel::paint() returns them. */
+	public array $paints = [];
+	/** Each car's cabin glass tint and where its glass is, by car ID, as VehicleModel::glass() returns them. */
+	public array $glass = [];
 	private string $screen = 'title', $event = 'circuit', $message = '', $announced = '', $theme = 'keyboard';
 	private int $focus = 0, $car = 0, $track = 0, $route = 0, $laps = 2, $rival = 1;
 	private float $clock = 0., $entered = 0., $flash = -10., $wash = 0., $side = 0.;
@@ -561,7 +565,8 @@ final class FrontMenu
 				max(16, (int)round(($panel['h'] - self::HEAD - self::INSET) * $this->art->scale()))];
 			$track = $this->choice();
 			$pictures = [
-				$this->models->car(dirname(__DIR__) . '/assets/' . $this->cars[$this->car]['id'] . '/mesh.bin.gz', ...$size(self::CAR_PANEL), turn: 2.5 + ($reducedMotion ? 0. : $this->clock * .42)),
+				$this->models->car(dirname(__DIR__) . '/assets/' . $this->cars[$this->car]['id'] . '/mesh.bin.gz', ...$size(self::CAR_PANEL),
+					turn: 2.5 + ($reducedMotion ? 0. : $this->clock * .42), paint: $this->paints[$this->cars[$this->car]['id']] ?? null, glass: $this->glass[$this->cars[$this->car]['id']] ?? null),
 				$this->models->relief(dirname(__DIR__) . '/assets/menu/' . $track['mesh'], $track, ...$size(self::TRACK_PANEL), yaw: .6 + ($reducedMotion ? 0. : $this->clock * .16)),
 			];
 		}

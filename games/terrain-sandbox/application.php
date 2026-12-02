@@ -99,6 +99,11 @@ $carLamps = null;
 $carModel = 'testarossa';
 $carCatalog = file_get_contents(__DIR__ . '/assets/vehicles/cars.json');
 $carModels = json_decode($carCatalog, true, flags: JSON_THROW_ON_ERROR);
+$paints = []; // Paint colors the player chose, by car ID, as VehicleModel::paint() returns them.
+// The color each car shows as on the minimap: its paint, the player's choice or the car's own, as #rrggbb.
+$paintColors = array_map(static fn(array $car): ?string => $car['paint'] ?? null, $carModels);
+// Each car's cabin glass: its tint, the usual near-black until the player chooses one, and where the mesh keeps it.
+$glass = array_filter(array_map(static fn(array $car): ?array => VehicleModel::glass($car), $carModels));
 (vrzno_env('terrainCarCatalog'))($carCatalog);
 $spotLights = [[], 1.0]; // The lights given to the scene and their adaptation gain.
 $width = 1280; $height = 720; $hudInset = 0.; $dirty = true;
@@ -209,7 +214,7 @@ $advanceVerification = static function() use ($online,$window,&$verificationTime
 	}
 };
 $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
-	$session, $scene, $carModels, &$carModel, &$carLamps, &$models, &$width, &$height, &$dirty, &$generation, &$frameSeconds, &$displayTerrain, &$pendingEdit, &$hiddenGates,
+	$session, $scene, $carModels, &$carModel, &$paints, &$paintColors, &$glass, &$carLamps, &$models, &$width, &$height, &$dirty, &$generation, &$frameSeconds, &$displayTerrain, &$pendingEdit, &$hiddenGates,
 	&$heldKeys, &$heldPad, &$menuPad, &$hudInset, &$reducedMotion, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, $readInput, $startSearchTimer, &$lastAuthoringFrame,
 	$pauseMenu, $frontMenu, &$survey, &$surveyId, $journeyAtlas, $atlasResult, $online, $window, $advanceVerification, &$verificationTimer
 ): bool {
@@ -231,6 +236,33 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 		$dirty = $urgentStatus = true;
 	}
 	unset($input['values']['carModel']);
+	// The page keeps a hex color for each car the player has repainted and sends them all when one changes.
+	if(is_array($input['values']['carPaints'] ?? null))
+	{
+		$paints = [];
+		$paintColors = array_map(static fn(array $car): ?string => $car['paint'] ?? null, $carModels);
+		foreach($input['values']['carPaints'] as $id => $hex)
+		{
+			$paint = isset($carModels[$id]) && is_string($hex) ? VehicleModel::paint($carModels[$id], $hex) : null;
+			if($paint === null) continue;
+			$paints[$id] = $paint;
+			$paintColors[$id] = '#' . strtolower(ltrim(trim($hex), '#'));
+		}
+		$frontMenu->paints = $paints;
+		$dirty = $urgentStatus = true;
+	}
+	unset($input['values']['carPaints']);
+	// Window tints arrive the same way. A car with none chosen keeps the usual tint.
+	if(is_array($input['values']['carTints'] ?? null))
+	{
+		$tints = $input['values']['carTints'];
+		$glass = [];
+		foreach($carModels as $id => $car)
+			if(($tinted = VehicleModel::glass($car, is_string($tints[$id] ?? null) ? $tints[$id] : null)) !== null) $glass[$id] = $tinted;
+		$dirty = $urgentStatus = true;
+	}
+	unset($input['values']['carTints']);
+	$frontMenu->glass = $glass;
 	$online->update($input['onlineCommand'] ?? null);
 	if($online->verifying() && $verificationTimer === null) $verificationTimer = $window->setInterval($advanceVerification,10);
 	if($session->trial !== null && !$session->trial->running && in_array($input['onlineCountdown'] ?? null,[1,2,3],true)) {
@@ -408,7 +440,7 @@ $shadow = null;
 $skidRenderer = null;
 $grass = null;
 $traffic=[];
-$drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates, array $events) use (&$carModel, &$traffic, &$lightSources, $gates, $curveSigns, $journeySigns, &$spotLights, &$models, &$tracers, &$shotAlpha, &$shadow, &$skidRenderer, &$width, &$height, &$viewCamera, &$vehiclePose, &$beacon, &$visibleSites, &$grass, &$reducedMotion): void {
+$drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates, array $events) use (&$carModel, &$paints, &$paintColors, &$glass, &$traffic, &$lightSources, $gates, $curveSigns, $journeySigns, &$spotLights, &$models, &$tracers, &$shotAlpha, &$shadow, &$skidRenderer, &$width, &$height, &$viewCamera, &$vehiclePose, &$beacon, &$visibleSites, &$grass, &$reducedMotion): void {
 	// Grass multiplies the ground the terrain pass drew, so it comes first: signs, shadows and vehicles then cover it.
 	$grassQuality = (int)round($session->settings['grass']);
 	if($grassQuality > 0 && array_filter($styles = $session->grassStyles()))
@@ -437,18 +469,26 @@ $drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates
 		if($session->mode==='jet') $lightSources[]=[$vehiclePose,true];
 		$name = match($session->mode) { 'car' => $carModel, 'jet' => 'f5', 'craft' => 'jetski' };
 		$model = $models[$name] ??= new VehicleModel(__DIR__ . '/assets/' . $name . '/mesh.bin.gz');
+		// A repainted car shows its color wherever that model is drawn, the player's car or a rival's.
+		$model->paint = $paints[$name] ?? null;
+		$model->glass = $glass[$name] ?? null;
 		$model->draw($vehiclePose,
 			$viewCamera, $session->atmosphere, $session->water, $width, $height);
 	}
 	if($session->trial !== null && $session->rivalPose !== null && Car::visibleDuringRecovery($session->rivalPose['roadHold'] ?? 0.,$reducedMotion)) {
 		$rival = $models['testarossa'] ??= new VehicleModel(__DIR__ . '/assets/testarossa/mesh.bin.gz');
+		$rival->paint = $paints['testarossa'] ?? null;
+		$rival->glass = $glass['testarossa'] ?? null;
 		$rival->draw($session->rivalPose,$viewCamera,$session->atmosphere,$session->water,$width,$height);
 	}
 	$opponent = $events['opponent'] ?? $session->opponentPose($shotAlpha);
-	if($opponent !== null) $traffic[] = ['car',$opponent['x'],$opponent['z']];
+	// A rival shows on the minimap in its car's paint.
+	if($opponent !== null) $traffic[] = ['car',$opponent['x'],$opponent['z'],$paintColors[$carModel === 'srt-viper' ? 'testarossa' : 'srt-viper'] ?? null];
 	if($opponent !== null && Car::visibleDuringRecovery($opponent['roadHold'] ?? 0.,$reducedMotion)) {
 		$name = $carModel === 'srt-viper' ? 'testarossa' : 'srt-viper';
 		$rivalModel = $models[$name] ??= new VehicleModel(__DIR__.'/assets/'.$name.'/mesh.bin.gz');
+		$rivalModel->paint = $paints[$name] ?? null;
+		$rivalModel->glass = $glass[$name] ?? null;
 		$rivalModel->draw($opponent,$viewCamera,$session->atmosphere,$session->water,$width,$height);
 	}
 	$projectiles = [];
@@ -520,7 +560,7 @@ $engine->start(
 	static function(Engine $engine, float $alpha) use (
 		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastClimate, &$lastArrivals, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
-		&$carLamps, &$carModel, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
+		&$carLamps, &$carModel, &$paintColors, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
 		$pauseMenu, $frontMenu, &$displayTerrain, $journeyAtlas, $atlasResult
 	): void {
 		// While the front menu covers the canvas, nothing behind it is drawn. Once a race being set up reaches its
@@ -728,7 +768,7 @@ $engine->start(
 			$raceGuidance = $events['race']['guidance'] ?? $session->race->showGuidance($session->course);
 			$waterRace = $craft && $raceGuidance && $session->usingFloodedCircuit();
 			$instrumentSize = $car || $craft ? (int)round(min(320, $width*.36, $height*.40)) : null;
-			$frame = $jet || $car || $craft ? ['width'=>$width,'height'=>$height,'vehicle'=>$session->mode,'traffic'=>$traffic] : null;
+			$frame = $jet || $car || $craft ? ['width'=>$width,'height'=>$height,'vehicle'=>$session->mode,'traffic'=>$traffic,'paint'=>$car ? ($paintColors[$carModel] ?? null) : null] : null;
 			$wide = $jet ? $session->jetWideMap : $car && $session->carWideMap;
 			$showMap = $waterRace || $wide || ($jet ? $session->jetMap : $car && $session->carMap);
 			if($showMap)

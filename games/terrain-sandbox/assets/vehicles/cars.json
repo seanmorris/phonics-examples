@@ -1,40 +1,66 @@
 {
   "testarossa": {
-    "name": "Ferrari Testarossa"
+    "name": "Ferrari Testarossa",
+    "paint": "#cb0d0f",
+    "paintIn": "vertex",
+    "glassIn": "vertex",
+    "glass": "#073340"
   },
   "jaguar-xj220": {
     "name": "Jaguar XJ220",
     "author": "WolfGames36",
     "source": "https://sketchfab.com/3d-models/jaguar-xj220-improved-6f93201f59734f25b82af95a2fd1f17c",
     "license": "CC BY 4.0",
-    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "changes": "headlamp covers hinged, with headlamps added beneath them",
+    "paint": "#5f6074",
+    "paintIn": "vertex",
+    "glassIn": "tag"
   },
   "mclaren-f1": {
     "name": "McLaren F1",
     "author": "Antzahal",
     "source": "https://sketchfab.com/3d-models/the-mclaren-f1-sports-goat-eb8cf77ac07a4569888333798ae1cebf",
     "license": "CC BY 4.0",
-    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "paint": "#fa7e01",
+    "paintIn": "texture",
+    "glassIn": "tag"
   },
   "srt-viper": {
     "name": "SRT Viper GTS",
     "author": "JUST GAME",
     "source": "https://sketchfab.com/3d-models/srt-viper-gts-with-interior-c4d4875b001b4f6eb3d572f71818c1a3",
     "license": "CC BY 4.0",
-    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "paint": "#214e98",
+    "paintIn": "texture",
+    "glassIn": "tag"
   },
   "mustang-gt": {
     "name": "Ford Mustang GT (2005)",
     "author": "Aeroux",
     "source": "https://sketchfab.com/3d-models/ford-mustang-gt-2005-244222815f1441389a26c475668d64d6",
     "license": "CC BY 4.0",
-    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "paint": "#d80100",
+    "paintIn": "texture",
+    "glassIn": "print",
+    "glassPrint": [
+      0.22,
+      0.42,
+      0.86,
+      -2.1
+    ]
   },
   "supra-a80": {
     "name": "Toyota Supra A80 (1993)",
     "author": "Lexyc16",
     "source": "https://sketchfab.com/3d-models/toyota-supra-a80-1993-dd897d7823784bc5893c183c1328e8cb",
     "license": "CC BY-NC 4.0",
-    "licenseUrl": "https://creativecommons.org/licenses/by-nc/4.0/"
+    "licenseUrl": "https://creativecommons.org/licenses/by-nc/4.0/",
+    "paint": "#ff0000",
+    "paintIn": "vertex",
+    "glassIn": "tag"
   }
 }

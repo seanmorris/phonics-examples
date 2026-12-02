@@ -39,10 +39,21 @@ const int FIRST_LAMP = 2, LAMPS = 5, FIRST_POD = 6;
 uniform vec3 uLampGlow[LAMPS];
 uniform vec2 uPodHinge;
 uniform float uPodAngle;
+// A car's own paint color, then 1 where the mesh carries it as a vertex color or 2 where its texture prints it, and
+// the color the player chose in its place. Both are sRGB. Everything else leaves them zero.
+uniform vec4 uPaintFrom;
+uniform vec3 uPaintTo;
+// How this car's cabin glass is found, and the tint it is drawn in, in sRGB. The tint's fourth number is 0 for a model
+// with no such glass, 1 for its window parts alone, 2 for those and the vertex color in uGlassFrom, and 3 for those
+// and gray printed in the body texture. uGlassFrom then holds the gray's darkest and lightest value, the height in
+// meters the windows start at and how far back they reach.
+uniform vec4 uGlassTint, uGlassFrom;
 out vec3 vRelative, vNormal;
 out vec2 vUv;
 flat out vec4 vPaint;
 flat out vec2 vSurface;
+// 1 on cabin glass, found by its window tag or its vertex color.
+flat out float vGlass;
 flat out vec3 vGlow;
 flat out float vLabelFit;
 out float vBanner;
@@ -154,6 +165,9 @@ void main()
 	vNormal = uRotation * normal;
 	vUv = aUv + uUvOffset;
 	vPaint = aPaint;
+	if(uPaintFrom.w == 1.0 && distance(aPaint.rgb, uPaintFrom.rgb) < .02) vPaint.rgb = uPaintTo;
+	vGlass = !gate && tag == 231 ? 1.0 : 0.0;
+	if(uGlassTint.w == 2.0 && distance(aPaint.rgb, uGlassFrom.rgb) < .02) vGlass = 1.0;
 	// Deep red lens plastic in reflected light. The bulbs supply their own radiance.
 	if(tag == FIRST_LAMP || tag == FIRST_LAMP+1) vPaint.rgb *= .48;
 	// model.frag samples the atlas for a surface above one half. Bit 6 of a gate tag says whether its part does.

@@ -21,6 +21,8 @@ CARS = {
     "toyota_supra_a80_1993.zip": ("supra-a80", 4.52, {"rubber.002"}),
 }
 BODY, WHEEL, TAIL, REVERSE, HEADLIGHT, PRINTED_LENSES, CALIPER, WINDOW = range(224, 232)
+# model.vert turns this tag about the hinge in a car's lamps.json as its headlights open: the covers over the lamps.
+POD_COVER = 7
 
 # Some lamps are printed on the body atlas or share one lens with another signal. The apertures on each end are mirrored
 # across the centerline. Each tuple is (center X, center Y, half-width, half-height) in model meters.
@@ -30,8 +32,31 @@ LENSES = {
     "mustang-gt": [(.567, .936, .168, .092), (.453, .874, .052, .032),
                    (.687, .698, .079, .076), (.352, .698, .077, .076)],
     "mclaren-f1": [(.495, .696, .068, .066), (.656, .696, .051, .052),
-                   (.631, .558, .197, .062), (0, 0, 0, 0)],
+                   (.565, .558, .058, .058), (.695, .558, .058, .058)],
 }
+# Where a bulb sits behind a separate headlamp lens, as |x|, height and how far its glow reaches across and up, and
+# a separate tail lamp lens as |x|, height and half sizes, all in meters. A lit lamp is brightest there. A car has up
+# to two headlamp bulbs a side. The XJ220's are worked out from the lamps the importer builds for it.
+HEAD_LENSES = {"srt-viper": [(.669, .539, .10, .10)]}
+TAIL_LENSES = {"srt-viper": (.70, .665, .27, .06)}
+
+# The XJ220's headlamps sit under two body-colored covers in its nose, which drop to show them. The download models
+# each cover as a part of its own and leaves the space beneath it empty. The importer hinges each cover across its
+# front tip, and builds the recess it drops into and two round lamps under the bodywork behind the opening.
+JAGUAR_COVERS = ("object_20.003_paint_0", "object_20.033_paint_0")
+JAGUAR_COVER_DROP = math.radians(28)
+# A flat panel of the chassis under the bonnet has a front corner in the space behind each cover, across the inner
+# lamp: the part, the corner as |x|, height and z in model meters, and the |x| it is pulled in to, clear of the lamps.
+JAGUAR_PANEL, JAGUAR_PANEL_CORNER, JAGUAR_PANEL_INSET = "object_8_chassis_0", (.708, .631, 2.011), .60
+# Centers of one side's two lamps as |x| and height, the radius of a lens and of its housing, how far the lamps'
+# faces sit behind the rear edge of the opening and how far the housings reach back from there, all in meters.
+JAGUAR_LAMPS = ((.702, .600), (.818, .600))
+JAGUAR_LENS, JAGUAR_HOUSING, JAGUAR_LAMP_SETBACK, JAGUAR_LAMP_DEPTH = .044, .052, .057, .060
+# Surfaces of the parts the importer builds: sRGB color, roughness, metalness and tag.
+RECESS = ((10, 10, 11), .9, 0, BODY)
+LAMP_HOUSING = ((22, 22, 24), .4, 0, BODY)
+LAMP_RING = ((200, 204, 210), .18, 1, BODY)
+LAMP_LENS = ((225, 230, 235), .1, .6, HEADLIGHT)
 
 
 # Center of the right reversing lamp and the radius of its reflection on the housing, in model meters.
@@ -171,6 +196,164 @@ def straighten_jaguar_front_wheels(parts, materials):
             normals[i] = (round(c*nx - s*nz), ny, round(s*nx + c*nz))
 
 
+def outline(points, indices):
+    # The edge of an open surface: the triangle edges that only one triangle uses, joined into a loop.
+    def weld(p):
+        return tuple(round(v, 4) for v in p)
+
+    uses = defaultdict(int)
+    for t in range(0, len(indices), 3):
+        a, b, c = (weld(points[i]) for i in indices[t:t+3])
+        for edge in ((a, b), (b, c), (c, a)):
+            uses[tuple(sorted(edge))] += 1
+    link = defaultdict(list)
+    for (a, b), count in uses.items():
+        if count == 1:
+            link[a].append(b)
+            link[b].append(a)
+    if not link or any(len(ends) != 2 for ends in link.values()):
+        raise ValueError("Expected a surface with one closed edge")
+    # Start from the point farthest forward.
+    loop = [max(link, key=lambda p: p[2])]
+    while True:
+        ahead = [p for p in link[loop[-1]] if len(loop) < 2 or p != loop[-2]][0]
+        if ahead == loop[0]:
+            break
+        loop.append(ahead)
+    if len(loop) != len(link):
+        raise ValueError("Expected a surface with one closed edge")
+    return loop
+
+
+def jaguar_headlamps(points, indices):
+    """Build the recess under the XJ220's right headlamp cover and the two lamps in it.
+
+    points and indices are the cover's corners in model meters and its triangles. Returns the hinge the cover turns
+    about as (height, z), the center of each lamp's face as (x, y, z), and the new triangles as (corners, normals,
+    surface). The left side mirrors the right.
+    """
+    rim = outline(points, indices)
+    hinge = (round(rim[0][1], 4), round(rim[0][2], 4))
+    c, s = math.cos(-JAGUAR_COVER_DROP), math.sin(-JAGUAR_COVER_DROP)
+
+    def lowered(p):
+        # Where model.vert puts a point of the cover once the headlights are open.
+        y, z = p[1]-hinge[0], p[2]-hinge[1]
+        return (p[0], hinge[0] + c*y - s*z, hinge[1] + s*y + c*z)
+
+    def minus(a, b):
+        return [a[k]-b[k] for k in range(3)]
+
+    def unit(v):
+        length = math.hypot(*v)
+        return [x/length for x in v]
+
+    triangles = []
+
+    def flat(corners, toward, surface):
+        # A flat polygon as a fan, facing the point it is seen from.
+        for b, d in zip(corners[1:], corners[2:]):
+            tri = [corners[0], b, d]
+            normal = cross(minus(b, tri[0]), minus(d, tri[0]))
+            if math.hypot(*normal) < 1e-12:
+                continue
+            normal = unit(normal)
+            if sum(n*v for n, v in zip(normal, minus(toward, tri[0]))) < 0:
+                tri = [tri[0], d, b]
+                normal = [-n for n in normal]
+            triangles.append((tri, [normal]*3, surface))
+
+    def smooth(corners, normals, surface):
+        # A triangle of a curved surface, wound to face the way its normals point.
+        facing = cross(minus(corners[1], corners[0]), minus(corners[2], corners[0]))
+        if sum(f*sum(n[k] for n in normals) for k, f in enumerate(facing)) < 0:
+            corners, normals = [corners[0], corners[2], corners[1]], [normals[0], normals[2], normals[1]]
+        triangles.append((corners, normals, surface))
+
+    # The floor lies just under the lowered cover. The opening's rear arc stays open: the lamps sit behind it, under
+    # the bodywork, where the cover's rear edge swings past in front of them.
+    rear_z = min(p[2] for p in rim)
+    rear = [i for i, p in enumerate(rim) if p[2] < rear_z+.075]
+    if rim[rear[0]][0] > rim[rear[-1]][0]:
+        # Follow the edge from the tip along the inner side, so the rear arc runs from its inner end to its outer.
+        rim = rim[:1] + rim[:0:-1]
+        rear = [i for i, p in enumerate(rim) if p[2] < rear_z+.075]
+    if rear != list(range(rear[0], rear[-1]+1)) or any(rim[i][0] >= rim[i+1][0] for i in rear[:-1]):
+        raise ValueError("Expected the rear of the cover's edge in one run from its inner end to its outer end")
+    floor = [(x, y-.03, z) for x, y, z in map(lowered, rim)]
+    face_z = rear_z - JAGUAR_LAMP_SETBACK
+    back_z = face_z - JAGUAR_LAMP_DEPTH
+    bottom = min(p[1] for p in floor) - .005
+    ceiling = {i: (rim[i][0], rim[i][1]-.02, back_z) for i in rear}
+    back = {i: (rim[i][0], bottom, back_z) for i in rear}
+    well = [sum(p[k] for p in rim+floor)/len(rim+floor) for k in range(3)]
+    brow = [(rim[rear[0]][0]+rim[rear[-1]][0])/2, JAGUAR_LAMPS[0][1], (rear_z+back_z)/2]
+
+    count = len(rim)
+    for i in range(count):
+        j = (i+1) % count
+        if i in ceiling and j in ceiling:
+            flat([rim[i], rim[j], ceiling[j], ceiling[i]], brow, RECESS)
+            flat([ceiling[i], ceiling[j], back[j], back[i]], brow, RECESS)
+        else:
+            flat([rim[i], rim[j], floor[j], floor[i]], well, RECESS)
+    for i in (rear[0], rear[-1]):
+        flat([rim[i], ceiling[i], back[i], floor[i]], brow, RECESS)
+    ground = [floor[i % count] for i in range(rear[-1], rear[0]+count+1)] + [back[i] for i in rear]
+    middle = tuple(sum(p[k] for p in ground)/len(ground) for k in range(3))
+    for a, b in zip(ground, ground[1:]+ground[:1]):
+        flat([middle, a, b], (middle[0], middle[1]+1, middle[2]), RECESS)
+
+    # Each lamp is a housing reaching forward from the back wall, a bright ring on its face and a domed lens.
+    steps = 20
+    lamps = []
+    def headroom(x):
+        # Height of the ceiling over a point this far out from the centerline.
+        for i in rear[:-1]:
+            (x0, y0, _), (x1, y1, _) = ceiling[i], ceiling[i+1]
+            if x0 <= x <= x1:
+                return y0 + (y1-y0)*(x-x0)/(x1-x0)
+        raise ValueError("The Jaguar's headlamps do not fit the space behind their cover")
+
+    around = [(math.cos(2*math.pi*k/steps), math.sin(2*math.pi*k/steps)) for k in range(steps+1)]
+    for x, y in JAGUAR_LAMPS:
+        if any(y+JAGUAR_HOUSING*up < bottom+.002 or y+JAGUAR_HOUSING*up > headroom(x+JAGUAR_HOUSING*out)-.002
+               for out, up in around):
+            raise ValueError("The Jaguar's headlamps do not fit the space behind their cover")
+        lamps.append((x, y, face_z))
+
+        def at(radius, k, z):
+            return (x + radius*around[k][0], y + radius*around[k][1], z)
+
+        # The lens is a cap of a sphere, 14 mm proud at its middle.
+        rise = .014
+        sphere = (JAGUAR_LENS**2 + rise**2)/(2*rise)
+        rings = [(0., face_z+rise)]
+        for ring in range(1, 5):
+            radius = JAGUAR_LENS*ring/4
+            rings.append((radius, face_z+rise-sphere+math.sqrt(sphere**2-radius**2)))
+
+        def lens(ring, k):
+            radius, z = rings[ring]
+            point = at(radius, k, z)
+            return point, unit(minus(point, (x, y, face_z+rise-sphere)))
+
+        for k in range(steps):
+            out = [(around[n][0], around[n][1], 0.) for n in (k, k+1)]
+            smooth([at(JAGUAR_HOUSING, k, back_z), at(JAGUAR_HOUSING, k+1, back_z), at(JAGUAR_HOUSING, k+1, face_z)],
+                   [out[0], out[1], out[1]], LAMP_HOUSING)
+            smooth([at(JAGUAR_HOUSING, k, back_z), at(JAGUAR_HOUSING, k+1, face_z), at(JAGUAR_HOUSING, k, face_z)],
+                   [out[0], out[1], out[0]], LAMP_HOUSING)
+            flat([at(JAGUAR_HOUSING, k, face_z), at(JAGUAR_HOUSING, k+1, face_z), at(JAGUAR_LENS, k+1, face_z),
+                  at(JAGUAR_LENS, k, face_z)], (x, y, face_z+1), LAMP_RING)
+            for ring in range(4):
+                a, b, d, e = lens(ring, k), lens(ring, k+1), lens(ring+1, k+1), lens(ring+1, k)
+                if ring:
+                    smooth([a[0], b[0], d[0]], [a[1], b[1], d[1]], LAMP_LENS)
+                smooth([a[0], d[0], e[0]], [a[1], d[1], e[1]], LAMP_LENS)
+    return hinge, lamps, triangles
+
+
 def bake(source):
     slug, length, tires = CARS[source.name]
     target = ASSETS / slug
@@ -194,11 +377,24 @@ def bake(source):
         axles.append([sum(pair)/2 for pair in axle] + [(axle[0][1]-axle[0][0])/2, (axle[1][1]-axle[1][0])/2])
     ground = min(a[1]-a[4] for a in axles)
     center = (axles[0][2]+axles[1][2])/2
+    if slug == "jaguar-xj220":
+        moved = 0
+        for path, _, points, *_ in parts:
+            if not path.endswith(JAGUAR_PANEL):
+                continue
+            for i, (x, y, z) in enumerate(points):
+                at = (abs(x)*scale, (y-ground)*scale, (z-center)*scale)
+                if max(abs(a-b) for a, b in zip(at, JAGUAR_PANEL_CORNER)) < .005:
+                    points[i] = (math.copysign(JAGUAR_PANEL_INSET/scale, x), y, z)
+                    moved += 1
+        if moved != 2:
+            raise ValueError("Expected the chassis panel's two front corners behind the Jaguar's headlamp covers")
 
     verts = bytearray()
     opaque, glass = [], []
     glass_alpha = 1
     wheel_counts = defaultdict(int)
+    covers = JAGUAR_COVERS if slug == "jaguar-xj220" else ()
     # The McLaren supplies one metal/roughness map per material. Bake those factors into the packed vertices.
     surface_maps = {}
     with zipfile.ZipFile(source) as archive:
@@ -228,7 +424,9 @@ def bake(source):
             tag = BODY
             # Cabin panes in the four glazed cars reach the roofline. Test the whole connected pane:
             # several exports also put the headlamp covers and mirror glass in this material.
-            if transparent and (box[1][1]-ground)*scale > .95:
+            if covers and path.endswith(covers):
+                tag = POD_COVER
+            elif transparent and (box[1][1]-ground)*scale > .95:
                 tag = WINDOW
             elif name in tires or (wheel and "caliper" not in name.lower()):
                 tag = WHEEL
@@ -277,6 +475,36 @@ def bake(source):
                                          *atlas_uv(tex, uv[idx]), *rgb, round(255*rough), round(255*metal), tag))
             out.append(seen[key])
 
+    pods = {"point": [0, 0, 0], "axis": [1, 0, 0], "angle": 0.0}
+    head_lenses = HEAD_LENSES.get(slug)
+    beams = None
+    if covers:
+        # Build the right side from its cover and mirror it for the left.
+        _, _, points, _, _, corners = next(part for part in parts if part[0].endswith(covers)
+                                           and sum(p[0] for p in part[2]) > 0)
+        hinge, lamps, extra = jaguar_headlamps([(x*scale, (y-ground)*scale, (z-center)*scale) for x, y, z in points],
+                                               corners)
+        blank = atlas_uv(None, (0, 0))
+        seen = {}
+        for side in (1, -1):
+            for tri, normals, (color, rough, metal, tag) in extra:
+                for k in (0, 1, 2) if side > 0 else (0, 2, 1):
+                    packed = VERTEX.pack(side*tri[k][0], tri[k][1], tri[k][2], round(32767*side*normals[k][0]),
+                                         round(32767*normals[k][1]), round(32767*normals[k][2]), *blank, *color,
+                                         round(255*rough), round(255*metal), tag)
+                    if packed not in seen:
+                        seen[packed] = len(verts)//VERTEX.size
+                        verts.extend(packed)
+                    opaque.append(seen[packed])
+        # Only the covers turn. The lamps stay where they are and shine once the covers have dropped clear.
+        pods = {"point": [0, *hinge], "axis": [1, 0, 0], "angle": round(-JAGUAR_COVER_DROP, 4), "covers": True}
+        # The glow falls to about a tenth of its middle at the rim of a lens.
+        reach = round(JAGUAR_LENS*.72, 4)
+        head_lenses = [(round(x, 4), round(y, 4), reach, reach) for x, y, _ in lamps]
+        middle = [round(sum(lamp[k] for lamp in lamps)/len(lamps), 4) for k in range(3)]
+        beams = [{"position": [sign*middle[0], middle[1], round(middle[2]+.014, 4)], "direction": [0, -.01, .99995]}
+                 for sign in [-1, 1]]
+
     if len(wheel_counts) != 4:
         raise ValueError(f"{slug}: expected four animated wheels, got {wheel_counts}")
     count = len(verts)//VERTEX.size
@@ -289,9 +517,10 @@ def bake(source):
     (target/"license.txt").write_bytes(license_text)
     nose = (full[2][1]-center)*scale
     layout = [axles[0][0]*scale, axles[1][0]*scale, (axles[0][2]-center)*scale, (axles[0][1]-ground)*scale]
-    profile = {"pods": {"point": [0, 0, 0], "axis": [1, 0, 0], "angle": 0.0},
-               "headlamps": [{"position": [round(sign*layout[0]*.85, 4), round(layout[3]*1.65, 4), round(nose-.1, 4)],
-                              "direction": [0, -.01, .99995]} for sign in [-1, 1]],
+    profile = {"pods": pods,
+               "headlamps": beams or [{"position": [round(sign*layout[0]*.85, 4), round(layout[3]*1.65, 4),
+                                                    round(nose-.1, 4)],
+                                       "direction": [0, -.01, .99995]} for sign in [-1, 1]],
                "wheelLayout": [round(v, 5) for v in layout], "rearHubHeight": round((axles[1][1]-ground)*scale, 5),
                "glassIndices": len(glass), "glassOpacity": round(glass_alpha, 4)}
     profile["reverseHousing"] = REVERSE_HOUSINGS[slug]
@@ -299,6 +528,10 @@ def bake(source):
         profile["brakeHousing"] = BRAKE_HOUSINGS[slug]
     if slug in LENSES:
         profile["lensApertures"] = LENSES[slug]
+    if head_lenses:
+        profile["headLenses"] = head_lenses
+    if slug in TAIL_LENSES:
+        profile["tailLens"] = TAIL_LENSES[slug]
     (target/"lamps.json").write_text(json.dumps(profile, indent=2)+"\n")
     print(f"{slug}: {count} vertices, {len(indices)//3} triangles, {len(data):,} bytes")
 

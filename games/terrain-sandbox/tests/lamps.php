@@ -635,7 +635,23 @@ namespace
 		expect(isset($count[224], $count[225]) && (isset($count[226], $count[228]) || isset($count[229])),
 			"$id has painted bodywork, animated wheels and lamp lenses");
 		$fixed = VehicleModel::beams($profile, ['lamps' => ['pods' => 0., 'headlamps' => 1.]] + $level);
-		expect(count($fixed) === 2 && $fixed[0]['level'] === 1., "$id fixed beams clear the nose immediately");
+		if($profile['pods']['angle'] === 0.0)
+		{
+			expect(count($fixed) === 2 && $fixed[0]['level'] === 1., "$id fixed beams clear the nose immediately");
+			continue;
+		}
+		// The XJ220's lamps stay where they are under covers that drop: dark while shut, and shining from the same
+		// place and along the same line once the covers are down.
+		$shown = VehicleModel::beams($profile, $level);
+		$at = $profile['headlamps'][0];
+		expect($id === 'jaguar-xj220' && ($profile['pods']['covers'] ?? false) === true && isset($count[7])
+			&& $profile['pods']['angle'] < 0 && $profile['pods']['axis'] === [1, 0, 0],
+			"$id has covers over its headlamps that turn down about a hinge across the car");
+		expect(count($fixed) === 2 && $fixed[0]['level'] === 0. && $shown[0]['level'] === 1.
+			&& $fixed[0]['position'] === $shown[0]['position'] && $fixed[0]['direction'] === $shown[0]['direction']
+			&& abs($shown[0]['position'][0] - 10 - $at['position'][0]) < 1e-9
+			&& abs($shown[0]['position'][2] + 4 - $at['position'][2]) < 1e-9,
+			"$id beams stay dark behind shut covers and shine from the same fixed lamps once the covers drop");
 	}
 	$beams = VehicleModel::beams($data, $level);
 	$near = static fn(array $a, array $b): bool => max(array_map(static fn($p, $q) => abs($p - $q), $a, $b)) < 1e-9;
