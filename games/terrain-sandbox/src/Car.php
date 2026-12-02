@@ -48,6 +48,7 @@ final class Car
 	 */
 	private const DRIFT = .6, DRIFT_IN = .35, DRIFT_OUT = .3, DRIFT_SETTLE = .3;
 	private const RECOVERY_DELAY = 1.5;
+	private const OFF_ROAD_TUMBLE_LIMIT = 4.;
 	// Lateral load in multiples of tire normal load, and fore-aft slope in radians at tip-over.
 	private const SIDE_TIP_LOAD = 1.45, END_TIP_PITCH = 1.02;
 	// Approximate Testarossa intake, two feet above the tire soles and aft of the axle midpoint.
@@ -187,6 +188,28 @@ final class Car
 		$this->recoveries++;
 		$this->roadHold = self::RECOVERY_DELAY;
 		$this->floodedHold = $flooded;
+	}
+
+	/** Count uninterrupted off-road simulation time on this wreck, including time lying on its roof. */
+	public function tumbleRecoveryDue(float $dt, Landscape $land, bool $active, ?Circuit $circuit = null, ?Course $course = null): bool
+	{
+		$body = $this->tumble;
+		if($body === null) return false;
+		if(!$active || RoadRecovery::onRoad($land,$this->x,$this->z,$circuit,$course)) {
+			$body->offRoadTime = 0.;
+			return false;
+		}
+		$before = $body->offRoadTime;
+		$body->offRoadTime += $dt;
+		// Try at four seconds. If every site is unsafe, keep simulating and retry at most once a second.
+		return $body->offRoadTime + 1e-8 >= self::OFF_ROAD_TUMBLE_LIMIT
+			&& floor($before + 1e-8) < floor($body->offRoadTime + 1e-8);
+	}
+
+	/** Alternate the chassis on and off during the road restart hold, in simulation time. */
+	public static function visibleDuringRecovery(float $hold, bool $reducedMotion): bool
+	{
+		return $reducedMotion || $hold <= 0. || ((int)floor((self::RECOVERY_DELAY-$hold+1e-6)*6) & 1) === 0;
 	}
 
 	/** The last grounded, dry pose on the actual approach, including a reverse entry or skid. */
@@ -588,8 +611,10 @@ final class Car
 	private function stepTumble(float $dt, Landscape $land, float $water, array $posts, float $tumbleRoll): bool
 	{
 		$body = $this->tumble;
+		$awaitingRoad = $body->offRoadTime > 0. && $body->offRoadTime + 1e-8 < self::OFF_ROAD_TUMBLE_LIMIT;
 		if($this->recoveryTime > 0)
 		{
+			if($awaitingRoad && $this->recoveryTime <= $dt+1e-8) return true;
 			$this->recoveryTime = max(0, $this->recoveryTime-$dt);
 			if($this->recoveryTime > 1e-8) return true;
 			return $this->rightCar($land,$water);
@@ -636,7 +661,7 @@ final class Car
 			$this->restOnWheels($support,$verticalSpeed);
 			$this->tumble = null;
 		}
-		elseif($body->settled) return $this->rightCar($land,$water);
+		elseif($body->settled && !$awaitingRoad) return $this->rightCar($land,$water);
 		return true;
 	}
 
@@ -872,7 +897,7 @@ final class Car
 		$this->lastSafe=array_slice($motion,9,3);
 		$this->gearbox->resume(array_slice($motion,12,3),$p['rpm'],$p['engineLoad']);
 		$this->suspension->resume($p,$support,array_slice($motion,15,5));
-		$this->tumble=count($motion)===26 ? CarTumble::resume($p,array_slice($motion,20)) : null;
+		$this->tumble=count($motion)>=26 ? CarTumble::resume($p,array_slice($motion,20)) : null;
 		$this->dustContacts=$this->skidContacts=[]; $this->revision=$land->revision(); $this->waterLevel=$water;
 	}
 

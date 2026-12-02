@@ -99,6 +99,16 @@ test('stable course identity, finite laps, and shortest-path ghost heading inter
 	assert.ok(Math.abs(sample[3]-Math.PI)<1e-8);
 });
 
+test('ghost recovery snaps to the road and counts down the same blink hold as the driver', () => {
+	const wreck = [28,80,68,0,1,3], road = [0,0,40,0,0,0];
+	const poses = [[0,...wreck],[12,...road,1.5],[24,...road,1.3],[102,...road]];
+
+	assert.deepEqual(ghostAt(poses,11),wreck);
+	assert.deepEqual(ghostAt(poses,12),[...road,1.5]);
+	assert.deepEqual(ghostAt(poses,18),[...road,1.4]);
+	assert.equal(ghostAt(poses,102)[6] ?? 0,0);
+});
+
 test('only matching replacement media can restore an unavailable ghost', async() => {
 	const {client,media} = room(), store = client('archive'), run = {ticks: 120,inputs: 'test'};
 	const event = await store.publish(spec, run, null, 'Test');

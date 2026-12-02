@@ -9,16 +9,47 @@ final class RoadRecovery
 {
 	private const GATE_CLEARANCE = 10.;
 
+	/** An unpainted circuit still has a drivable lane, as does a road authored with another material. */
+	public static function onRoad(Landscape $land, float $x, float $z, ?Circuit $circuit, ?Course $course): bool
+	{
+		if(Car::onPavement($land,$x,$z)) return true;
+		if(!$course) return false;
+		$roads = $land->roads();
+		foreach($roads as $road) {
+			if($road['material'] === 'road') continue;
+			[$left,$top,$right,$bottom] = $road['_road']['bounds'];
+			if($x < $left || $x > $right || $z < $top || $z > $bottom) continue;
+			$line = [];
+			foreach($road['_road']['samples'] as [$px,,$pz]) $line[] = [$px,$pz];
+			if(self::withinLane($line,$x,$z,$road['width']/2)) return true;
+		}
+		if($roads || !$circuit || !($gate = $course->start())) return false;
+		return self::withinLane([...$circuit->points,$circuit->points[0]],$x,$z,$course->measure($gate)['window']['halfWidth']);
+	}
+
 	public static function site(Car $car, Landscape $land, float $water, Course $course, Race $race, ?Circuit $circuit,
-		bool $flooded = false): ?array
+		bool $flooded = false, bool $gateFallback = false): ?array
 	{
 		$pose = $car->state();
 		$x = $pose['x']; $z = $pose['z'];
-		if(!$flooded && Car::onPavement($land,$x,$z)) return null;
+		if(!$flooded && self::onRoad($land,$x,$z,$circuit,$course)) return null;
 
 		$next = $race->nextGate($course);
 		$previous = $race->previousGate($course);
-		if($previous === null || $next === null) return null;
+		if($next === null) return null;
+		if($previous === null) {
+			if(!$gateFallback || $race->state !== 'idle') return null;
+			// A standing-start driver can crash after green but before their first timing-line crossing.
+			$candidates = [];
+			if($circuit) {
+				[$x,$z,$yaw] = $circuit->approach();
+				if(($x-$next['x'])*sin($next['yaw'])+($z-$next['z'])*cos($next['yaw']) < -1.)
+					$candidates[] = [0.,$x,$z,$yaw];
+			}
+			foreach([10.,20.,30.] as $back) $candidates[] = [$back,$next['x']-$back*sin($next['yaw']),
+				$next['z']-$back*cos($next['yaw']),$next['yaw']];
+			return self::drySite($candidates,$car,$land,$water,$course->posts());
+		}
 		$previous['halfWidth'] = $course->measure($previous)['window']['halfWidth'];
 		$next['halfWidth'] = $course->measure($next)['window']['halfWidth'];
 
@@ -26,7 +57,6 @@ final class RoadRecovery
 		foreach($land->roads() as $road) {
 			$line = [];
 			foreach($road['_road']['samples'] as [$px,,$pz]) $line[] = [$px,$pz];
-			if(!$flooded && $road['material'] !== 'road' && self::withinLane($line,$x,$z,$road['width']/2)) return null;
 			// Generated circuits are stored in contiguous spline sections. Separate roads stay separate.
 			$last = array_key_last($paths);
 			if($last !== null && self::joined(end($paths[$last]),$line[0]))
@@ -68,7 +98,7 @@ final class RoadRecovery
 			// A dry chord of the saved racing line can cut across dirt beside a flooded spline.
 			if($matched) return null;
 		}
-		if(!$flooded) return null;
+		if(!$flooded && !$gateFallback) return null;
 
 		// Hand-placed gates can define a course without a spline. Restart in a cleared gate's approach.
 		foreach($passed as $gate) {

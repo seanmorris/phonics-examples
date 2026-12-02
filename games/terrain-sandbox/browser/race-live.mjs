@@ -4,13 +4,18 @@ const now = () => performance.now();
 
 export function interpolate(a, b, t)
 {
-	return a.map((v, i) => {
+	// The optional seventh value is the remaining restart hold. Snap to the road on placement.
+	const fromHold = a[6] ?? 0, toHold = b[6] ?? 0;
+	if(toHold > fromHold) return t < 1 ? a : b;
+	const pose = a.slice(0,6).map((v, i) => {
 		let d = b[i]-v;
 
 		if(i >= 3) d = Math.atan2(Math.sin(d), Math.cos(d));
 
 		return v + d*t;
 	});
+	if(fromHold > 0) pose.push(fromHold+(toHold-fromHold)*t);
+	return pose;
 }
 
 export function ghostAt(poses, tick)
@@ -213,7 +218,7 @@ export class LiveCircuit
 		if(channel === 'realtime')
 		{
 			if(m.type !== 'pose' || !Number.isSafeInteger(m.tick) || m.tick < 0 || !Array.isArray(m.pose)
-				|| m.pose.length !== 6 || !m.pose.every(v => Number.isFinite(v) && Math.abs(v)<1000000)
+				|| !(m.pose.length === 6 || (m.pose.length === 7 && m.pose[6] >= 0 && m.pose[6] <= 1.5)) || !m.pose.every(v => Number.isFinite(v) && Math.abs(v)<1000000)
 			) return;
 
 			const previous = this.poses.get(id);

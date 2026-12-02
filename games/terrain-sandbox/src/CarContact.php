@@ -118,7 +118,7 @@ final class CarContact
 	private static function body(Car $car,array $pose,float $spin,float $steerRate): array
 	{
 		$m = $car->motion();
-		$tumble = count($m)===26;
+		$tumble = count($m)>=26;
 		$yaw = $pose['yaw']; $s = sin($yaw); $c = cos($yaw);
 		if($tumble) {
 			[$ahead,$up,$pitchRate,$rollRate,$side] = array_slice($m,20,5);

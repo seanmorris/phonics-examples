@@ -88,18 +88,21 @@ final class CircuitDuel
 		[$gas,$steer,$brake,$boost] = $this->driver->controls($this->before,$dt,$this->race->state === 'finished');
 		$course = $this->driver->course;
 		$ok = $this->car->step($dt,$gas,$steer,$land,$water,$brake,$course->posts(),$boost);
-		if(!$ok) {
+		$rescue = $ok && $this->car->tumbleRecoveryDue($dt,$land,$this->race->state !== 'finished',$this->driver->circuit,$course);
+		if(!$ok || $rescue) {
 			if($this->race->state === 'finished') { $this->parked = true; return true; }
-			$site = RoadRecovery::site($this->car,$land,$water,$course,$this->race,$this->driver->circuit,true);
-			if($site === null) { $this->retired = true; return true; }
-			$this->car->recoverToRoad($site,$land,$water,true);
-			$this->driver->restart($site[0],$site[1]);
+			$site = RoadRecovery::site($this->car,$land,$water,$course,$this->race,$this->driver->circuit,!$ok,$rescue);
+			if($site !== null) {
+				$this->car->recoverToRoad($site,$land,$water,!$ok);
+				$this->driver->restart($site[0],$site[1]);
+			} elseif(!$ok) { $this->retired = true; return true; }
 		}
 		$this->now = $this->car->state();
 		$this->motion->publish($this->before,$this->now,!$ok);
-		if(!$ok || $this->before['recoveries'] !== $this->now['recoveries']) $this->before = $this->now;
+		$relocated = $this->before['recoveries'] !== $this->now['recoveries'];
+		if($relocated) $this->before = $this->now;
 		$this->parked = $this->race->state === 'finished' && abs($this->now['speed']) < .01 && $this->now['motion'] === 'driving';
-		return $this->lamps->step($dt,$this->now['braking'],$this->now['reversing'],$lights) || $this->now !== $this->before;
+		return $this->lamps->step($dt,$this->now['braking'],$this->now['reversing'],$lights) || $relocated || $this->now !== $this->before;
 	}
 
 	public function collide(Car $player,array $before,array $after,float $dt,Landscape $land,float $water): bool

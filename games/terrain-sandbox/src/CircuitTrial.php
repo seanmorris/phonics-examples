@@ -93,9 +93,9 @@ final class CircuitTrial
 			(int)$brake | ((int)$boost << 1) | ((int)$recover << 2));
 	}
 
-	private function recover(bool $flooded): bool
+	private function recover(bool $flooded, bool $gateFallback = false): bool
 	{
-		$site = RoadRecovery::site($this->car,$this->land,$this->water,$this->course,$this->race,$this->circuit,$flooded);
+		$site = RoadRecovery::site($this->car,$this->land,$this->water,$this->course,$this->race,$this->circuit,$flooded,$gateFallback);
 		if($site === null) return false;
 		$this->car->recoverToRoad($site,$this->land,$this->water,$flooded);
 		return true;
@@ -112,6 +112,7 @@ final class CircuitTrial
 		$dt = 1/self::HZ;
 		$drivable = $this->car->step($dt,$gas/127,$steer/127,$this->land,$this->water,(bool)($flags&1),
 			$this->course->posts(),(bool)($flags&2),$before['motion'] === 'tumbling' ? $steer/127 : 0.);
+		if($drivable && $this->car->tumbleRecoveryDue($dt,$this->land,true,$this->circuit,$this->course)) $this->recover(false,true);
 		if(!$drivable && !($this->car->engineFlooded($this->water) && $this->recover(true))) $this->dnf = 'No safe recovery.';
 		$after = $this->car->state();
 		if($drivable && $before['recoveries'] === $after['recoveries']) {
@@ -143,7 +144,9 @@ final class CircuitTrial
 	public function pose(): array
 	{
 		$p = $this->car->state();
-		return [$p['x'],$p['y'],$p['z'],$p['yaw'],$p['pitch'],$p['roll']];
+		$pose = [$p['x'],$p['y'],$p['z'],$p['yaw'],$p['pitch'],$p['roll']];
+		if($p['roadHold'] > 0.) $pose[] = $p['roadHold'];
+		return $pose;
 	}
 
 	/** Verified poses are derived locally. Network poses never determine checkpoint crossings or a win. */

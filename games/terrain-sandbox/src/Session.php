@@ -1037,6 +1037,11 @@ final class Session
 			}
 			$drivable = $holdingGrid || $this->car->step($seconds,$pedal,$steer,$this->landscape,$this->water->level(),
 				$handbrake,$this->course->posts(),$boost,($finishHold || $this->driver || $this->journeyDriver) ? 0. : $this->pad['x']);
+			$raceActive = $this->race->state === 'running' || ($this->race->state === 'idle' && ($this->duel || $this->driver));
+			$routeActive = !$this->delivery && ($raceActive || (!$racing
+				&& isset($this->landscape->recipe()['join']) && ($this->journeyClock?->split['label'] ?? null) !== 'Journey finish'));
+			if($drivable && !$holdingGrid && $this->car->tumbleRecoveryDue($seconds,$this->landscape,$routeActive,$racing ? $this->circuit : null,$racing ? $this->course : null))
+				$this->recoverCar(false,true);
 			$flooded = !$drivable && $this->car->engineFlooded($this->water->level());
 			if(!$drivable && !($flooded && $this->recoverCar(true)))
 			{
@@ -3231,12 +3236,12 @@ final class Session
 	public function findingCarSite(): bool { return $this->carSearch !== null; }
 
 	/** Recover on the active race leg, on the journey highway by request, or at the last shore after flooding. */
-	private function recoverCar(bool $flooded): bool
+	private function recoverCar(bool $flooded, bool $gateFallback = false): bool
 	{
 		$water = $this->water->level();
 		$site = null;
-		if($this->race->state === 'running')
-			$site = RoadRecovery::site($this->car,$this->landscape,$water,$this->course,$this->race,$this->circuit,$flooded);
+		if($this->race->state === 'running' || ($gateFallback && ($this->duel || $this->driver)))
+			$site = RoadRecovery::site($this->car,$this->landscape,$water,$this->course,$this->race,$this->circuit,$flooded,$gateFallback);
 		elseif(!$flooded && isset($this->landscape->recipe()['join']))
 			$site = RoadRecovery::journeySite($this->car,$this->landscape,$water,$this->course->posts());
 		elseif($flooded)
@@ -3978,7 +3983,7 @@ final class Session
 		$world=$child->world($frame['world']);
 		$p=$frame['vehicle']; $events=$frame['events'];
 		$motion=array_values(unpack('g*',base64_decode($events['motion'] ?? '',true)));
-		$counts=match($frame['mode']) { 'car'=>[0,20,26], 'jet'=>[0,10], 'craft'=>[0,3], default=>[0] };
+		$counts=match($frame['mode']) { 'car'=>[0,20,26,27], 'jet'=>[0,10], 'craft'=>[0,3], default=>[0] };
 		if(!in_array(count($motion),$counts,true) || max(abs($p['speed']),abs($p['vx']),abs($p['vy']),abs($p['vz']))>2000.)
 			throw new \InvalidArgumentException('Invalid vehicle momentum.');
 		if($frame['mode']!=='fly') {

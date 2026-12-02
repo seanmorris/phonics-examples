@@ -20,6 +20,7 @@ final class CarTumble
 	private float $sinYaw, $cosYaw;
 	private float $x, $y, $z, $ahead, $up;
 	private float $quiet = 0;
+	public float $offRoadTime = 0.;
 	public bool $onWheels = false, $settled = false, $roofDown = false;
 
 	public function __construct(float $x, float $y, float $z, private readonly float $yaw,
@@ -34,7 +35,7 @@ final class CarTumble
 
 	public function motion(): array
 	{
-		return [$this->ahead,$this->up,$this->pitchRate,$this->rollRate,$this->side,$this->quiet];
+		return [$this->ahead,$this->up,$this->pitchRate,$this->rollRate,$this->side,$this->quiet, ...($this->offRoadTime > 0. ? [$this->offRoadTime] : [])];
 	}
 
 	public static function resume(array $p,array $motion): self
@@ -42,6 +43,7 @@ final class CarTumble
 		[$ahead,$up,$pitchRate,$rollRate,$side,$quiet]=$motion;
 		$t=new self($p['x'],$p['y'],$p['z'],$p['yaw'],$p['pitch'],$p['roll'],$ahead,$up,$pitchRate,$rollRate,$side);
 		$t->quiet=$quiet;
+		$t->offRoadTime=$motion[6] ?? 0.;
 		return $t;
 	}
 

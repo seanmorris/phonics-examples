@@ -227,14 +227,14 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	if($session->trial !== null && !$session->trial->running && in_array($input['onlineCountdown'] ?? null,[1,2,3],true)) {
 		$session->showTrialBeat($input['onlineCountdown']);
 	}
-	if($session->trial !== null && isset($input['onlineFollow']) && count($input['onlineFollow']) === 6) {
-		$session->spectatorPose = array_combine(['x','y','z','yaw','pitch','roll'],$input['onlineFollow']);
+	if($session->trial !== null && isset($input['onlineFollow']) && in_array(count($input['onlineFollow']),[6,7],true)) {
+		$session->spectatorPose = array_combine(['x','y','z','yaw','pitch','roll','roadHold'],array_pad($input['onlineFollow'],7,0.));
 		$session->dirty = true;
 	}
 	if($session->trial !== null && array_key_exists('onlineRival',$input)) {
 		$pose = $input['onlineRival'];
-		$session->rivalPose = is_array($pose) && count($pose) === 6
-			? array_combine(['x','y','z','yaw','pitch','roll'],$pose) : null;
+		$session->rivalPose = is_array($pose) && in_array(count($pose),[6,7],true)
+			? array_combine(['x','y','z','yaw','pitch','roll','roadHold'],array_pad($pose,7,0.)) : null;
 		$session->dirty = true;
 	}
 	if(isset($input['landformSurvey']) && $session->trial === null) {
@@ -381,7 +381,7 @@ $shadow = null;
 $skidRenderer = null;
 $grass = null;
 $traffic=[];
-$drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates, array $events) use (&$carModel, &$traffic, &$lightSources, $gates, $curveSigns, $journeySigns, &$spotLights, &$models, &$tracers, &$shotAlpha, &$shadow, &$skidRenderer, &$width, &$height, &$viewCamera, &$vehiclePose, &$beacon, &$visibleSites, &$grass): void {
+$drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates, array $events) use (&$carModel, &$traffic, &$lightSources, $gates, $curveSigns, $journeySigns, &$spotLights, &$models, &$tracers, &$shotAlpha, &$shadow, &$skidRenderer, &$width, &$height, &$viewCamera, &$vehiclePose, &$beacon, &$visibleSites, &$grass, &$reducedMotion): void {
 	// Grass multiplies the ground the terrain pass drew, so it comes first: signs, shadows and vehicles then cover it.
 	$grassQuality = (int)round($session->settings['grass']);
 	if($grassQuality > 0 && array_filter($styles = $session->grassStyles()))
@@ -404,7 +404,8 @@ $drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates
 	// The car's shadow darkens the ground under it, so it draws after the terrain and before the car.
 	if($session->mode === 'car' && $vehiclePose !== null)
 		($shadow ??= new GroundShadow)->draw($vehiclePose, $session->landscape, $viewCamera, $width, $height, $scene);
-	if($session->mode !== 'fly' && !($session->mode === 'jet' && $session->jetView === 'cockpit'))
+	if($session->mode !== 'fly' && !($session->mode === 'jet' && $session->jetView === 'cockpit')
+		&& Car::visibleDuringRecovery($vehiclePose['roadHold'] ?? 0.,$reducedMotion))
 	{
 		if($session->mode==='jet') $lightSources[]=[$vehiclePose,true];
 		$name = match($session->mode) { 'car' => $carModel, 'jet' => 'f5', 'craft' => 'jetski' };
@@ -412,16 +413,16 @@ $drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates
 		$model->draw($vehiclePose,
 			$viewCamera, $session->atmosphere, $session->water, $width, $height);
 	}
-	if($session->trial !== null && $session->rivalPose !== null) {
+	if($session->trial !== null && $session->rivalPose !== null && Car::visibleDuringRecovery($session->rivalPose['roadHold'] ?? 0.,$reducedMotion)) {
 		$rival = $models['testarossa'] ??= new VehicleModel(__DIR__ . '/assets/testarossa/mesh.bin.gz');
 		$rival->draw($session->rivalPose,$viewCamera,$session->atmosphere,$session->water,$width,$height);
 	}
 	$opponent = $events['opponent'] ?? $session->opponentPose($shotAlpha);
-	if($opponent !== null) {
+	if($opponent !== null) $traffic[] = ['car',$opponent['x'],$opponent['z']];
+	if($opponent !== null && Car::visibleDuringRecovery($opponent['roadHold'] ?? 0.,$reducedMotion)) {
 		$name = $carModel === 'srt-viper' ? 'testarossa' : 'srt-viper';
 		$rivalModel = $models[$name] ??= new VehicleModel(__DIR__.'/assets/'.$name.'/mesh.bin.gz');
 		$rivalModel->draw($opponent,$viewCamera,$session->atmosphere,$session->water,$width,$height);
-		$traffic[] = ['car',$opponent['x'],$opponent['z']];
 	}
 	$projectiles = [];
 	if($session->mode==='car') {

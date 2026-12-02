@@ -39,6 +39,7 @@ final class DemoEvents
 			foreach(self::OPPONENT_POSE as $key) $values[] = $opponent[$key];
 			array_push($values,...$opponent['wheelTravel']);
 			foreach(self::OPPONENT_LAMPS as $key) $values[] = $opponent['lamps'][$key];
+			if($opponent['roadHold'] > 0.) $values[] = $opponent['roadHold'];
 			$state['opponent'] = base64_encode(pack('g*',...$values));
 			$state['duelClock'] = $s->runningClock();
 		} elseif(isset($this->last['opponent'])) {
@@ -104,6 +105,7 @@ final class DemoEvents
 			$pose = array_combine(self::OPPONENT_POSE,array_slice($values,0,9));
 			$pose['wheelTravel'] = array_slice($values,9,4);
 			$pose['lamps'] = array_combine(self::OPPONENT_LAMPS,array_slice($values,13,4));
+			$pose['roadHold'] = $values[17] ?? 0.;
 			$view['opponent'] = $pose;
 		}
 		if(($view['race']['state'] ?? null) === 'running') $view['race']['time'] += $clock;
@@ -144,9 +146,9 @@ final class DemoEvents
 	{
 		if($key==='opponent') {
 			if($v===null) return true;
-			if(!is_string($v) || strlen($v)!==92) return false;
+			if(!is_string($v) || !in_array(strlen($v),[92,96],true)) return false;
 			$bytes = base64_decode($v,true);
-			return $bytes!==false && strlen($bytes)===68 && self::vector(array_values(unpack('g*',$bytes)),17);
+			return $bytes!==false && in_array(strlen($bytes),[68,72],true) && self::vector(array_values(unpack('g*',$bytes)),intdiv(strlen($bytes),4));
 		}
 		// Older recordings also stored the placing at intermediate gates.
 		if($key==='duelPlace') return in_array($v,[null,1,2],true);
@@ -166,7 +168,7 @@ final class DemoEvents
 		if($key==='motion') {
 			if(!is_string($v) || strlen($v)>144) return false;
 			$bytes=base64_decode($v,true);
-			if($bytes===false || !in_array(strlen($bytes),[0,12,40,80,104],true)) return false;
+			if($bytes===false || !in_array(strlen($bytes),[0,12,40,80,104,108],true)) return false;
 			foreach(unpack('g*',$bytes) as $value) if(!is_finite($value) || abs($value)>1e9) return false;
 			return true;
 		}
