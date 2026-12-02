@@ -88,6 +88,7 @@ final class Scene
 	private array $groundGroups = [];
 	private ?Program $surfaceProgram = null, $nearGround = null, $litNearGround = null;
 	private bool $sampleMaterials = true;
+	private float $selectedQuality = 1.;
 	private ?MaterialFieldCache $materialFields = null, $arrivalFields = null;
 	private ?Landscape $preparing = null;
 	private int $preparingRevision = -1, $preparingSourceRevision = -1;
@@ -2821,7 +2822,7 @@ final class Scene
 
 		$materials = $this->regionalMaterials();
 		// On smaller targets and at the detailed setting the material shader runs at native resolution.
-		$this->selectMaterials($materials, $width * $height >= 1280 * 720 && $this->quality < 2.);
+		$this->selectMaterials($materials, $width * $height >= 1280 * 720);
 
 		if($this->clipmap && count($materials) > 1)
 		{
@@ -3147,10 +3148,10 @@ final class Scene
 
 		if($this->ribProgram) glUniform1i($groundProgram->location('uRibField'), 11);
 
-		[$palette,$form] = $materials[0];
 		$joined = count($materials) > 1;
 
 		if($joined) $this->bindJourney($groundProgram, $materials);
+		else $this->bindLocalPalette($groundProgram, $materials[0]);
 
 		$this->common($groundProgram, $camera, $width, $height, $land);
 		$this->water->appearance->bind($groundProgram);
@@ -3164,18 +3165,28 @@ final class Scene
 			$this->boundPaint[$id] = $paint;
 		}
 
-		if(!$joined && ($this->layerBinding[$id] ?? null) !== $palette)
-		{
-			$palette->bind($groundProgram);
-			$seed = crc32((string)$form['seed']);
-			glUniform3f($groundProgram->location('uMaterialOrigin'), ...$materials[0][2]);
-			glUniform2f($groundProgram->location('uPaletteOffset'), $seed & 65535, ($seed >> 16) & 65535);
-			$this->scalar($groundProgram, 'uRockSlopeDamping', $form['damping'] / $form['slopeScale'] ** 2);
-			$this->layerBinding[$id] = $palette;
-		}
-
 		$this->vector($groundProgram, 'uCraftRotation', [0,0,0]);
 		$this->scalar($groundProgram, 'uCraft', 0);
+	}
+
+	/**
+	 * Bind the same authored layers, seed and coordinates for capture and display.
+	 *
+	 * @param Program $program Ground or material capture shader.
+	 * @param array $material Local palette, landscape recipe and world origin.
+	 * @return void Updates the active program's material uniforms.
+	 */
+	private function bindLocalPalette(Program $program, array $material): void
+	{
+		[$palette,$form,$origin] = $material;
+		$id = spl_object_id($program);
+		if(($this->layerBinding[$id] ?? null) === $palette) return;
+		$palette->bind($program);
+		$seed = crc32((string)$form['seed']);
+		glUniform3f($program->location('uMaterialOrigin'), ...$origin);
+		glUniform2f($program->location('uPaletteOffset'), $seed & 65535, ($seed >> 16) & 65535);
+		$this->scalar($program, 'uRockSlopeDamping', $form['damping'] / $form['slopeScale'] ** 2);
+		$this->layerBinding[$id] = $palette;
 	}
 
 	/**
@@ -3828,8 +3839,10 @@ final class Scene
 	 */
 	private function drawSurfaceSamples(Camera $camera, int $width, int $height, array $materials, array $groups): void
 	{
-		$w = intdiv($width + 1, 2);
-		$h = intdiv($height + 1, 2);
+		// Detailed retains three samples per four display pixels in each axis.
+		$quarters = $this->quality >= 2. ? 3 : 2;
+		$w = intdiv($quarters * $width + 3, 4);
+		$h = intdiv($quarters * $height + 3, 4);
 
 		if(!$this->surfaceSamples || !$this->surfaceSamples->fits($w, $h))
 		{
@@ -3844,8 +3857,11 @@ final class Scene
 			$p = $this->surfaceProgram;
 			$p->use();
 			$this->surfaceSamples->bindFrame($p);
-			$this->materialFields->bind($p);
-			$this->bindJourney($p, $materials);
+			if(count($materials) === 1) $this->bindLocalPalette($p, $materials[0]);
+			else {
+				$this->materialFields->bind($p);
+				$this->bindJourney($p, $materials);
+			}
 			$this->vector($p, 'uEye', $camera->position);
 			$this->scalar($p, 'uWaterLevel', $this->water->level());
 			glUniform2f($p->location('uSourceScale'), $w / $width, $h / $height);
@@ -3871,14 +3887,19 @@ final class Scene
 		return $work->getReturn();
 	}
 
-	/** Allow a staged landscape to link one terrain program at a time. */
+	/**
+	 * Allow a staged landscape to link one terrain program at a time.
+	 *
+	 * @param array $materials Palettes and landscape recipes that contribute to this view.
+	 * @param bool $sampleMaterials Whether the viewport is large enough to sample distant materials.
+	 * @return \Generator Yields between programs and returns the key of the compiled set.
+	 */
 	private function prepareProgramSteps(array $materials, bool $sampleMaterials): \Generator
 	{
 		$stacks = array_column($materials, 0);
 		$joinedClipmap = $this->useClipmap && count($stacks) > 1;
 		$ribRegion = null;
 
-		if($joinedClipmap)
 		foreach($stacks as $i => $stack)
 		{
 			if(in_array('ribs', array_column($stack->layers, 'relief'), true))
@@ -3888,7 +3909,9 @@ final class Scene
 			}
 		}
 
-		$sampled = $sampleMaterials && $joinedClipmap;
+		// Rib relief and its alpine surface fields also dominate a whole standalone landscape.
+		$sampled = $sampleMaterials && $this->useClipmap
+			&& ($joinedClipmap ? $this->quality < 2. : $ribRegion !== null);
 
 		$key = count($stacks) === 1
 			? $stacks[0]->structure
@@ -3907,7 +3930,7 @@ final class Scene
 			$library = file_get_contents(dirname(__DIR__) . '/shaders/surface-samples.glsl');
 			$capture = $read . "#define WRITE_SURFACE_SAMPLES\n" . $library;
 			$read .= "#define READ_SURFACE_SAMPLES\n" . $library;
-		} elseif($ribRegion !== null)
+		} elseif($joinedClipmap && $ribRegion !== null)
 		{
 			$region = "#define RIB_FIELD_REGION $ribRegion\n";
 			$read .= $region . '#define READ_RIB_FIELD';
@@ -4010,10 +4033,12 @@ final class Scene
 	 */
 	private function selectMaterials(array $materials, bool $sampleMaterials = true): void
 	{
-		if($materials === $this->selectedMaterials && $this->sampleMaterials === $sampleMaterials) return;
+		if($materials === $this->selectedMaterials && $this->sampleMaterials === $sampleMaterials
+			&& $this->selectedQuality === $this->quality) return;
 
 		$key = $this->preparePrograms($materials, $sampleMaterials);
 		$this->sampleMaterials = $sampleMaterials;
+		$this->selectedQuality = $this->quality;
 		$this->selectedMaterials = $materials;
 
 		if($this->materialKey === $key) return;

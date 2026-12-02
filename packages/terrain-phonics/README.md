@@ -146,12 +146,16 @@ texture near the camera. Moving the window fills the newly exposed strips. The s
 fields outside the window. Sculpting, painting and grading roads reuse those noise values and draw from the
 current heights, normals and paint. Ridge relief depends on the camera footprint and is evaluated each frame.
 
-On journeys at standard quality, large viewports shade close terrain at full resolution and distant
-materials at half the width and height. The transition distance scales with viewport height and
-field of view. A short blend keeps cliff details continuous during a drive. The renderer matches
-color, relief and reflectivity samples to the current frame’s depth and slope. Road markings, paint,
-shadows and silhouettes use native resolution throughout. Detailed quality, small viewports and
-single landscapes shade materials at full resolution throughout.
+On Economical and Balanced, road landscapes keep finer grids around the pavement and shoulders ahead
+of the camera. This works in free flight and while driving. The Balanced cliff profile already has
+wide midrange grids for its road cuts.
+
+At viewports of 1280 × 720 pixels or equivalent area and above, Economical and Balanced evaluate distant
+materials at half the width and height on journeys and on standalone landscapes with rib relief, including
+Mountain Ridges. Detailed uses three quarters of each dimension for distant standalone rib relief.
+Close terrain uses full-resolution materials, with a short transition whose distance follows viewport
+height and field of view. The renderer matches color, relief and reflectivity to the current frame’s depth
+and slope. Road markings, paint, shadows and silhouettes use native resolution at every distance.
 
 Recipe presets fill in a common set of shape coefficients. These coefficients can combine broad directional
 rise, rounded ridges, canyon walls, rolling relief and terracing. The `limestone` preset uses a 3,050 m

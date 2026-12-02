@@ -182,6 +182,48 @@ uniform vec3 uPaintColor[5];
 uniform vec3 uMaterialBounce;
 #endif
 // REGIONS
+#ifndef JOURNEY_REGIONS
+vec3 localSurface(vec3 local, vec3 normal, float footprint, out vec3 litNormal, out vec2 finish)
+{
+	litNormal=normal;
+	finish=vec2(0.);
+	#ifdef READ_SURFACE_SAMPLES
+	#ifdef NEAR_SURFACE
+	float coarse=smoothstep(.70*uSurfaceRange,uSurfaceRange,length(vRelative));
+	vec3 cachedColor=uLayerColor[0], cachedNormal=normal;
+	vec2 cachedFinish=vec2(0.);
+	if(coarse>0.) {
+		if(uCraft<.5) sampleSurface(normal,cachedColor,cachedNormal,cachedFinish);
+		if(coarse>=1.) {
+			litNormal=cachedNormal;
+			finish=cachedFinish;
+			return cachedColor;
+		}
+	}
+	#else
+	vec3 cachedColor=uLayerColor[0];
+	if(uCraft<.5) sampleSurface(normal,cachedColor,litNormal,finish);
+	return cachedColor;
+	#endif
+	#endif
+	#if !defined(READ_SURFACE_SAMPLES) || defined(NEAR_SURFACE)
+	float macro=landVariation(local.xz,footprint)*uMacroVariation;
+	#ifdef MATERIAL_REFLECTION
+	vec3 pigment=materialSurface(local,normal,vRelative,footprint,uWaterLevel-uMaterialOrigin.y,macro,litNormal,finish);
+	#else
+	vec3 pigment=materialSurface(local,normal,vRelative,footprint,uWaterLevel-uMaterialOrigin.y,macro,litNormal);
+	#endif
+	#ifdef NEAR_SURFACE
+	if(coarse>0.) {
+		pigment=mix(pigment,cachedColor,coarse);
+		litNormal=normalize(mix(litNormal,cachedNormal,coarse));
+		finish=mix(finish,cachedFinish,coarse);
+	}
+	#endif
+	return pigment;
+	#endif
+}
+#endif
 void main()
 {
 	#ifndef JOURNEY_REGIONS
@@ -226,7 +268,6 @@ void main()
 	// shoulder still evaluate its noise and derivatives all the way to the road edge.
 	float roadGradient = fwidth(vPaint1.y);
 	bool pavement = road >= .999999 && roadGradient <= .000001;
-	#ifdef JOURNEY_REGIONS
 	#ifdef WRITE_SURFACE_SAMPLES
 	// Retain natural material just inside a spline shoulder for its full-resolution edge pixels.
 	if(pavement && vSplinePaint>.99 && outline+4.*dot(abs(outlinePixel),vec2(1.))>=1.) pavement=false;
@@ -235,21 +276,17 @@ void main()
 		return;
 	}
 	#endif
+	#ifdef JOURNEY_REGIONS
 	vec3 lightingNormal, bounce;
 	vec2 finish;
 	vec3 albedo = journeySurface(vWorld,n,vRelative,footprint,pavement,lightingNormal,finish,bounce);
 	if(pavement) albedo = uPaintColor[4];
 	#else
 	vec3 bounce = uMaterialBounce;
-	float macro = pavement ? 0. : landVariation(local.xz, footprint) * uMacroVariation;
 	vec3 lightingNormal=n;
 	vec3 albedo=uPaintColor[4];
-	#ifdef MATERIAL_REFLECTION
 	vec2 finish=vec2(0.);
-	if(!pavement) albedo=materialSurface(local,n,vRelative,footprint,uWaterLevel-uMaterialOrigin.y,macro,lightingNormal,finish);
-	#else
-	if(!pavement) albedo=materialSurface(local,n,vRelative,footprint,uWaterLevel-uMaterialOrigin.y,macro,lightingNormal);
-	#endif
+	if(!pavement) albedo=localSurface(local,n,footprint,lightingNormal,finish);
 	#endif
 	#ifdef WRITE_SURFACE_SAMPLES
 	uint depth=uint(round(log2(1.+1./gl_FragCoord.w)*(65535./17.)));

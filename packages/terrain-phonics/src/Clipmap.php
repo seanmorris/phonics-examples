@@ -717,9 +717,10 @@ final class Clipmap
 	 * @param array $recipe Landscape recipe including its seed and shape settings.
 	 * @param float $quality Configured detail multiplier.
 	 * @param bool $focused Whether the fine rings lead the camera.
+	 * @param bool $roads Whether the landscape carries graded roads.
 	 * @return array Active grid widths in order from finest to coarsest.
 	 */
-	public static function spans(array $recipe, float $quality, bool $focused = false): array
+	public static function spans(array $recipe, float $quality, bool $focused = false, bool $roads = false): array
 	{
 		$base = $quality < .75 ? 24 : ($quality > 1.5 ? 120 : 56);
 		$peak = $quality < .75 ? 120 : 248;
@@ -747,6 +748,13 @@ final class Clipmap
 			}
 
 			if($focused && $level === 0) $span = 4 * (int)ceil($base / 3);
+
+			// Give the road mask room in its parent. Otherwise a bank or stripe can already
+			// be narrower than a triangle while it is still clearly visible down the road.
+			if($roads && $quality <= 1.5 && $step <= 32.) {
+				$roadSpan = $quality < .75 ? 80 : 112;
+				$span = max($span, $step <= 1. ? intdiv($roadSpan, 2) : $roadSpan);
+			}
 
 			// In parent cells, allow for the fine grid's maximum lead as well as its snap margin.
 			$lead = $focused && $level === 1 ? $inner * self::LEAD_FRACTION / 2 : 0.;
@@ -802,7 +810,7 @@ final class Clipmap
 	}
 
 	/**
-	 * Maximum roadside extension in cells. The four driving rings share the same world-space mask.
+	 * Maximum roadside extension in cells. The fine rings share the same world-space mask.
 	 *
 	 * @param int $span Width of the grid at this level.
 	 * @param float $step World-space distance between grid samples.
@@ -810,7 +818,24 @@ final class Clipmap
 	 */
 	public static function roadsidePad(int $span, float $step): int
 	{
-		return $step > 8. ? 0 : 2 * (int)floor(min($span / 2, 48., 384. / $step) / 2);
+		return $step > 16. ? 0 : 2 * (int)floor(min($span / 2, 48., 384. / $step) / 2);
+	}
+
+	/**
+	 * Choose the grids that can resolve a graded road and its shoulders.
+	 *
+	 * @param array $recipe Landscape grid spacing and wall relief.
+	 * @param float $quality Configured detail multiplier.
+	 * @return array Whether to extend free-flight coverage and the number of grids to refine.
+	 */
+	private static function roadsideProfile(array $recipe, float $quality): array
+	{
+		$broadWalls = $recipe['wallHeight'] > 0 && $recipe['heightScale'] > 0;
+		// The Balanced cliff profile already has wide wall rings. Its existing driving mask is sufficient.
+		$extended = $quality < .75 || ($quality <= 1.5 && !$broadWalls);
+		$maxStep = $extended ? 16. : 8.;
+		$levels = max(0, 1 + (int)floor(log($maxStep / $recipe['spacing'], 2)));
+		return [$extended, $extended ? $levels : min(4, $levels)];
 	}
 
 	/**
@@ -945,8 +970,9 @@ final class Clipmap
 		$this->dirtyRegion = null;
 		$recipe = $land->recipe();
 		$step = $recipe['spacing'];
-		$spans = self::spans($recipe, $quality, $detailFocus !== null);
 		$roads = $changed ? $land->roads() : $this->roads;
+		$spans = self::spans($recipe, $quality, $detailFocus !== null, (bool)$roads);
+		[$extendRoads, $roadLevels] = $roads ? self::roadsideProfile($recipe, $quality) : [false,0];
 		$bootstrap = $this->enteringFork($roads, $land, $camera->position);
 
 		if($bootstrap)
@@ -973,7 +999,7 @@ final class Clipmap
 		// first frame. Grow one ring per update, outside in, preserving its stitched parent.
 		while($this->growingForkRing !== null && $this->growingForkRing >= 0
 			&& ($spans[$this->growingForkRing] ?? 0) <= ($this->forkSpans[$this->growingForkRing] ?? 0)
-			&& !($detailFocus && $this->growingForkRing < 4)
+			&& !(($detailFocus || $extendRoads) && $this->growingForkRing < $roadLevels)
 		) --$this->growingForkRing;
 
 		if($this->growingForkRing !== null && $this->growingForkRing < 0) $this->growingForkRing = null;
@@ -1014,7 +1040,8 @@ final class Clipmap
 			$z = 2 * (int)floor($focus[1] / (2 * $s)) - intdiv($span, 2);
 			$coverage[$l] = [$x,$z];
 			$origins[$l] = [$x - self::HALO,$z - self::HALO];
-			$pad = $detailFocus !== null && $roads && $l > $compact && $l < 4 && isset($spans[$l + 1])
+			$pad = ($detailFocus !== null || $extendRoads)
+				&& $l > $compact && $l < $roadLevels && isset($spans[$l + 1])
 				? self::roadsidePad($span, $s)
 				: 0;
 
@@ -1323,7 +1350,14 @@ final class Clipmap
 		}
 	}
 
-	/** Prepare a separate arrival clipmap while its predecessor still owns the display. */
+	/**
+	 * Prepare a separate arrival clipmap while its predecessor still owns the display.
+	 *
+	 * @param Landscape $land Incoming landscape and committed road edits.
+	 * @param Camera $camera Expected arrival position.
+	 * @param float $quality Configured detail multiplier.
+	 * @return \Generator Yields as the road masks and elevation grids become ready.
+	 */
 	public function prepareArrival(Landscape $land, Camera $camera, float $quality): \Generator
 	{
 		$roads = $land->roads();
@@ -1333,9 +1367,10 @@ final class Clipmap
 		if($roads) {
 			$atlas = yield from RoadAtlas::buildSteps($roads, $recipe['worldSize'], $this->roadOverlays);
 			$this->roadside = yield from RoadsideDetail::prepare($roads);
-			$spans = self::spans($recipe, $quality, true);
-			// The four driving rings overlap. Cached tiles are rasterized only once.
-			foreach(array_slice($spans, 0, min(4, count($spans) - 1)) as $i => $span) {
+			$spans = self::spans($recipe, $quality, true, true);
+			[, $roadLevels] = self::roadsideProfile($recipe, $quality);
+			// Overlapping rings share cached roadside tiles.
+			foreach(array_slice($spans, 0, min($roadLevels, count($spans) - 1)) as $i => $span) {
 				$step = $recipe['spacing'] * (2 ** $i);
 				$radius = ($span / 2 + self::roadsidePad($span, $step) + 2) * $step;
 				yield from $this->roadside->prepareWindow(RoadsideDetail::window($focus, $radius));
