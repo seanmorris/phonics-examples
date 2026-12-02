@@ -6221,3 +6221,77 @@ test('journey seeds follow individual landscapes through editing, preview and sa
 	await expect(east).toHaveValue(seeds[1]);
 	await expect(mapStatus).toHaveText('Current highway', {timeout: slow(60_000)});
 });
+
+test('a night boundary near a journey seam fades the aurora into the framebuffer', async({page}) => {
+	await page.setViewportSize({width:540,height:360});
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/);
+	const current = await status(page);
+	const doc = fixture(), span = 16384, edge = 2048;
+	doc.landscape.recipe.join = {version:2,span,destinations:[{...doc.landscape.recipe,preset:'alaska-range'}]};
+	doc.camera = {position:[edge + .01 * span,5000,0],yaw:0,pitch:.1};
+	const initial = {...current.settings,...current.weather.controls,elevation:-35,aurora:0,auroraSkyDim:100};
+	doc.journeyClimate = {initial,stages:{E:[{at:2,state:{...initial,aurora:100}}]}};
+
+	await canvas(page).evaluate(el => {
+		const gl = el.getContext('webgl2'), draw = gl.drawArrays;
+		gl.drawArrays = function(mode, first, count) {
+			draw.call(gl,mode,first,count);
+			if(count !== 3) return;
+			const program = gl.getParameter(gl.CURRENT_PROGRAM);
+			const visibility = gl.getUniformLocation(program,'uVisibility');
+			if(!visibility || !gl.getUniformLocation(program,'uEdgeOnShown')) return;
+			gl.drawArrays = draw;
+			const strength = gl.getUniform(program,visibility);
+			const viewport = gl.getParameter(gl.VIEWPORT), target = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
+			const readTarget = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), texture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+			const blending = gl.isEnabled(gl.BLEND), depth = gl.isEnabled(gl.DEPTH_TEST);
+			const fb = gl.createFramebuffer(), result = gl.createTexture(), light = gl.createTexture();
+			const pixel = new Uint8Array(4), samples = [];
+			function texel(handle, bytes) {
+				gl.bindTexture(gl.TEXTURE_2D,handle);
+				gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
+				gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+			}
+			try {
+				// Keep the same curtain radiance throughout the sweep, including a bright core.
+				texel(result,null);
+				gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+				gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,result,0);
+				texel(light,new Uint8Array([64,255,128,255]));
+				gl.viewport(0,0,1,1);
+				gl.disable(gl.BLEND);
+				gl.disable(gl.DEPTH_TEST);
+				for(const value of [0,.01,.1,.5,1,.5,.1,.01,0]) {
+					gl.uniform1f(visibility,value);
+					draw.call(gl,mode,first,count);
+					gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+					samples.push([pixel[1],pixel[3]]);
+				}
+				window.auroraFade = {strength,samples};
+			} finally {
+				gl.uniform1f(visibility,strength);
+				gl.bindTexture(gl.TEXTURE_2D,texture);
+				gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,target);
+				gl.bindFramebuffer(gl.READ_FRAMEBUFFER,readTarget);
+				gl.viewport(...viewport);
+				if(blending) gl.enable(gl.BLEND);
+				if(depth) gl.enable(gl.DEPTH_TEST);
+				gl.deleteFramebuffer(fb);
+				gl.deleteTexture(result);
+				gl.deleteTexture(light);
+			}
+		};
+	});
+	await load(page,doc);
+	await page.waitForFunction(() => window.auroraFade);
+	const {strength,samples} = await page.evaluate(() => window.auroraFade);
+	expect(strength).toBeCloseTo(.5,3);
+	for(const channel of [0,1]) {
+		const values = samples.map(pair => pair[channel]);
+		expect(values[4]).toBeGreaterThan(180);
+		expect(values).toEqual([...values].reverse());
+		for(const [i,fraction] of [0,.01,.1,.5,1].entries())
+			expect(Math.abs(values[i] - fraction * values[4])).toBeLessThanOrEqual(1);
+	}
+});

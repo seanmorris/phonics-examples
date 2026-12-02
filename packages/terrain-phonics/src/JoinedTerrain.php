@@ -102,6 +102,14 @@ final class JoinedTerrain
 	 */
 	public function values(): array { return $this->parameters; }
 
+	/** Contribution of the far landscape on one axis, including positions outside the connecting strip. */
+	public static function connectorWeight(float $axis): float
+	{
+		if($axis <= -.5 * self::GAP) return 0.;
+		if($axis >= .5 * self::GAP) return 1.;
+		return min(1., self::blend($axis));
+	}
+
 	/**
 	 * Ease the transition between the facing landscape edges.
 	 *

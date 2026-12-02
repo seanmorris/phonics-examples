@@ -13,16 +13,45 @@ final class Starfield
 	 * @param float $brightness Star brightness as a percentage of the default.
 	 * @param float $twinkle Star brightness variation in percent.
 	 * @param float $perMinute Mean shooting-star frequency per minute.
-	 * @return void No value.
+	 * @param int|null $scheduledSecond Second whose admission was decided before a rate change.
+	 * @param float|null $scheduledRate Rate in force when that second began.
 	 */
 	public function __construct(
 		public readonly float $brightness = 100.
 		, public readonly float $twinkle = 0.
 		, public readonly float $perMinute = 0.
+		, private readonly ?int $scheduledSecond = null
+		, private readonly ?float $scheduledRate = null
 	){
 		foreach([[$brightness,200.],[$twinkle,100.],[$perMinute,60.]] as [$value,$limit])
 		if(!is_finite($value) || $value < 0. || $value > $limit)
 		throw new \InvalidArgumentException('Star field control outside its range.');
+		if(($scheduledSecond === null) !== ($scheduledRate === null) || $scheduledSecond < 0
+			|| ($scheduledRate !== null && (!is_finite($scheduledRate) || $scheduledRate < 0. || $scheduledRate > 60.)))
+			throw new \InvalidArgumentException('Invalid shooting-star schedule.');
+	}
+
+	/** Apply a live edit. Keep the current second's decision even when the rate changes every simulation tick. */
+	public function withControls(float $brightness, float $twinkle, float $perMinute, float $time): self
+	{
+		$second = (int)floor($time);
+		$rate = $this->rateAt($second);
+		if($rate === $perMinute || $time <= 0.) return new self($brightness, $twinkle, $perMinute);
+
+		return new self($brightness, $twinkle, $perMinute, $second, $rate);
+	}
+
+	private function rateAt(int $second): float
+	{
+		return $this->scheduledSecond === $second ? $this->scheduledRate : $this->perMinute;
+	}
+
+	/** Save the admission decision only while it can still affect the current streak. */
+	public function snapshot(float $time): array
+	{
+		$state = [$this->brightness, $this->twinkle, $this->perMinute];
+		if($this->scheduledSecond === (int)floor($time)) array_push($state, $this->scheduledSecond, $this->scheduledRate);
+		return $state;
 	}
 
 	/**
@@ -50,15 +79,22 @@ final class Starfield
 	 */
 	public function meteor(float $time): ?array
 	{
-		if($this->perMinute <= 0. || $time < 0.) return null;
+		$slot = (int)floor($time);
+		$rate = $this->rateAt($slot);
+		if($rate <= 0. || $time < 0.) return null;
 
-		$interval = 60. / $this->perMinute;
-		$slot = (int)floor($time / $interval);
+		// Each second has a fixed path and birth time. Permute the 60 candidate ranks once per minute.
+		// A whole-number rate admits exactly that many. The fractional part admits one additional candidate
+		// with that probability. Changing the threshold never moves an existing flight along the timeline.
+		$minute = intdiv($slot, 60);
+		$rank = (23 * ($slot % 60) + (crc32(pack('V', $minute)) & 65535)) % 60;
 		$hash = crc32(pack('V', $slot));
-		$duration = .48 + .38 * (($hash >> 16) & 65535) / 65535.;
-		$offset = ($interval - $duration) * ($hash & 65535) / 65535.;
-		$age = $time - $slot * $interval - $offset;
+		if($rank + (($hash >> 8) & 65535) / 65536. >= $rate) return null;
 
-		return $age >= 0. && $age < $duration ? [$slot & 0x7fffffff,$age / $duration] : null;
+		$duration = .48 + .38 * (($hash >> 16) & 65535) / 65535.;
+		$offset = (1. - $duration) * ($hash & 65535) / 65535.;
+		$age = ($time - $slot) - $offset;
+
+		return $age >= 0. && $age < $duration ? [$slot & 0x7fffffff, $age / $duration] : null;
 	}
 }

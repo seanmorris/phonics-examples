@@ -14,7 +14,10 @@ vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055,
 void main() {
 	vec3 x = texture(uLight, vScreen).rgb + texture(uNear, vScreen).rgb;
 	if(uEdgeOnShown > .5) x += texture(uEdgeOn, vScreen).rgb;
-	x *= uVisibility;
+	// Fade the finished curtains into the sky. At low strength, exposing their HDR cores first
+	// would make them appear bright almost as soon as the journey leaves zero.
+	float opacity = min(1., uVisibility);
+	x *= max(1., uVisibility);
 	float g = x.g;
 	x.r += .22 * uWarmth * g;
 	x.b = max(x.b - .18 * uWarmth * g, 0.);
@@ -29,5 +32,5 @@ void main() {
 		+ fract(sin(dot(pixel, vec2(39.3468, 11.1353))) * 24634.6345) - 1.) / 255.;
 	// Alpha dims what is already drawn behind the light; zero adds the light alone.
 	float cover = uSkyDim * smoothstep(0., .35, max(mapped.r, max(mapped.g, mapped.b)));
-	color = vec4(max(srgb(mapped) + dither * smoothstep(0., .004, peak), 0.), cover);
+	color = vec4(max(srgb(mapped) + dither * smoothstep(0., .004, peak), 0.), cover) * opacity;
 }

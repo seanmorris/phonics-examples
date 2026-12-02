@@ -187,6 +187,28 @@ $copy->close();
 check($s->weather->controls()['kind']==='snow' && abs($s->weather->ground($s->time)[1]-$snowSample/60.)<.00001,'Branching restores the snow already on the ground at the seek time');
 $s->close();
 
+// Record a mid-flight rate change late in the session and branch back into that same streak.
+$s=new Session(['worldSize'=>256,'heightScale'=>0.]);
+$s->input(['values'=>['shootingStars'=>60.]],0.,1.);
+$s->time=600.4;
+$s->demo->start($s);
+$s->input(['values'=>['shootingStars'=>0.125]],0.,1.);
+$s->step(.05);
+$s->demo->capture($s,true);
+$age=$s->atmosphere->stars->meteor($s->time);
+$mark=$s->demo->duration();
+$s->step(.05);
+$s->demo->capture($s,true);
+$s->demo->finish();
+$restored=DemoTape::import($s->demo->export())->frame($mark);
+$stars=new \TerrainPhonics\Starfield(...$restored['events']['stars']);
+check($age !== null && $stars->meteor($s->time-.05)==$age,'Imported demo remembers an admitted meteor under a fractional rate.');
+$s->input(['actions'=>['demo-play']],0.,1.);
+$s->input(['actions'=>[['type'=>'demo-seek','seconds'=>$mark],'demo-take-control']],0.,1.);
+$branched=$s->atmosphere->stars->meteor($s->time);
+check($branched!==null && $branched[0]===$age[0] && abs($branched[1]-$age[1])<.0002,'Branching preserves flight progress.');
+$s->close();
+
 $s=new Session(['worldSize'=>512,'heightScale'=>0.,'detailAmplitude'=>0.,'waterLevel'=>-5.]);
 $s->landscape->queue(['type'=>'road','points'=>[[0,0,-120],[0,0,120]],'width'=>12.,'shoulder'=>4.]);
 $s->landscape->commit();

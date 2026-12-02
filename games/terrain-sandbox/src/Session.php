@@ -371,10 +371,11 @@ final class Session
 	/** These lighting uniforms can follow a recorded position without rebuilding atmospheric scattering tables. */
 	public function replayJourneyLight(array $frame): void
 	{
-		if(!$this->climate) return;
+		if(!$this->climate && !isset($this->landscape->recipe()['join'])) return;
 		[$x,,$z]=$frame['camera']->position;
 		if($frame['mode']==='car') { $x=$frame['vehicle']['x']; $z=$frame['vehicle']['z']; }
-		$this->applyJourneyLight($this->climateAt($x,$z));
+		if($this->climate) $this->applyJourneyLight($this->climateAt($x,$z));
+		else $this->samplePresetAurora($x,$z);
 	}
 
 	private function applyJourneyLight(array $state): void
@@ -383,12 +384,34 @@ final class Session
 			if($this->settings[$key]!=$state[$key]) $this->setting($key,$state[$key]);
 	}
 
+	/** In a journey without weather boundaries the three preset skies meet across the same gap as the land. */
+	private function samplePresetAurora(float $x, float $z): void
+	{
+		$recipe = $this->landscape->recipe();
+		$west = self::PRESET_LOOK[$recipe['preset']]['aurora'] ?? 0.;
+		// A manually chosen strength belongs to the whole window, as in switchPresetLook().
+		if($this->settings['aurora'] != $west) return;
+		$exits = $recipe['join']['destinations'];
+		$north = self::PRESET_LOOK[$exits[0]['preset']]['aurora'] ?? 0.;
+		$south = isset($exits[1]) ? (self::PRESET_LOOK[$exits[1]['preset']]['aurora'] ?? 0.) : $north;
+		$east = $north === $south ? $north : $north + ($south - $north) * JoinedTerrain::connectorWeight($z);
+		$strength = $west === $east ? $west : $west + ($east - $west) * JoinedTerrain::connectorWeight($x);
+		if($this->atmosphere->aurora() !== $strength) {
+			$this->atmosphere->setAurora($strength);
+			$this->dirty = true;
+		}
+	}
+
 	private function sampleClimate(): void
 	{
-		if(!$this->climate) return;
+		if(!$this->climate && !isset($this->landscape->recipe()['join'])) return;
 		[$x,,$z]=$this->camera->position;
 		if($this->mode==='car') {
 			$car=$this->car->state(); $x=$car['x']; $z=$car['z'];
+		}
+		if(!$this->climate) {
+			$this->samplePresetAurora($x,$z);
+			return;
 		}
 		if($this->climatePosition===[$x,$z]) return;
 		$this->climatePosition=[$x,$z];
@@ -402,7 +425,7 @@ final class Session
 		}
 		if($this->settings['starBrightness']!=$state['starBrightness'] || $this->settings['starTwinkle']!=$state['starTwinkle']
 			|| $this->settings['shootingStars']!=$state['shootingStars'])
-			$this->setStars(new Starfield($state['starBrightness'],$state['starTwinkle'],$state['shootingStars']));
+			$this->setStars($this->atmosphere->stars->withControls($state['starBrightness'],$state['starTwinkle'],$state['shootingStars'],$this->time));
 		$this->weather->edit(array_diff_key($state,JourneyClimate::SKY),$this->time);
 	}
 	private int $materialReply = 0;
@@ -1117,8 +1140,8 @@ final class Session
 			$motion = $this->systems->registry->get($this->viewedRacer(), RacerMotion::class);
 			$motion->publish($before, $after);
 		}
-		if($this->climate) $this->sampleClimate();
-		elseif($this->settings['clock'])
+		$this->sampleClimate();
+		if(!$this->climate && $this->settings['clock'])
 		{
 			$this->settings['azimuth'] = fmod($this->settings['azimuth'] + $seconds * .2, 360);
 			$this->settings['elevation'] = sin($this->time / 120) * 55 + 8;
@@ -1904,7 +1927,7 @@ final class Session
 		$this->settings[$name] = $value;
 		if($name === 'haze') $this->atmosphere->setHaze($value);
 		if(isset(Starfield::DEFAULTS[$name]))
-			$this->setStars(new Starfield($this->settings['starBrightness'],$this->settings['starTwinkle'],$this->settings['shootingStars']));
+			$this->setStars($this->atmosphere->stars->withControls($this->settings['starBrightness'],$this->settings['starTwinkle'],$this->settings['shootingStars'],$this->time));
 		if($name === 'nightGlow') $this->atmosphere->setNightGlow($value);
 		if($name === 'aurora') $this->atmosphere->setAurora($value);
 		if($name === 'diskSize' || $name === 'horizonMagnification')
@@ -3435,6 +3458,7 @@ final class Session
 		$this->releasePin();
 		$this->landscape->close();
 		$this->landscape = $landscape;
+		$this->atmosphere->setAurora($this->settings['aurora']);
 		$this->skidMarks = new SkidMarks;
 		$this->airPatrol = new AirPatrol;
 		$this->journeyEntrances = JourneyRoad::entrances($landscape,$this->driveHighways!==null);
@@ -3874,6 +3898,8 @@ final class Session
 		$this->layerAppearance = $this->terrainAppearance;
 		$this->layerRecipe = $candidate->recipe();
 		foreach($settings as $name => $value) $this->setting((string)$name, $value);
+		// A landscape opens a fresh sky. A demo restores its in-flight meteor separately at the playhead.
+		$this->setStars(new Starfield($this->settings['starBrightness'], $this->settings['starTwinkle'], $this->settings['shootingStars']));
 		$this->course = $course;
 		$this->circuit = $circuit; $this->circuitVariant = $variant;
 		if($circuit && is_array($data['circuit']['generator'] ?? null)) {
@@ -3885,6 +3911,7 @@ final class Session
 		$this->camera->position = array_map('floatval', $position);
 		$this->camera->yaw = (float)$yaw; $this->camera->pitch = max(-1.52, min(1.52, (float)$pitch));
 		$this->clampCamera();
+		$this->sampleClimate();
 		if($highways && $this->prepareJourneyFork) {
 			$this->preparing = true;
 			$this->roadWork = $this->prepareExits($highways, $square);

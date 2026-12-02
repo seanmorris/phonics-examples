@@ -25,7 +25,7 @@ final class DemoEvents
 			'car'=>$s->car->motion(), 'jet'=>$s->jet->motion(), 'craft'=>$s->craft->angularMotion(), default=>[]
 		};
 		$stars = $s->atmosphere->stars;
-		$state = ['stars'=>[$stars->brightness,$stars->twinkle,$stars->perMinute],'weather'=>$s->weather->snapshot(),'motion'=>base64_encode(pack('g*',...$dynamics)),
+		$state = ['stars'=>$stars->snapshot($s->time),'weather'=>$s->weather->snapshot(),'motion'=>base64_encode(pack('g*',...$dynamics)),
 			'airPatrol'=>$s->mode==='car' ? $s->airPatrol->snapshot() : null,
 			'raceDistance'=>$s->race->distanceFromStart(), 'rangeTimers'=>$s->mode==='jet' ? $s->balloons->timers() : null,
 			'journeyClock'=>$s->journeyClock ? get_object_vars($s->journeyClock) : null,
@@ -156,7 +156,7 @@ final class DemoEvents
 			&& in_array($v['standing'] ?? null,['READY 3','READY 2','READY 1','GO','POS 1 OF 2','POS 2 OF 2','YOU WIN','CPU WINS','TIE','CPU DNF'],true));
 		if($key==='skids') return is_int($v) && $v>=0 && $v<=65535;
 		if($key==='stars') {
-			if(!self::vector($v,3)) return false;
+			if(!self::vector($v,3) && !(self::vector($v,5) && is_int($v[3]))) return false;
 			try { new \TerrainPhonics\Starfield(...$v); }
 			catch(\InvalidArgumentException) { return false; }
 			return true;

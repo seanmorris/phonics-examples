@@ -143,4 +143,32 @@ checkClimate($loaded->atmosphere->aurora()>75. && $loaded->atmosphere->aurora()<
 	'Between recorded samples the moon and aurora follow the interpolated position.');
 $session->input(['actions'=>[['climate'=>null]+$action]],0.,1.);
 checkClimate(!isset(json_decode($session->save(),true)['journeyClimate']),'Disabling restores the ordinary save format.');
+// Cross an authored boundary 1% into the arriving landscape, on either side of a network handoff.
+$night=['elevation'=>-35.,'aurora'=>0.]+$clear;
+$seam=new JourneyClimate(['initial'=>$night,'stages'=>['B'=>[$row(1.,['aurora'=>100.]+$night)]]],$net->order);
+$oldEntry=$seam->entrance('A',$net);
+$newEntry=$seam->entrance('B',$net,['B'=>'A']);
+$last=0.;
+for($i=-1;$i<=101;$i++) {
+	$x=$edge+$span*.0001*$i;
+	$a=$seam->at('A',['B','C'],$r,$oldEntry,$x,$left[1])['aurora'];
+	$b=$seam->at('B',['D'],$br,$newEntry,$x+$shift[0],$left[1]+$shift[2])['aurora'];
+	checkClimate(closeClimate($a,$b) && $a>=$last && $a-$last<1.51,'The entrance ramp stays continuous in either coordinate system.');
+	$last=$a;
+}
+checkClimate($last===100.,'The northern lights reach the authored strength at the boundary.');
+// Preset skies also have a transition when the author has not supplied weather boundaries.
+$polar = new Session(JourneyRoad::recipe('coast',['alaska-range','canyon'],$span));
+foreach([[-$edge,-$edge,0.], [0.,-$edge,50.], [$edge,-$edge,100.], [$edge,0.,50.],
+	[$edge,$edge,0.], [0.,-$edge,50.], [-$edge,-$edge,0.]] as [$x,$z,$expected]) {
+	$polar->camera->position=[$x,5000.,$z];
+	$polar->step(1/60);
+	checkClimate(closeClimate($polar->atmosphere->aurora(),$expected),'Preset aurora fades on either fork and when driving back.');
+}
+$polar->replayJourneyLight(['mode'=>'car','camera'=>$polar->camera,'vehicle'=>['x'=>0.,'z'=>-$edge]]);
+checkClimate(closeClimate($polar->atmosphere->aurora(),50.),'A seek samples the same connector at the recorded car position.');
+$polar->input(['values'=>['aurora'=>37.]],0.,1.);
+$polar->step(1/60);
+checkClimate($polar->atmosphere->aurora()===37.,'A manual sky strength survives the crossing.');
+$polar->close();
 echo "Journey climate passed.\n";
