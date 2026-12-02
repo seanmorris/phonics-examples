@@ -13,6 +13,30 @@ export function activate({module, canvas, session})
 	canvas.parentElement.append(map);
 	const frame = map.closest('.terrain-sandbox'), ctx = map.getContext('2d');
 
+	/** Stroke behind the ink so even the smallest dot keeps its full colored center. */
+	function paintMarker(color, ringWidth = 0)
+	{
+		ctx.strokeStyle = '#21302a';
+		ctx.lineWidth = ringWidth + 5;
+		ctx.stroke();
+
+		ctx.strokeStyle = '#fff';
+		ctx.lineWidth = ringWidth + 3.5;
+		ctx.stroke();
+
+		if(ringWidth)
+		{
+			ctx.strokeStyle = color;
+			ctx.lineWidth = ringWidth;
+			ctx.stroke();
+
+			return;
+		}
+
+		ctx.fillStyle = color;
+		ctx.fill();
+	}
+
 	function hide()
 	{
 		if(map.hidden) return;
@@ -100,11 +124,7 @@ export function activate({module, canvas, session})
 				ctx.lineTo(mid+px-4, mid+py);
 				ctx.closePath();
 
-				ctx.fillStyle = '#eff8e6';
-				ctx.fill();
-				ctx.lineWidth = 1;
-				ctx.strokeStyle = '#162a23';
-				ctx.stroke();
+				paintMarker('#eff8e6');
 			}
 		}
 
@@ -141,11 +161,7 @@ export function activate({module, canvas, session})
 
 				ctx.beginPath();
 				ctx.arc(mid+x, mid+y, 2.5, 0, 2*Math.PI);
-				ctx.fillStyle = '#ffd272';
-				ctx.fill();
-				ctx.lineWidth = 1.5;
-				ctx.strokeStyle = '#162a23';
-				ctx.stroke();
+				paintMarker('#ffd272');
 			}
 		}
 
@@ -157,11 +173,7 @@ export function activate({module, canvas, session})
 
 			ctx.beginPath();
 			ctx.arc(mid+dx, mid+dy, 3.5, 0, 2*Math.PI);
-			ctx.fillStyle = '#80edaf';
-			ctx.fill();
-			ctx.lineWidth = 1.5;
-			ctx.strokeStyle = '#153a2a';
-			ctx.stroke();
+			paintMarker('#80edaf');
 		}
 
 		ctx.lineWidth = 1;
@@ -212,46 +224,25 @@ export function activate({module, canvas, session})
 		for(const objective of chart.markers)
 		{
 			const [dx,dy] = offset(objective.x, objective.z);
-			const fit = Math.min(1, (mid-10)/Math.max(1, edgeDistance(dx, dy)));
+			const fit = Math.min(1, (mid-11)/Math.max(1, edgeDistance(dx, dy)));
 			const x = mid+dx*fit, y = mid+dy*fit;
 			ctx.beginPath();
 
 			if(objective.kind === 'pickup') ctx.rect(x-4, y-4, 8, 8);
 			else ctx.arc(x, y, objective.kind === 'drop' ? 7 : 4, 0, 2*Math.PI);
 
-			ctx.strokeStyle = '#17241b';
-
-			if(objective.kind === 'drop')
-			{
-				// The ring remains visible around the car at the depot or a box on the same map edge.
-				ctx.lineWidth = 4;
-				ctx.stroke();
-
-				ctx.lineWidth = 2;
-				ctx.strokeStyle = objective.color;
-				ctx.stroke();
-			}
-			else
-			{
-				ctx.fillStyle = objective.color;
-				ctx.lineWidth = 2;
-
-				ctx.fill();
-				ctx.stroke();
-			}
+			// Leave the depot ring open around a car or box at the same position.
+			paintMarker(objective.color, objective.kind === 'drop' ? 2 : 0);
 		}
 
 		for(const [id,pos] of Object.entries(data.targets ?? {}))
 		{
 			const [x,y] = offset(pos[0], pos[2]);
-			const edge = (mid-7)/Math.max(1, edgeDistance(x, y));
+			const edge = (mid-8)/Math.max(1, edgeDistance(x, y));
 
 			ctx.save();
 			ctx.translate(mid+x*Math.min(1, edge), mid+y*Math.min(1, edge));
 
-			ctx.fillStyle = Number(id) === data.range.selected ? '#ff6357' : '#ffdc69';
-			ctx.strokeStyle = '#1e1d17';
-			ctx.lineWidth = 1.5;
 			ctx.beginPath();
 
 			if(edge < 1)
@@ -273,13 +264,12 @@ export function activate({module, canvas, session})
 			}
 
 			ctx.closePath();
-			ctx.fill();
-			ctx.stroke();
+			paintMarker(Number(id) === data.range.selected ? '#ff6357' : '#ffdc69');
 			ctx.restore();
 		}
 
 		const [vehicleX, vehicleY] = offset(...(chart.vehiclePosition ?? position));
-		const vehicleFit = Math.min(1, (mid-8)/Math.max(1, edgeDistance(vehicleX, vehicleY)));
+		const vehicleFit = Math.min(1, (mid-10)/Math.max(1, edgeDistance(vehicleX, vehicleY)));
 		ctx.save();
 		ctx.translate(mid+vehicleX*vehicleFit, mid+vehicleY*vehicleFit);
 
@@ -296,19 +286,14 @@ export function activate({module, canvas, session})
 
 		ctx.closePath();
 		// A car is marked in its paint. Other vehicles keep the cream marker.
-		ctx.fillStyle = data.vehicle === 'car' && data.paint ? data.paint : '#fffce4';
-		ctx.strokeStyle = '#1b2824';
-
-		ctx.lineWidth = 1.5;
-		ctx.fill();
-		ctx.stroke();
+		paintMarker(data.vehicle === 'car' && data.paint ? data.paint : '#fffce4');
 		ctx.restore();
 
 		// Paint small airborne contacts last so a seeker over the bumper remains visible inside the car square.
 		for(const [kind, x, z, paint] of data.traffic ?? [])
 		{
 			const [dx, dy] = offset(x, z);
-			const fit = Math.min(1, (mid-7)/Math.max(1, edgeDistance(dx, dy)));
+			const fit = Math.min(1, (mid-10)/Math.max(1, edgeDistance(dx, dy)));
 			const px = mid+dx*fit, py = mid+dy*fit;
 			ctx.beginPath();
 
@@ -319,24 +304,19 @@ export function activate({module, canvas, session})
 				ctx.lineTo(px-5, py+4);
 				ctx.closePath();
 
-				ctx.fillStyle = '#82e6ff';
+				paintMarker('#82e6ff');
 			}
 			else if(kind === 'car')
 			{
 				ctx.rect(px-3.5, py-3.5, 7, 7);
 
-				ctx.fillStyle = paint ?? '#fd9e47';
+				paintMarker(paint ?? '#fd9e47');
 			}
 			else
 			{
 				ctx.arc(px, py, 2.6, 0, 2*Math.PI);
-				ctx.fillStyle = '#ff9354';
+				paintMarker('#ff9354');
 			}
-
-			ctx.fill();
-			ctx.lineWidth = 1.25;
-			ctx.strokeStyle = '#192326';
-			ctx.stroke();
 		}
 	};
 

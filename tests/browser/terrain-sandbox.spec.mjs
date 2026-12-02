@@ -603,6 +603,78 @@ test('fly the F5, pause in a bank, and return to free flight', async({page}) => 
 	expect(errors).toEqual([]);
 });
 
+test('minimap markers keep their paint and white outlines in both map shapes', async({page}) => {
+	const path = new URL('../../games/terrain-sandbox/browser/flight-map.mjs', import.meta.url);
+	const source = 'data:text/javascript;base64,' + (await fs.readFile(path)).toString('base64');
+	await page.setContent('<div class="terrain-sandbox"><canvas></canvas></div>');
+
+	const maps = await page.evaluate(async url => {
+		const {activate} = await import(url);
+		const module = {terrainUnits: {FOOT: .3048}};
+		const close = activate({module, canvas: document.querySelector('canvas'), session: {}});
+		const ctx = document.querySelector('.terrain-flight-map').getContext('2d');
+		const result = [];
+
+		for(const circular of [true, false])
+		{
+			module.drawTerrainMap({
+				vehicle: 'car'
+				, paint: '#101010'
+				, range: {selected: 1}
+				, targets: {1: [-32,0,24]}
+
+				, map: {
+					size: 200
+					, span: 200
+					, position: [0,0]
+					, bearing: 0
+					, circular
+
+					, mileMarkers: [[-32,-24]]
+					, markers: [{kind: 'drop', x: 32, z: -24, color: '#cc2020'}]
+				}
+				, traffic: [['car',32,24,'#181818'],['missile',0,36]]
+			});
+
+			const pixel = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+
+			const whiteRim = (x, y) => {
+				const pixels = ctx.getImageData(x-9, y-9, 19, 19).data;
+				let white = 0;
+
+				for(let i = 0; i < pixels.length; i += 4)
+				{
+					if(Math.min(pixels[i], pixels[i+1], pixels[i+2], pixels[i+3]) >= 235) white++;
+				}
+
+				return white >= 4;
+			};
+
+			result.push({
+				player: pixel(100, 100)
+				, rival: pixel(132, 124)
+				, ringCenter: pixel(132, 76)[3]
+				, outlines: [[100,100],[132,124],[100,136],[68,124],[68,76],[132,76]].map(([x,y]) => whiteRim(x, y))
+			});
+		}
+
+		close();
+
+		return result;
+	}, source
+	);
+
+	for(const map of maps)
+	{
+		expect(map).toEqual({
+			player: [16,16,16,255]
+			, rival: [24,24,24,255]
+			, ringCenter: 0
+			, outlines: Array(6).fill(true)
+		});
+	}
+});
+
 test('the heading-up map and altitude radar agree in chase and cockpit views', async({page}) => {
 	await page.setViewportSize({width: 960, height: 760});
 
