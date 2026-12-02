@@ -4,7 +4,9 @@ An offline authoring and flight sandbox for the optional `terrain-phonics` packa
 
 See [the controls guide](docs/index.md) and [landscape authoring](docs/authoring.md).
 
-The soundtrack streams from the `music/` directory next to `game.phar`. To change the rotation, edit `music/playlist.txt` and run `node scripts/generate-terrain-music.mjs` from the repository root. The generator uses FFmpeg and ffprobe to read the MP3s’ ID3 credits and embedded pictures. The application and site builds copy the streams and thumbnails alongside the archive.
+The soundtrack streams from the `music/` directory next to `game.phar`. To change the rotation, edit `music/playlist.txt` and run `node scripts/generate-terrain-music.mjs` from the repository root. The generator reads the ID3 credits and cover art and uses FFmpeg to detect quiet padding at either end of each MP3. A gap qualifies when all channels stay below −55 dBFS for at least 0.4 seconds. The catalog leaves about 80 ms at each detected edge to preserve attacks and fading tails. Pauses within a song play in full.
+
+The application and site builds copy the retained MP3 frames, tags and cover art into the published streams. This preserves the original encoding and works on servers that stream straight through the file. For a standalone install, serve `dist/music/` beside `dist/game.phar`. The source recordings stay in `games/terrain-sandbox/music/`.
 
 The terrain, camera, editing, and simulation run in PHP. Browser code provides accessible authoring controls, file dialogs, input collection, and lifecycle integration. The example does not require Tiled or a network connection.
 

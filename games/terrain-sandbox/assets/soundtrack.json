@@ -3,7 +3,10 @@
     "id": "1588229",
     "src": "music/1588229_Peak-Shiawase-Remix.mp3",
     "title": "Peak Shiawase Remix",
-    "duration": 244.532245,
+    "duration": 240.248163,
+    "sourceTrim": {
+      "end": 240.22
+    },
     "artist": "NayzeeGD",
     "cover": "music/covers/1588229.jpg"
   },
@@ -19,7 +22,10 @@
     "id": "1562043",
     "src": "music/1562043_Exzy-amp-Zjony---Tokyo-Dri.mp3",
     "title": "Tokyo Drift 東京ドリフト",
-    "duration": 104.933856,
+    "duration": 103.836735,
+    "sourceTrim": {
+      "end": 103.82
+    },
     "artist": "EXZEN-sama & Zjongelas",
     "cover": "music/covers/1562043.jpg"
   },
@@ -27,7 +33,10 @@
     "id": "621134",
     "src": "music/621134_TheFatRat---Unity.mp3",
     "title": "Unity",
-    "duration": 249.312653,
+    "duration": 242.285714,
+    "sourceTrim": {
+      "end": 242.24
+    },
     "artist": "TheFatRat",
     "cover": "music/covers/621134.jpg"
   },
@@ -35,7 +44,10 @@
     "id": "1136538",
     "src": "music/1136538_Ghost-Nova.mp3",
     "title": "Ghost Nova",
-    "duration": 214.752653,
+    "duration": 213.211429,
+    "sourceTrim": {
+      "end": 213.18
+    },
     "artist": "JAMATAR",
     "album": "Midorisuki",
     "cover": "music/covers/1136538.jpg"
@@ -44,7 +56,10 @@
     "id": "510853",
     "src": "music/510853_Dr-Phonics---Code-Red%20(2).mp3",
     "title": "Code-Red",
-    "duration": 199.1085,
+    "duration": 198.713469,
+    "sourceTrim": {
+      "start": 0.41
+    },
     "artist": "Dr-Phonics",
     "cover": "music/covers/510853.jpg"
   },
@@ -60,7 +75,10 @@
     "id": "1048360",
     "src": "music/1048360_Creo---Drift.mp3",
     "title": "Drift",
-    "duration": 210.207347,
+    "duration": 209.606531,
+    "sourceTrim": {
+      "end": 209.56
+    },
     "artist": "Creo",
     "cover": "music/covers/1048360.jpg"
   },
@@ -76,7 +94,10 @@
     "id": "1298724",
     "src": "music/1298724_TIDAL-WAVE-Dion-Timmer---S.mp3",
     "title": "Shiawase VIP (Vorlex Remix)",
-    "duration": 184.064089,
+    "duration": 182.883265,
+    "sourceTrim": {
+      "end": 182.87
+    },
     "artist": "Vorlexium / Dion Timmer",
     "cover": "music/covers/1298724.jpg"
   },
@@ -106,7 +127,10 @@
     "id": "1610560",
     "src": "music/1610560_Comet.mp3",
     "title": "Comet",
-    "duration": 97.466056,
+    "duration": 97.123265,
+    "sourceTrim": {
+      "end": 97.1
+    },
     "artist": "turquoisedeath",
     "cover": "music/covers/1610560.jpg"
   },
@@ -122,7 +146,10 @@
     "id": "1637335",
     "src": "music/1637335_REBORN.mp3",
     "title": "REBORN!",
-    "duration": 158.20075,
+    "duration": 157.44,
+    "sourceTrim": {
+      "end": 157.42
+    },
     "artist": "RTM9"
   },
   {
@@ -153,7 +180,10 @@
     "id": "SAINT PEPSI - Better",
     "src": "music/SAINT%20PEPSI%20-%20Better.mp3",
     "title": "Better",
-    "duration": 226.429388,
+    "duration": 223.921633,
+    "sourceTrim": {
+      "end": 223.89
+    },
     "artist": "SAINT PEPSI",
     "album": "Hit Vibes",
     "cover": "music/covers/SAINT%20PEPSI%20-%20Better.jpg"
@@ -196,7 +226,10 @@
     "id": "1344194",
     "src": "music/1344194_memphis--killer.mp3",
     "title": "memphis // killer",
-    "duration": 268.408163,
+    "duration": 257.332245,
+    "sourceTrim": {
+      "end": 257.29
+    },
     "artist": "xkouhai",
     "cover": "music/covers/1344194.jpg"
   }

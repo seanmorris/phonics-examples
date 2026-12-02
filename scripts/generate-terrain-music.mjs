@@ -1,8 +1,9 @@
-// Compile the originals' ID3 credits and embedded front pictures into a small catalog and thumbnails.
+// Compile the originals' credits, cover pictures and audible playback bounds.
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {detectMusicCues, trimmedMusicDuration} from './music-cues.mjs';
 
 const game = fileURLToPath(new URL('../games/terrain-sandbox/', import.meta.url));
 const media = path.join(game, 'music'), check = process.argv.includes('--check');
@@ -38,8 +39,14 @@ for(const name of fs.readFileSync(path.join(media, 'playlist.txt'), 'utf8').trim
 		? numbered[2].split('---').map(part => part.replace(/[-_]+/g, ' ').trim())
 		: stem.split(/ - (.+)/, 2);
 	const track = {id, src: 'music/' + encodeURIComponent(name), title: tags.title || parts.at(-1)};
-	const duration = Number(format.duration);
+	const cues = detectMusicCues(file);
+	if(cues.end === 0) continue;
+
+	const trimmed = Object.keys(cues).length > 0;
+	const duration = trimmed ? trimmedMusicDuration(file, cues) : Number(format.duration);
 	if(duration > 0 && Number.isFinite(duration)) track.duration = duration;
+
+	if(trimmed) track.sourceTrim = cues;
 
 	const artist = tags.artist || tags.album_artist || (parts.length === 2 ? parts[0] : '');
 	if(artist) track.artist = artist;
@@ -117,4 +124,4 @@ for(let i = 0; i<samples; i++)
 }
 
 output(path.join(media, 'race-finish.wav'), wave);
-console.log('Verified ' + tracks.length + ' soundtrack credits and the race finish cue');
+console.log('Verified credits and playback bounds for ' + tracks.length + ' songs and the race finish cue');

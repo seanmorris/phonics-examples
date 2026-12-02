@@ -162,12 +162,21 @@ test('streamed songs show their ID3 credits, clear the minimap, and remember the
 	expect(errors).toEqual([]);
 });
 
-test('the browser buffers one song ahead and plays the prepared media element at the handoff', async({page}) => {
+test('the browser buffers one song ahead and skips MP3 padding at both ends', async({page}) => {
 	await page.setViewportSize({width:480,height:320});
 	await page.addInitScript(() => {
 		const create = AudioContext.prototype.createMediaElementSource;
 		window.streams = [];
 		AudioContext.prototype.createMediaElementSource = function(media) {
+			const previous = window.streams.at(-1);
+			if(previous)
+			{
+				const play = media.play.bind(media);
+				media.play = () => {
+					window.handoffTime = previous.currentTime;
+					return play();
+				};
+			}
 			window.streams.push(media);
 			return create.call(this,media);
 		};
@@ -190,6 +199,20 @@ test('the browser buffers one song ahead and plays the prepared media element at
 	await expect(title).toHaveText(catalog[1].title, {timeout:slow(35_000)});
 	expect(await page.evaluate(() => window.streams.length === 2 && !window.streams[1].paused)).toBe(true);
 	expect(requests.size).toBe(2);
+	const handoff = await page.evaluate(() => window.handoffTime);
+	expect(Math.abs(handoff-catalog[0].duration)).toBeLessThan(.15);
+
+	const intro = catalog.find(track => track.sourceTrim?.start > 0);
+	if(!intro) return;
+
+	await page.evaluate(id => localStorage.setItem('terrain-sandbox.music.next.v1', id), intro.id);
+	await page.reload();
+	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout:slow(60_000)});
+	await view.focus();
+	await page.keyboard.press('Control');
+	await expect(title).toHaveText(intro.title);
+	const duration = await page.evaluate(() => window.streams[0].duration);
+	expect(Math.abs(duration-intro.duration)).toBeLessThan(.08);
 });
 
 test('the Lab title bar plays, pauses and steps through the soundtrack independently of the game', async({page}, testInfo) => {

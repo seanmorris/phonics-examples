@@ -3,6 +3,7 @@ import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {runtimeDirectory, engineRoot} from './runtime.mjs';
 import {createHash} from 'node:crypto';
+import {copyApplicationMedia} from './music-cues.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const gamesRoot = path.join(root, 'games'), destination = path.join(root, 'site/dist');
@@ -119,8 +120,8 @@ for(const entry of entries)
 	const gameRoot = path.join(gamesRoot, entry.directory);
 	const pharRoute = `applications/${entry.slug}/game.phar`;
 	await copyTree(path.join(gameRoot, entry.application), path.join(destination, pharRoute));
-	if(entry.mediaDirectory) await copyTree(path.join(gameRoot,entry.mediaDirectory),
-		path.join(destination,path.dirname(pharRoute),entry.mediaDirectory));
+	if(entry.mediaDirectory) await copyApplicationMedia(gameRoot, entry,
+		path.join(destination, path.dirname(pharRoute), entry.mediaDirectory));
 
 	for(const [source, route] of await worldResources(gameRoot, entry, pharRoute))
 	{
