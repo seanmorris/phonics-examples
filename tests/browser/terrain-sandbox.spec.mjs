@@ -239,6 +239,10 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 		const levels = window.checkpointDraws.filter(draw => draw[4] === 3).map(draw => draw[2]);
 		return levels.filter((value,i) => value === 1 && levels[i-1] !== 1).length;
 	})).toBe(3);
+	const startDraws = await page.evaluate(() => window.checkpointDraws);
+	for(const glyphs of [6,3]) {
+		expect(startDraws.some(([,reveal,,,count]) => count === glyphs && reveal > 0 && reveal < 1)).toBe(true);
+	}
 	await expect.poll(async() => (await status(page)).cpuRace?.place).toBe(2);
 	expect((await status(page)).car.speed).toBe(0);
 
@@ -1765,30 +1769,43 @@ test('a duel finish wipes the ordinal below the clock and reveals YOU WIN only f
 		const file = {name: place + '.json', mimeType: 'application/json', buffer};
 		await page.locator('[data-demo-file]').setInputFiles(file);
 
-		const result = place === 'first' ? / 1st YOU WIN$/ : / 2nd$/;
-		await expect(page.locator('[data-split-time]')).toHaveText(result);
-		const glyphs = place === 'first' ? 22 : 16;
-
-		for(const [seconds, phase] of [[.54, .42], [.8, place === 'first' ? 1.5 : 1.]])
-		{
-			await view.evaluate((el, time) => {
+		const banner = page.locator('[data-split-time]');
+		await expect(banner).toHaveText(place === 'first' ? / 1st$/ : / 2nd$/);
+		const seek = async seconds => {
+			await view.evaluate((el,time) => {
 				window.checkpointDraws.length = 0;
-				el.terrainSandboxDebug.action({type: 'demo-seek', seconds: time});
-			}, seconds
-			);
-
+				el.terrainSandboxDebug.action({type:'demo-seek',seconds:time});
+			},seconds);
 			await expect.poll(async() => (await status(page)).demo.playhead).toBe(seconds);
-
-			await expect.poll(
-				() => page.evaluate(
-					({glyphs, phase}) => window.checkpointDraws.some(
-						([, clock, , reveal, count]) => count === glyphs && clock === 1
-							&& Math.abs(reveal - phase) < .025
-					)
-					, {glyphs, phase}
-				)
-			).toBe(true);
+		};
+		await seek(.54);
+		await expect.poll(() => page.evaluate(() => window.checkpointDraws.some(
+			([,clock,,place,count]) => count === 16 && clock === 1 && Math.abs(place-.42)<.025
+		))).toBe(true);
+		await seek(4.20);
+		await expect(banner).toHaveText(place === 'first' ? / 1st$/ : / 2nd$/);
+		if(place === 'first') {
+			// The finish holds through 4.24 s. Its replacement uses one line with six inked large glyphs.
+			for(const [time,opacity] of [[4.40,1],[4.69,0],[4.85,1],[5.01,0],[5.17,1]]) {
+				await seek(time);
+				await expect(banner).toHaveText('YOU WIN');
+				await expect.poll(() => page.evaluate(({time,opacity}) => window.checkpointDraws.some(
+					([,reveal,alpha,,count]) => count === 6 && alpha === opacity &&
+						(time === 4.40 ? Math.abs(reveal-.5)<.025 : reveal === 1)
+				),{time,opacity})).toBe(true);
+			}
+			await page.emulateMedia({reducedMotion:'reduce'});
+			await seek(4.69);
+			await expect.poll(() => page.evaluate(() => window.checkpointDraws.some(
+				([,reveal,alpha,,count]) => count === 6 && reveal === 1 && alpha === 1
+			))).toBe(true);
+			await page.emulateMedia({reducedMotion:'no-preference'});
+		} else {
+			await seek(4.40);
+			await expect(banner).toHaveText('');
 		}
+		await seek(8.4);
+		await expect(banner).toHaveText('');
 
 		await view.evaluate(el => el.terrainSandboxDebug.action('demo-stop'));
 		await expect.poll(async() => (await status(page)).demo.playhead).toBeNull();

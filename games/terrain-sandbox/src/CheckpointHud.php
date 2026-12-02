@@ -210,6 +210,7 @@ GLSL);
 		$seconds = isset($split['seconds']) ? (float)$split['seconds'] : null;
 		$numeral = $split['numeral'] ?? null;
 		$go = $split['title'] === 'GO!';
+		$word = $go || $split['title'] === 'YOU WIN';
 		if($this->seconds !== $seconds || $this->numeral !== $numeral || $this->title !== $split['title']
 			|| $this->caption !== ($split['caption'] ?? '') || $this->place !== ($split['place'] ?? null)) {
 			$width = $this->width; $height = $this->height;
@@ -221,10 +222,11 @@ GLSL);
 			$titleHeight = max(16.,min(32.,.035*$height));
 			$gap = max(2.,min(6.,.005*$height));
 			$clockHeight = max(28.,min(66.,.068*$height));
-			$bytes = $go ? '' : $this->line($this->title,$y,$titleHeight,0);
-			$y += $titleHeight+$gap;
-			if($go || $numeral !== null || $seconds !== null) {
-				$value = $seconds !== null ? self::clock($seconds) : ($go ? $this->title : (string)$numeral);
+			$bytes = $word ? '' : $this->line($this->title,$y,$titleHeight,0);
+			// GO! takes the digit's place. The win message takes the place of the whole finish readout.
+			if($this->title !== 'YOU WIN') $y += $titleHeight+$gap;
+			if($word || $numeral !== null || $seconds !== null) {
+				$value = $seconds !== null ? self::clock($seconds) : ($word ? $this->title : (string)$numeral);
 				$bytes .= $this->line($value,$y,$clockHeight,1);
 				$y += $clockHeight+$gap;
 			}
@@ -239,10 +241,16 @@ GLSL);
 			$this->instances = intdiv(strlen($bytes),44);
 		}
 		$age = $split['age'];
-		if($split['startSignal'] ?? false) {
-			// Three bright beats in the first second of racing. Keep the word steady with reduced motion.
-			$visible = !$go || $reducedMotion || ((int)floor($age*5.+1e-8) % 2 === 0);
-			glUniform4f($this->program->location('checkpointPhase'),1.,1.,$visible ? 1. : 0.,1.);
+		if($word) {
+			// Reveal once, then blink off twice for three bright beats; the last stays readable until expiry.
+			$beat = min(4,(int)floor(max(0.,$age-.24)/.16));
+			glUniform4f($this->program->location('checkpointPhase'),1.,
+				$reducedMotion ? 1. : min(1.,$age/self::CLOCK_WIPE), $reducedMotion || $beat%2===0 ? 1. : 0.,1.);
+		} elseif($numeral !== null) {
+			$first = $numeral === 3;
+			glUniform4f($this->program->location('checkpointPhase'),
+				$reducedMotion || !$first ? 1. : min(1.,$age/self::LABEL_WIPE),
+				$reducedMotion ? 1. : max(0.,min(1.,($age-($first ? self::CLOCK_START : 0.))/self::CLOCK_WIPE)),1.,1.);
 		} else {
 			$flashAge = $age - (self::duration($this->caption !== '',$this->place !== null)-4.);
 			$dim = !$reducedMotion && $flashAge >= .52 && $flashAge < 1.32 && fmod($flashAge-.52,.4) < .16;

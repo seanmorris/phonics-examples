@@ -150,7 +150,8 @@ final class DemoEvents
 		}
 		// Older recordings also stored the placing at intermediate gates.
 		if($key==='duelPlace') return in_array($v,[null,1,2],true);
-		if($key==='duelClock') return $v===null || (is_array($v) && count($v)===4
+		if($key==='duelClock') return $v===null || (is_array($v)
+			&& (count($v)===4 || (count($v)===5 && self::vector([$v['green'] ?? null],1)))
 			&& self::vector([$v['time'] ?? null],1) && $v['time']>=0.
 			&& is_int($v['lap'] ?? null) && $v['lap']>=1 && is_int($v['laps'] ?? null) && $v['laps']>=0
 			&& in_array($v['standing'] ?? null,['READY 3','READY 2','READY 1','GO','POS 1 OF 2','POS 2 OF 2','YOU WIN','CPU WINS','TIE','CPU DNF'],true));

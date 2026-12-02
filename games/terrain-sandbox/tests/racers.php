@@ -509,9 +509,20 @@ foreach([$a,$b] as $pose) {
 	}
 }
 check($duel->checkpointReadout()['numeral']===3,'The grid opens with a large three.');
+$gridTape=new TerrainSandbox\DemoTape;
+$gridTape->start($duel);
 check(hypot($a['x']-$b['x'],$a['z']-$b['z']) >= 2*Car::BODY_HALF_WIDTH,'Grid lanes clear both bodies.');
 $duel->input(['keys'=>['KeyW'=>true]],1/60,1.);
-for($i=0;$i<60;$i++) $duel->step(1/60);
+for($i=0;$i<60;$i++) {
+	$duel->step(1/60);
+	$gridTape->capture($duel);
+}
+$gridTape->finish();
+$gridFrame=TerrainSandbox\DemoTape::import($gridTape->export())->frame(.13);
+$now=$duel->time;
+$duel->time=$gridFrame['time'];
+check(abs($duel->checkpointReadout($gridFrame['events'])['age']-.13)<1e-5,'A seek into a saved countdown restores the partial wipe.');
+$duel->time=$now;
 check($duel->checkpointReadout()['numeral']===2,'The next countdown beat replaces the numeral.');
 $act('pause');
 $time = $duel->time;
@@ -572,6 +583,16 @@ foreach([['tie',0.],['player',-.003],['cpu',.003]] as [$winner,$offset]) {
 	}
 	$now = $duel->time; $duel->time = $finishAt+$offset+.05;
 	$result = $duel->checkpointReadout();
+	check(!isset($result['caption']),'Finish time and place precede the win announcement.');
+	$finishDuration=TerrainSandbox\CheckpointHud::duration(false,true);
+	foreach([.01,.60,1.5,4.01] as $age) {
+		$duel->time=$finishAt+$offset+$finishDuration+$age;
+		$message=$duel->checkpointReadout();
+		if($winner==='player' && $age<4.) {
+			check($message['title']==='YOU WIN' && abs($message['age']-$age)<1e-6 && !isset($message['place']) && !isset($message['seconds']),
+				'The winner takes a separate screen after the finish time and place.');
+		} else check($message===null,'Ties and losses clear at the end of the result and a win eventually clears too.');
+	}
 	$duel->time = $now;
 	check($result['won']===($winner==='player') && $result['place']===($winner==='cpu' ? 2 : 1),'Only an outright first place wins a photo finish.');
 	check($duel->cpuRace()['winner']===$winner,'A photo finish uses the crossing instant inside the fixed step.');

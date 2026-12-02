@@ -48,6 +48,15 @@ final class Session
 	public Car $car;
 	public ?CircuitTrial $trial = null;
 	public ?int $trialCountdown = null;
+	private float $trialBeatAge = 0.;
+
+	public function showTrialBeat(int $beat): void
+	{
+		if($this->trialCountdown === $beat) return;
+		$this->trialCountdown = $beat;
+		$this->trialBeatAge = 0.;
+		$this->dirty = true;
+	}
 	public ?array $rivalPose = null, $spectatorPose = null;
 	private bool $trialRecover = false;
 	private ?array $searchOrigin = null;
@@ -1504,7 +1513,11 @@ final class Session
 	private function driveTrialStep(float $seconds): void
 	{
 		$trial = $this->trial;
-		if(!$trial->running || $trial->dnf !== null || $trial->race->state === 'finished') return;
+		if(!$trial->running) {
+			if($this->trialCountdown !== null) $this->trialBeatAge = min(1.,$this->trialBeatAge+$seconds);
+			return;
+		}
+		if($trial->dnf !== null || $trial->race->state === 'finished') return;
 		$before = $this->car->state();
 		$buttons = $this->pad['buttons'];
 		// The trial tape carries one steering axis. During a tumble it records the driver's roll input.
@@ -4055,7 +4068,8 @@ final class Session
 				default => 'POS '.$standing['place'].' OF 2',
 			};
 			$lap = $this->race->runningClock('car',$this->time)['lap'] ?? ($standing['playerTime'] !== null ? $this->course->laps() : 1);
-			return ['time'=>$standing['playerTime'] ?? max(0.,$this->time-$this->duel->green),'lap'=>$lap,'laps'=>$this->course->laps(),'standing'=>$label];
+			return ['time'=>$standing['playerTime'] ?? max(0.,$this->time-$this->duel->green),'lap'=>$lap,'laps'=>$this->course->laps(),'standing'=>$label]
+				+ ($standing['countdown'] > 0 || $label === 'GO' ? ['green'=>$this->duel->green] : []);
 		}
 		if($this->course->count()) {
 			if($events === null) return $this->race->runningClock($this->mode, $this->time);
@@ -4078,9 +4092,13 @@ final class Session
 	public function checkpointReadout(?array $events = null): ?array
 	{
 		$signal = $events['duelClock']['standing'] ?? '';
-		$sinceGreen = $events['duelClock']['time'] ?? 0.;
+		$remaining = isset($events['duelClock']['green']) ? $events['duelClock']['green'] - $this->time : null;
+		$sinceGreen = $remaining === null ? ($events['duelClock']['time'] ?? 0.) : max(0.,-$remaining);
 		if($events === null && $this->trial) {
-			if(!$this->trial->running && $this->trialCountdown !== null) $signal = 'READY '.$this->trialCountdown;
+			if(!$this->trial->running && $this->trialCountdown !== null) {
+				$signal = 'READY '.$this->trialCountdown;
+				$remaining = $this->trialCountdown - $this->trialBeatAge;
+			}
 			elseif($this->trial->running && $this->trial->tick < CircuitTrial::HZ) {
 				$signal = 'GO';
 				$sinceGreen = $this->trial->tick / CircuitTrial::HZ;
@@ -4091,7 +4109,11 @@ final class Session
 			$sinceGreen = max(0.,-$remaining);
 			$signal = $this->duel->holding($this->time) ? 'READY '.(int)ceil($remaining-1e-8) : ($remaining > -1. ? 'GO' : '');
 		}
-		if(str_starts_with($signal,'READY ')) return ['title'=>'READY','numeral'=>(int)substr($signal,6),'startSignal'=>true,'age'=>1.];
+		if(str_starts_with($signal,'READY ')) {
+			$digit = (int)substr($signal,6);
+			// Older tapes recorded just the digit, so show it in full when its onset is unknown.
+			return ['title'=>'READY','numeral'=>$digit,'startSignal'=>true,'age'=>$remaining === null ? 1. : max(0.,min(1.,$digit-$remaining))];
+		}
 		if($signal === 'GO') return ['title'=>'GO!','startSignal'=>true,'age'=>$sinceGreen];
 		$finalLap = false;
 		$caption = '';
@@ -4126,7 +4148,6 @@ final class Session
 					$standing = $duelClock['standing'];
 					$place = $standing === 'CPU WINS' ? 2 : 1;
 					$won = in_array($standing,['YOU WIN','CPU DNF'],true);
-					if($won) $caption = 'YOU WIN';
 				}
 			}
 		} else {
@@ -4142,7 +4163,13 @@ final class Session
 			$seconds = $split['seconds'];
 		}
 		$age = $this->time - $at;
-		if($age < 0. || $age >= CheckpointHud::duration($caption !== '',$place !== null)) return null;
+		$duration = CheckpointHud::duration($caption !== '',$place !== null);
+		if($age < 0.) return null;
+		if($age >= $duration) {
+			if($won && $age < $duration + CheckpointHud::duration(false,false))
+				return ['title'=>'YOU WIN','age'=>$age-$duration];
+			return null;
+		}
 		$result = ['title'=>$title, 'seconds'=>$seconds, 'age'=>$age, 'finalLap'=>$finalLap];
 		if($caption !== '') $result['caption'] = $caption;
 		return $place === null ? $result : $result+['place'=>$place,'won'=>$won];

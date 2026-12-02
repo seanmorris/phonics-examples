@@ -225,8 +225,7 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	$online->update($input['onlineCommand'] ?? null);
 	if($online->verifying() && $verificationTimer === null) $verificationTimer = $window->setInterval($advanceVerification,10);
 	if($session->trial !== null && !$session->trial->running && in_array($input['onlineCountdown'] ?? null,[1,2,3],true)) {
-		$session->trialCountdown = $input['onlineCountdown'];
-		$session->dirty = true;
+		$session->showTrialBeat($input['onlineCountdown']);
 	}
 	if($session->trial !== null && isset($input['onlineFollow']) && count($input['onlineFollow']) === 6) {
 		$session->spectatorPose = array_combine(['x','y','z','yaw','pitch','roll'],$input['onlineFollow']);
@@ -627,9 +626,10 @@ $engine->start(
 		$captureChart = $chartKey !== null && $chartKey !== $editor->captured;
 		$dirty = $dirty || $captureChart || $journeyAtlas->needsChart;
 		$clock = $session->runningClock($sample === null ? null : $events);
-		static $lastClock = null;
-		if($clock !== $lastClock) $dirty = true;
-		$lastClock = $clock;
+		$split = $session->checkpointReadout($sample === null ? null : $events);
+		static $lastClock = null, $lastSplit = null;
+		if($clock !== $lastClock || $split !== $lastSplit) $dirty = true;
+		$lastClock = $clock; $lastSplit = $split;
 		$now = microtime(true);
 		if($dirty)
 		{
@@ -679,7 +679,6 @@ $engine->start(
 			}
 			foreach($visibleSites as $site) ($beacon ??= new DeliveryBeacon)->smoke($site,$viewCamera,$width,$height,$session->time);
 			if($lightSources) ($flightLights ??= new FlightLights)->draw($lightSources,$viewCamera,$width,$height,$session->time,$session->atmosphere->uniforms()['nightVisibility']);
-			$split = $session->checkpointReadout($sample === null ? null : $events);
 			if($target !== null && !($split['startSignal'] ?? false)) ($arrow ??= new NavigationArrow)->draw($target,$arrowBearing,$viewCamera,$width,$height);
 			$jet = $session->mode === 'jet';
 			$car = $session->mode === 'car';
@@ -768,7 +767,6 @@ $engine->start(
 				$status['journeyNetwork'] = $lastJourneyPlan === null ? null
 					: ['plan'=>$lastJourneyPlan,'nodes'=>$session->journeyNodes()];
 			}
-			$split = $session->checkpointReadout($sample === null ? null : $events);
 			if($split !== null)
 				$status['checkpointAnnouncement'] = $split['title']
 					. (isset($split['numeral']) ? ' '.$split['numeral'] : '')

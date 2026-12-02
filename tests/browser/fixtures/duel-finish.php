@@ -35,7 +35,7 @@ foreach($gates as $i=>$g) {
 }
 $game->time=$at;
 $game->demo->start($game);
-$game->time+=5.;
+$game->time+=9.;
 $game->demo->capture($game,true);
 $game->demo->finish();
 echo $game->demo->export();

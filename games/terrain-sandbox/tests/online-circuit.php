@@ -29,9 +29,9 @@ check($local->raceSpec(2)['laps']===2 && $local->course->laps()===0,'A finite co
 $local->driveTrial($spec);
 check($local->checkpointReadout()===null,'A prepared online grid waits for its shared start signal.');
 foreach([3,2,1] as $number) {
-	$local->trialCountdown=$number;
+	$local->showTrialBeat($number);
 	$local->step(1/60);
-	check($local->trial->tick===0 && $local->checkpointReadout()['numeral']===$number,'The shared beat updates the HUD while the trial is stationary.');
+	check($local->trial->tick===0 && $local->checkpointReadout()['numeral']===$number && abs($local->checkpointReadout()['age']-1/60)<1e-8,'The shared beat updates the HUD while the trial is stationary.');
 }
 $local->trial->running=true;
 check($local->checkpointReadout()['title']==='GO!','The shared green starts the trial.');
