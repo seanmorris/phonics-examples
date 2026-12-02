@@ -327,6 +327,18 @@ Landscape files save the applied variant and both available water levels, so you
 
 The sandbox reads gamepads that the browser maps to the standard layout, such as Xbox and PlayStation controllers. Browsers report a pad only after you press one of its buttons with the page open. Outside the F5, the D-pad chooses your vehicle: up for the jet, left for the car, right for the watercraft and down for free flight. **Start** pauses, **Back + Y** resets a race and **X** switches the car headlights or fires the F5’s Vulcan. The gamepad keeps working while a panel control has focus, and stops while the page is in the background.
 
+## Start from the front menu
+
+Add `?menu` to the sandbox's address to open on the Cruisin PHP title screen instead of the Lab. Press any key or button, or tap, to reach the main menu.
+
+- **Single Player** offers **Circuit** or **Journey**, then a screen with the car and the track. The car turns on its stand. The track panel first shows a relief model with the road drawn on it. Once the selector has rested on a track for a moment, the panel changes to a live view from 6 ft above the road's centerline, travelling along it at 100 mph. A journey flies the highway of its first landscape. Loading the track for this view holds the menu for about a second. With reduced motion set in your system, the panel keeps the relief model. On a circuit you also choose the number of laps and an easy, normal or hard CPU rival, or no rival to race the clock. **Start race** loads the track and puts the cars on the grid. Each track ships as a saved landscape with its road already surveyed, so nothing is searched for at the start, and a track the panel is already flying over is not loaded again. On the desktop it was measured on, a solo run or a journey then started in under a second. A CPU rival adds the time it takes to work out its racing line, about 7 seconds on the 11.6-mile canyon circuit. If a track's save cannot be read, the game builds the landscape and surveys the circuit instead, and the loading screen names each step.
+- **Multiplayer** opens the race lobby described in [Race another driver](online-racing.md). The menu steps aside when a race agreed there begins.
+- **Landscape Lab** leaves the menu for the sandbox described on this page.
+
+Move with the arrow keys or **W/S**, the D-pad or the left stick. Left and right change the car, track, laps and rival. Choose with **Enter**, **Space** or the lowest face button, and go back with **Escape** or the right face button. You can also point at a row and click or tap it. Clicking either end of a selector changes its value. The hints along the bottom show keys or pad buttons, whichever you used last.
+
+Opened this way, the pause menu gains a **Main menu** row, which asks first because it ends the race in progress.
+
 ## Pause menu
 
 Press **Escape**, press **Start** on a gamepad, or choose **Pause menu** in the Lab’s **Settings** area to open the pause menu. The world freezes and the Lab stays as you left it. Editing a Lab control returns you to the editor with the world still paused. Choose **Resume**, or press Escape, Start or **B** again, to carry on. Choose **Screenshot view** to hide the pause menu and Landscape Lab. The scene stays frozen with its usual HUD, including vehicle instruments and race guidance. Take a screenshot with your usual shortcut. Press **Escape** or **B**, or tap the scene, to return to the pause menu. **Start** resumes play directly.

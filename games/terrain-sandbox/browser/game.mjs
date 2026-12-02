@@ -1749,6 +1749,26 @@ export function activate({module, canvas, session, services})
 			return fullscreen.error ? 'Press Enter or tap' : 'Off';
 		}
 
+		// The front menu is drawn in the canvas. It shows when the address asks for it, hides the page's own panels
+		// while it is up, and has its focused row read out from here.
+		if(command === 'front-menu') return new URL(location.href).searchParams.has('menu');
+
+		if(command === 'front-menu:on' || command === 'front-menu:off')
+		{
+			frame.classList.toggle('terrain-front-menu', command === 'front-menu:on');
+
+			if(command === 'front-menu:off') menuLive.textContent = '';
+
+			return;
+		}
+
+		if(command.startsWith('announce:'))
+		{
+			menuLive.textContent = command.slice(9);
+
+			return;
+		}
+
 		if(command === 'fullscreen') void toggleFullscreen();
 		else if(command === 'lab') panel.open = true;
 		else if(command === 'online') void module.terrainRaceLobby?.();
@@ -2155,7 +2175,11 @@ export function activate({module, canvas, session, services})
 				? 'Screenshot view. Escape, B or a tap returns to the pause menu.'
 				: state.menuRow ? state.menuRow.page + ': ' + state.menuRow.label : '';
 
-			if(menuLive.textContent !== menuRow) menuLive.textContent = menuRow;
+			// While the front menu is up it speaks for itself through the page bridge.
+			if(!frame.classList.contains('terrain-front-menu') && menuLive.textContent !== menuRow)
+			{
+				menuLive.textContent = menuRow;
+			}
 
 			frame.classList.toggle('terrain-menu-open', Boolean(state.menu));
 			frame.classList.toggle('terrain-screenshot-view', Boolean(state.screenshotView));
@@ -3793,6 +3817,7 @@ function markup(journeyMarkup, grassMarkup)
 	.terrain-menu-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 
 	.terrain-menu-open:not(.terrain-screenshot-view) .terrain-stage{right:var(--lab-room,0px);top:var(--menu-top,0px)}
+	.terrain-front-menu :is(.terrain-panel,.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-credit-space),
 	.terrain-screenshot-view .terrain-panel,
 	.terrain-menu-open:not(.terrain-screenshot-view) :is(.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-credit-space){visibility:hidden}
 	.lab-music{flex:none;display:flex;align-items:center;gap:3px}

@@ -1,0 +1,596 @@
+<?php
+declare(strict_types=1);
+namespace TerrainSandbox;
+
+use Phonics\Engine;
+
+/**
+ * The front menu: the title, then Single Player, Multiplayer or the Landscape Lab. Single Player chooses a circuit
+ * or a journey, then a car and a track, and starts the race. Multiplayer opens the race lobby.
+ *
+ * It covers the canvas while it shows. Up and down move between rows, left and right change a row's value, and a
+ * pointer can hover and press. Starting a race hands the choices to MenuLaunch, and the menu shows a loading
+ * screen over the world until the cars are placed.
+ */
+final class FrontMenu
+{
+	private const LAPS = [1, 2, 3, 5];
+	/** CPU pace by session name, with the label each shows. The empty name races the clock alone. */
+	private const RIVALS = ['easy' => 'EASY RIVAL', 'normal' => 'NORMAL RIVAL', 'hard' => 'HARD RIVAL', '' => 'NO RIVAL'];
+	/** Short names for the selector. A car without one shows its catalog name. */
+	private const SHORT = ['testarossa' => 'TESTAROSSA', 'jaguar-xj220' => 'XJ220', 'mclaren-f1' => 'MCLAREN F1', 'srt-viper' => 'VIPER GTS',
+		'mustang-gt' => 'MUSTANG GT', 'supra-a80' => 'SUPRA'];
+	private const SCREENS = [
+		'main' => ['banner' => 'MAIN MENU', 'back' => 'title', 'items' => [
+			['label' => 'SINGLE PLAYER', 'note' => ['RACE THE COMPUTER OR THE CLOCK', 'ON A CIRCUIT OR A JOURNEY'], 'go' => 'single'],
+			['label' => 'MULTIPLAYER', 'note' => ['RACE ANOTHER DRIVER ONLINE', 'THROUGH THE RACE LOBBY'], 'go' => 'lobby'],
+			['label' => 'LANDSCAPE LAB', 'note' => ['FLY AND DRIVE AND RESHAPE', 'THE LAND AS YOU LIKE'], 'go' => 'lab', 'small' => true],
+		]],
+		'single' => ['banner' => 'SINGLE PLAYER', 'back' => 'main', 'items' => [
+			['label' => 'CIRCUIT', 'note' => ['LAPS OF A CLOSED ROAD', 'AGAINST A COMPUTER DRIVER'], 'go' => 'select', 'event' => 'circuit'],
+			['label' => 'JOURNEY', 'note' => ['ONE LONG HIGHWAY', 'ACROSS JOINED LANDSCAPES'], 'go' => 'select', 'event' => 'journey'],
+		]],
+		'lobby' => ['banner' => 'MULTIPLAYER', 'back' => 'main', 'items' => [
+			['label' => 'OPEN THE LOBBY', 'note' => ['FIND A DRIVER AND AGREE A CIRCUIT', 'THE RACE STARTS FROM THE LOBBY'], 'go' => 'online'],
+			['label' => 'BACK', 'note' => ['RETURN TO THE MAIN MENU'], 'go' => 'back', 'small' => true],
+		]],
+	];
+	/** The two picture panels on the selection screen, and the header strip and inset of their pictures. */
+	private const CAR_PANEL = ['x' => 375., 'y' => 269., 'w' => 674., 'h' => 320.], TRACK_PANEL = ['x' => 982.5, 'y' => 269., 'w' => 519., 'h' => 320.];
+	private const HEAD = 34., INSET = 7.;
+	/** Frames of the world drawn behind the loading screen after the cars are placed, so the land is there when it lifts. */
+	private const SETTLE = 24;
+	/** Whether the menu covers the canvas. */
+	public bool $shown = false;
+	private string $screen = 'title', $event = 'circuit', $message = '', $announced = '', $theme = 'keyboard';
+	private int $focus = 0, $car = 0, $track = 0, $route = 0, $laps = 2, $rival = 1;
+	private float $clock = 0., $entered = 0., $flash = -10., $wash = 0., $side = 0.;
+	private bool $reduced = false;
+	/** When each selector last changed and which way, for its arrow's nudge. */
+	private array $nudge = [];
+	/** Held buttons by name with when they went down and how often they have repeated. */
+	private array $held = [];
+	/** Buttons that were down when the menu opened, ignored until let go, or null before the first look. */
+	private ?array $blocked = null;
+	/** Rows the pointer can reach, as drawn last frame. */
+	private array $hits = [];
+	private array $size = [1280, 720];
+	private array $cars = [], $tracks;
+	/** Inputs for the session and a car choice for the app, taken once each. */
+	private array $pending = [];
+	private ?string $chosenCar = null;
+	private ?MenuLaunch $launch = null;
+	private int $settle = 0;
+	private ?MenuArt $art = null;
+	private ?MenuModels $models = null;
+	/** @var callable(string): mixed The page: 'online', 'lab', 'front-menu:on', 'front-menu:off' and 'announce:…'. */
+	private $page;
+
+	/**
+	 * @param callable(string): mixed $page Page bridge for the lobby, the Lab and announcements.
+	 * @param array<string, array> $catalog The car catalog from assets/vehicles/cars.json.
+	 */
+	public function __construct(mixed $page, array $catalog)
+	{
+		$this->page = $page;
+		$this->tracks = json_decode(file_get_contents(dirname(__DIR__) . '/assets/menu/tracks.json'), true, flags: JSON_THROW_ON_ERROR);
+
+		foreach($catalog as $id => $car)
+		{
+			$full = strtoupper((string)($car['name'] ?? $id));
+			// The name as the catalog writes it is what a screen reader hears.
+			$this->cars[] = ['id' => $id, 'name' => self::SHORT[$id] ?? $full, 'full' => $full, 'said' => (string)($car['name'] ?? $id),
+				'by' => isset($car['author']) ? strtoupper($car['author']) : null];
+		}
+	}
+
+	/**
+	 * Show the menu over the canvas and freeze the world behind it.
+	 * @param string $screen 'title' when the game opens, 'main' when coming back from a race.
+	 */
+	public function open(Session $session, string $screen = 'title'): void
+	{
+		$this->shown = true;
+		$this->launch = null;
+		$this->blocked = null;
+		$this->held = [];
+		$session->paused = true;
+		$this->go($screen);
+		($this->page)('front-menu:on');
+	}
+
+	private function hide(): void
+	{
+		$this->shown = false;
+		$this->announced = '';
+		($this->page)('front-menu:off');
+	}
+
+	/** Leave the menu for the sandbox as it stands, as when the menu cannot draw. */
+	public function close(Session $session): void
+	{
+		$this->launch = null;
+		$session->paused = false;
+		$this->hide();
+	}
+
+	/** Whether a race is being set up behind the loading screen. */
+	public function launching(): bool { return $this->launch !== null; }
+
+	/** The session refused a step of the launch. */
+	public function rejected(string $reason): void { $this->launch?->rejected($reason); }
+
+	/** Whether the menu hides everything behind it and nothing there needs drawing. */
+	public function covers(): bool { return $this->shown && !($this->launch?->world ?? false); }
+
+	/** Inputs chosen in the menu, for the session. Each is returned once. */
+	public function takePending(): array
+	{
+		[$pending, $this->pending] = [$this->pending, []];
+
+		return $pending;
+	}
+
+	/** The car chosen when a race started, for the app to load. Returned once. */
+	public function takeCar(): ?string
+	{
+		[$car, $this->chosenCar] = [$this->chosenCar, null];
+
+		return $car;
+	}
+
+	private function go(string $screen, int $focus = 0): void
+	{
+		$this->screen = $screen;
+		$this->focus = max(0, min($focus, count($this->rows()) - 1));
+		$this->entered = $this->clock;
+	}
+
+	/** The rows of the current screen: menu items, or the selection screen's selectors by name. */
+	private function rows(): array
+	{
+		if($this->screen === 'select')
+			return $this->event === 'journey' ? ['car', 'track', 'start'] : ['car', 'track', 'laps', 'rival', 'start'];
+
+		return self::SCREENS[$this->screen]['items'] ?? [];
+	}
+
+	private function move(int $by): void
+	{
+		$count = count($this->rows());
+		if($count) $this->focus = ($this->focus + $by + $count) % $count;
+	}
+
+	/** Step the focused selector's value. */
+	private function change(int $by): void
+	{
+		if($this->screen !== 'select') return;
+		$row = $this->rows()[$this->focus];
+		$wrap = static fn(int $value, int $count): int => ($value + $by + $count) % $count;
+		match($row) {
+			'car' => $this->car = $wrap($this->car, count($this->cars)),
+			'track' => $this->event === 'journey' ? $this->route = $wrap($this->route, count($this->tracks['journeys']))
+				: $this->track = $wrap($this->track, count($this->tracks['circuits'])),
+			'laps' => $this->laps = $wrap($this->laps, count(self::LAPS)),
+			'rival' => $this->rival = $wrap($this->rival, count(self::RIVALS)),
+			default => null,
+		};
+		if($row !== 'start') $this->nudge[$row] = [$by, $this->clock];
+	}
+
+	private function confirm(Session $session): void
+	{
+		if($this->screen === 'title') { $this->go('main'); return; }
+		$row = $this->rows()[$this->focus] ?? null;
+
+		if($this->screen === 'select')
+		{
+			if($row !== 'start') { $this->move(1); return; }
+			$this->chosenCar = $this->cars[$this->car]['id'];
+			$rival = array_keys(self::RIVALS)[$this->rival];
+			$track = $this->choice();
+			// A track that ships with a save loads its surveyed road instead of surveying again.
+			$save = isset($track['save']) ? ['save' => dirname(__DIR__) . '/assets/menu/' . $track['save']] : [];
+			$this->launch = new MenuLaunch($save + ($this->event === 'journey'
+				? ['event' => 'journey'] + array_intersect_key($track, ['west' => 1, 'destinations' => 1])
+				: ['event' => 'circuit', 'preset' => $track['preset'], 'laps' => self::LAPS[$this->laps], 'rival' => $rival === '' ? null : $rival]));
+			$this->settle = self::SETTLE;
+			$this->message = '';
+			$session->paused = false;
+			$this->go('loading');
+
+			return;
+		}
+
+		if(isset($row['event'])) $this->event = $row['event'];
+
+		switch($row['go'] ?? null)
+		{
+			case 'lab':
+				// The sandbox as it always was, with the Lab open beside it.
+				$session->paused = false;
+				$this->hide();
+				($this->page)('lab');
+				break;
+			case 'lobby': $this->go('lobby'); ($this->page)('online'); break;
+			case 'online': ($this->page)('online'); break;
+			case 'back': $this->back(); break;
+			case null: break;
+			default: $this->go($row['go']);
+		}
+	}
+
+	private function back(): void
+	{
+		$from = $this->screen;
+		$to = $from === 'select' ? 'single' : (self::SCREENS[$from]['back'] ?? null);
+		if($to === null) return;
+		// Return to the row that led here.
+		$this->go($to, match(true) { $from === 'lobby' => 1, $from === 'select' && $this->event === 'journey' => 1, default => 0 });
+	}
+
+	/**
+	 * Read the keys, pad and pointer, and move the launch on.
+	 * @param array $pad The page's pad as menu buttons: up, down, left, right, confirm, back.
+	 * @return bool Whether the canvas needs drawing again, which is always while the menu shows.
+	 */
+	public function update(Engine $engine, Session $session, float $elapsed, array $pad = []): bool
+	{
+		if(!$this->shown) return false;
+		$dt = min(.25, max(0., $elapsed));
+		$this->clock += $dt;
+		$frame = $engine->input->uiFrame(false, true);
+		$this->theme = (string)($frame['theme'] ?? 'keyboard');
+
+		if($this->launch !== null)
+		{
+			$packet = $this->launch->advance($session, $dt);
+			if($packet !== null) $this->pending[] = $packet;
+
+			if($this->launch->done)
+			{
+				// The cars are placed. The screen lifts once the scene has drawn the land a few times.
+				if($this->settle <= 0) { $this->launch = null; $this->hide(); }
+			}
+			elseif($this->launch->error !== null)
+			{
+				$this->message = $this->launch->error;
+				$this->flash = $this->clock;
+				$this->launch = null;
+				// Back on the selection screen with Start focused, where the reason shows.
+				$this->go('select', 99);
+				$session->paused = true;
+			}
+
+			return true;
+		}
+
+		// A race agreed in the lobby starts without the menu.
+		if($session->trial !== null) { $session->paused = false; $this->hide(); return true; }
+		$down = [];
+		foreach(['up', 'down', 'left', 'right', 'confirm', 'back'] as $i => $name)
+			if(!empty($frame['buttons'][$name]) || (is_numeric($pad[$i] ?? null) && $pad[$i] >= .5)) $down[$name] = true;
+		// A button that opened the menu must be let go before it counts here.
+		$this->blocked = array_intersect_key($this->blocked ?? $down, $down);
+		$pressed = [];
+
+		foreach(array_diff_key($down, $this->blocked) as $name => $_)
+		{
+			$held = $this->held[$name] ?? null;
+			$repeats = !in_array($name, ['confirm', 'back'], true);
+			if($held === null || ($repeats && $this->clock - $held[0] > ($held[1] ? .13 : .38)))
+			{
+				$this->held[$name] = [$this->clock, $held === null ? 0 : $held[1] + 1];
+				$pressed[] = $name;
+			}
+		}
+
+		$this->held = array_intersect_key($this->held, $down);
+		$anyKey = false;
+
+		foreach($frame['events'] as $event)
+		{
+			if(($event['type'] ?? '') === 'key' && !($event['repeat'] ?? false)) $anyKey = true;
+			if(($event['type'] ?? '') !== 'pointer') continue;
+			// Canvas pixels to the menu's page.
+			$scale = min($this->size[0] / MenuArt::WIDTH, $this->size[1] / MenuArt::HEIGHT);
+			$x = ($event['x'] - ($this->size[0] - MenuArt::WIDTH * $scale) / 2) / $scale;
+			$y = ($event['y'] - ($this->size[1] - MenuArt::HEIGHT * $scale) / 2) / $scale;
+			$press = ($event['action'] ?? '') === 'down';
+			if($this->screen === 'title') { if($press) $pressed[] = 'confirm'; continue; }
+
+			foreach($this->hits as $hit)
+			{
+				if(abs($x - $hit['x']) > $hit['w'] / 2 || abs($y - $hit['y']) > $hit['h'] / 2) continue;
+				$this->focus = $hit['index'];
+				// A press on either end of a selector changes its value. Anywhere else chooses the row.
+				if($press && $hit['selector'] && abs($x - $hit['x']) > $hit['w'] * .22) $this->change($x > $hit['x'] ? 1 : -1);
+				elseif($press) $pressed[] = 'confirm';
+				break;
+			}
+		}
+
+		if($this->screen === 'title' && ($anyKey || $pressed)) $pressed = ['confirm'];
+
+		foreach(array_unique($pressed) as $name)
+		{
+			match($name) {
+				'up' => $this->move(-1), 'down' => $this->move(1), 'left' => $this->change(-1), 'right' => $this->change(1),
+				'confirm' => $this->confirm($session), 'back' => $this->back(),
+			};
+			if(!$this->shown) { $engine->input->suppressHeldUi(); break; }
+		}
+
+		$this->announce();
+
+		return true;
+	}
+
+	/** Tell the page what is focused, for a screen reader. The canvas has no text of its own. */
+	private function announce(): void
+	{
+		if(!$this->shown) return;
+		$row = $this->rows()[$this->focus] ?? null;
+		$text = match(true) {
+			$this->screen === 'title' => 'Cruisin PHP. Press any key to start.',
+			$this->screen === 'loading' => 'Loading.',
+			$this->screen === 'select' => match($row) {
+				'car' => 'Car: ' . $this->cars[$this->car]['said'],
+				'track' => ($this->event === 'journey' ? 'Route: ' : 'Track: ') . ucwords(strtolower($this->choice()['name'])),
+				'laps' => 'Laps: ' . self::LAPS[$this->laps], 'rival' => ucfirst(strtolower(array_values(self::RIVALS)[$this->rival])),
+				default => $this->event === 'journey' ? 'Start journey' : 'Start race' },
+			default => ucwords(strtolower((self::SCREENS[$this->screen]['banner'] ?? '') . ': ' . ($row['label'] ?? ''))),
+		};
+		if($text === $this->announced) return;
+		$this->announced = $text;
+		($this->page)('announce:' . $text);
+	}
+
+	/** The chosen circuit, or the chosen journey on the journey screen. */
+	private function choice(): array
+	{
+		return $this->event === 'journey' ? $this->tracks['journeys'][$this->route] : $this->tracks['circuits'][$this->track];
+	}
+
+	/** How far a part of the current screen has come in, 0 to 1, with later parts a little behind. */
+	private function appear(float $order): float
+	{
+		if($this->reduced) return 1.;
+		$t = max(0., min(1., ($this->clock - $this->entered - $order * .035) / .26));
+
+		return 1 - (1 - $t) ** 3;
+	}
+
+	/** Queue a box that slides in from the right as it appears. */
+	private function box(array $box, float $k = 1.): void
+	{
+		$this->art->box(['x' => $box['x'] + (1 - $k) * 44, 'alpha' => $k * ($box['alpha'] ?? 1.)] + $box);
+	}
+
+	private function shape(int $kind, float $x, float $y, float $w, float $h, float $k = 1., array $options = []): void
+	{
+		$this->art->shape($kind, $x + (1 - $k) * 44, $y, $w, $h, ['alpha' => $k * ($options['alpha'] ?? 1.)] + $options);
+	}
+
+	private function text(string $text, float $x, float $y, float $size, float $k = 1., array $options = []): void
+	{
+		$this->art->text($text, $x + (1 - $k) * 44, $y, $size, ['alpha' => $k * ($options['alpha'] ?? 1.)] + $options);
+	}
+
+	/**
+	 * A slanted button, red while focused and navy otherwise.
+	 * @param array $o x, y, w, h and label, with any of: index (its row, for the pointer), id, focused, selector
+	 *        (arrows at both ends), chevrons, size, k, border, radius.
+	 */
+	private function button(array $o): void
+	{
+		$focused = $o['focused'] ?? false; $k = $o['k'] ?? 1.; [$x, $y, $w, $h] = [$o['x'], $o['y'], $o['w'], $o['h']];
+		$pulse = $focused && !$this->reduced ? 1 + .02 * sin($this->clock * 5) : 1.;
+		$this->box(['x' => $x, 'y' => $y, 'w' => $w * $pulse, 'h' => $h, 'fill' => $focused ? MenuArt::RED : MenuArt::NAVY, 'focus' => $focused ? 1. : 0.,
+			'border' => $o['border'] ?? 6., 'radius' => $o['radius'] ?? 11.,
+			'glints' => $w > 380 ? [[.27, -1, $focused ? 62 : 44, $focused ? 1. : .5], [.76, -1, 40, $focused ? .8 : .4], [.32, 1, 50, $focused ? .9 : .45], [.70, 1, 40, $focused ? .7 : .3]]
+				: [[.62, -1, $focused ? 40 : 28, $focused ? .9 : .45], [.36, 1, 30, $focused ? .7 : .35]]], $k);
+		if(isset($o['index'])) $this->hits[] = ['index' => $o['index'], 'x' => $x, 'y' => $y, 'w' => $w, 'h' => $h, 'selector' => $o['selector'] ?? false];
+		$nudge = $this->nudge[$o['id'] ?? ''] ?? null;
+		$push = $nudge && !$this->reduced ? max(0., 1 - ($this->clock - $nudge[1]) / .18) : 0.;
+
+		if($o['selector'] ?? false) foreach([-1, 1] as $dir)
+		{
+			$size = $h * .42 * ($focused ? 1.1 : 1.);
+			$this->shape(MenuArt::TRIANGLE, $x + $dir * ($w / 2 - $h * ($h < 40 ? .85 : .95)) + ($push && $nudge[0] === $dir ? $dir * $push * 6 : 0), $y,
+				$size * 1.1, $size * 1.5, $k, ['dir' => (float)$dir, 'alpha' => $focused ? 1. : .8]);
+		}
+
+		$size = $o['size'] ?? $h * .5; $marks = !empty($o['chevrons']);
+		$mark = $marks ? $size * 1.25 : 0.; $gap = $marks ? $size * .45 : 0.;
+		if($marks) $this->shape(MenuArt::CHEVRONS, $x - ($this->art->measure($o['label'], $size) + $gap) / 2, $y, $mark, $size * .82, $k);
+		$this->text($o['label'], $x + ($mark + $gap) / 2, $y, $size, $k, ['alpha' => $focused ? 1. : .94]);
+	}
+
+	/** The small logo, the two rules across the page and the banner naming the screen. */
+	private function header(string $banner): void
+	{
+		$k = $this->appear(0);
+		$this->art->picture('logo', 56 - (1 - $k) * 30, 9, 226, $k);
+		$this->box(['x' => 640., 'y' => 102., 'w' => 1248., 'h' => 3.2, 'kind' => MenuArt::RULE, 'fill' => MenuArt::CLEAR, 'border' => 3.2, 'fade' => .12, 'shadow' => 0.,
+			'glints' => [[.11, 0, 70, .7], [.52, 0, 90, .8], [.84, 0, 60, .6]], 'alpha' => $k]);
+		$this->box(['x' => 640., 'y' => 662., 'w' => 1248., 'h' => 3.2, 'kind' => MenuArt::RULE, 'fill' => MenuArt::CLEAR, 'border' => 3.2, 'fade' => .12, 'shadow' => 0.,
+			'glints' => [[.2, 0, 60, .6], [.47, 0, 80, .7], [.9, 0, 60, .6]], 'alpha' => $k]);
+		$k = $this->appear(1);
+		$this->box(['x' => 966., 'y' => 51., 'w' => 532., 'h' => 64., 'fill' => MenuArt::RED, 'border' => 7., 'radius' => 12., 'glints' => [[.62, -1, 60, 1.], [.58, 1, 56, .9]]], $k);
+		$this->shape(MenuArt::CHEVRONS, 966 - ($this->art->measure($banner, 34) + 15) / 2, 51, 42, 28, $k);
+		$this->text($banner, 966 + (42 + 15) / 2, 51, 34, $k);
+	}
+
+	/** What each control does, drawn for the device in use: key caps, or a pad's cross and face buttons. */
+	private function hints(): void
+	{
+		if($this->theme === 'touch') return;
+		$k = $this->appear(8); $y = 688.; $pad = $this->theme !== 'keyboard';
+		$entries = $this->screen === 'select' ? ['move' => 'MOVE', 'change' => 'CHANGE', 'confirm' => 'SELECT', 'back' => 'BACK']
+			: ['move' => 'MOVE', 'confirm' => 'SELECT', 'back' => 'BACK'];
+		// One cross covers moving and changing on a pad.
+		if($pad && isset($entries['change'])) { unset($entries['change']); $entries['move'] = 'MOVE AND CHANGE'; }
+		$keys = ['move' => 'UP DOWN', 'change' => 'LEFT RIGHT', 'confirm' => 'ENTER', 'back' => 'ESC'];
+		$parts = [];
+		$total = -54.;
+
+		foreach($entries as $id => $label)
+		{
+			$glyph = $pad ? 30. : $this->art->measure($keys[$id], 10) + 18;
+			$parts[] = [$id, $label, $glyph];
+			$total += $glyph + 12 + $this->art->measure($label, 15) + 54;
+		}
+
+		$x = 640 - $total / 2;
+
+		foreach($parts as [$id, $label, $glyph])
+		{
+			if(!$pad)
+			{
+				$this->shape(MenuArt::KEY, $x + $glyph / 2, $y, $glyph, 23, $k);
+				$this->text($keys[$id], $x + $glyph / 2, $y, 10, $k, ['color' => [.2, .1, .26]]);
+			}
+			elseif($id === 'move') $this->shape(MenuArt::PAD, $x + 15, $y, 24, 24, $k);
+			else $this->shape(MenuArt::FACE, $x + 15, $y, 28, 28, $k, ['dir' => $id === 'confirm' ? 0. : 1.]);
+			$this->text($label, $x + $glyph + 12, $y, 15, $k, ['align' => 'left']);
+			$x += $glyph + 12 + $this->art->measure($label, 15) + 54;
+		}
+	}
+
+	/** A column of buttons on the left, with the focused one's description below. */
+	private function menuScreen(array $screen): void
+	{
+		$this->header($screen['banner']);
+		$y = count($screen['items']) === 2 ? 290. : 240.;
+
+		foreach($screen['items'] as $index => $item)
+		{
+			$focused = $this->focus === $index; $small = $item['small'] ?? false;
+			$h = $small ? 56. : 80.;
+			$this->button(['index' => $index, 'x' => 352. + ($focused ? 16 : 0) - ($small ? 44 : 0), 'y' => $y + $h / 2, 'w' => $small ? 440. : 590., 'h' => $h,
+				'label' => $item['label'], 'focused' => $focused, 'size' => $small ? 23. : 34., 'k' => $this->appear(2 + $index), 'chevrons' => $focused]);
+			$y += $h + 26;
+		}
+
+		$note = $screen['items'][$this->focus]['note'] ?? []; $k = $this->appear(6);
+		$this->box(['x' => 352., 'y' => 588., 'w' => 590., 'h' => 66., 'fill' => MenuArt::NAVY, 'border' => 4., 'radius' => 9., 'alpha' => .92, 'glints' => [[.8, -1, 34, .45]]], $k);
+		foreach($note as $i => $line) $this->text($line, 352, 588 + ($i - (count($note) - 1) / 2) * 23, 14, $k);
+	}
+
+	/**
+	 * The car and track pictures, their selectors, the race settings and Start.
+	 * @param int $carPicture Texture of the car on its turntable.
+	 * @param int $trackPicture Texture of the track's relief.
+	 */
+	private function selectScreen(int $carPicture, int $trackPicture): void
+	{
+		$journey = $this->event === 'journey'; $rows = $this->rows(); $focus = $rows[$this->focus];
+		$this->header($journey ? 'JOURNEY' : 'SINGLE RACE');
+
+		foreach([[self::CAR_PANEL, 'CAR', $carPicture, 2], [self::TRACK_PANEL, $journey ? 'ROUTE' : 'TRACK', $trackPicture, 3]] as [$panel, $label, $picture, $order])
+		{
+			$k = $this->appear($order);
+			$this->box($panel + ['kind' => MenuArt::PANEL, 'fill' => MenuArt::PLUM, 'border' => 4.6, 'radius' => 10., 'cut' => 30.,
+				'picture' => [$picture, -$panel['w'] / 2 + self::INSET, -$panel['h'] / 2 + self::HEAD, $panel['w'] / 2 - self::INSET, $panel['h'] / 2 - self::INSET],
+				'glints' => [[.72, -1, 46, .55], [.24, 1, 40, .45]]], $k);
+			$this->text($label, $panel['x'], $panel['y'] - $panel['h'] / 2 + self::HEAD / 2 + 2, 17, $k);
+		}
+
+		$car = $this->cars[$this->car]; $track = $this->choice();
+		$row = static fn(string $id): int => (int)array_search($id, $rows, true);
+		$this->button(['id' => 'car', 'index' => $row('car'), 'x' => 367., 'y' => 463., 'w' => 620., 'h' => 50., 'label' => $car['name'], 'focused' => $focus === 'car',
+			'selector' => true, 'size' => 27., 'k' => $this->appear(4)]);
+		$this->button(['id' => 'track', 'index' => $row('track'), 'x' => 983., 'y' => 463., 'w' => 496., 'h' => 50., 'label' => $track['name'], 'focused' => $focus === 'track',
+			'selector' => true, 'size' => $journey ? 19. : 25., 'k' => $this->appear(5)]);
+		$this->text($car['by'] === null ? $car['full'] : $car['full'] . ' • MODEL BY ' . $car['by'], 367, 517, 13, $this->appear(6), ['alpha' => .9]);
+		$this->text($journey ? 'STARTS IN ' . $track['first'] . ' • ' . $track['landscapes'] . ' LANDSCAPES' : 'CIRCUIT • ' . number_format($track['miles'], 1) . ' MI',
+			983, 517, $journey ? 13 : 15, $this->appear(6));
+
+		if(!$journey)
+		{
+			$laps = self::LAPS[$this->laps];
+			$this->button(['id' => 'laps', 'index' => $row('laps'), 'x' => 508., 'y' => 562., 'w' => 214., 'h' => 36., 'label' => $laps . ($laps === 1 ? ' LAP' : ' LAPS'),
+				'focused' => $focus === 'laps', 'selector' => true, 'size' => 15., 'k' => $this->appear(7), 'border' => 4., 'radius' => 8.]);
+			$this->button(['id' => 'rival', 'index' => $row('rival'), 'x' => 756., 'y' => 562., 'w' => 286., 'h' => 36., 'label' => array_values(self::RIVALS)[$this->rival],
+				'focused' => $focus === 'rival', 'selector' => true, 'size' => 15., 'k' => $this->appear(7.5), 'border' => 4., 'radius' => 8.]);
+		}
+
+		$this->button(['id' => 'start', 'index' => $row('start'), 'x' => 637., 'y' => 617., 'w' => 540., 'h' => 61., 'label' => $journey ? 'START JOURNEY' : 'START RACE',
+			'focused' => $focus === 'start', 'size' => 35., 'k' => $this->appear(8), 'border' => 7., 'radius' => 12.]);
+		if($this->message !== '') $this->text($this->message, 1090, 617, 12, 1., ['alpha' => max(0., min(1., 4 - ($this->clock - $this->flash)))]);
+	}
+
+	/** Shown over the world while the race is set up. */
+	private function loadingScreen(): void
+	{
+		$this->header($this->event === 'journey' ? 'JOURNEY' : 'SINGLE RACE');
+		$k = $this->appear(2);
+		$this->box(['x' => 640., 'y' => 360., 'w' => 760., 'h' => 150., 'kind' => MenuArt::PANEL, 'fill' => MenuArt::PLUM, 'border' => 4.6, 'radius' => 10., 'cut' => 30.,
+			'glints' => [[.7, -1, 46, .55], [.25, 1, 40, .45]]], $k);
+		$this->text($this->choice()['name'], 640, 332, 30, $k);
+		$this->text($this->launch?->message ?? 'LOADING', 640, 388, 15, $k, ['alpha' => $this->reduced ? 1. : .7 + .3 * sin($this->clock * 5)]);
+	}
+
+	/**
+	 * Draw the menu over the whole canvas.
+	 * @param int $width Canvas width in pixels.
+	 * @param int $height Canvas height in pixels.
+	 * @param bool $reducedMotion Whether to hold the slides, pulses and turning models still.
+	 */
+	public function render(int $width, int $height, bool $reducedMotion = false): void
+	{
+		if(!$this->shown) return;
+		$this->size = [$width, $height];
+		$this->reduced = $reducedMotion;
+		$this->art ??= new MenuArt;
+		$this->models ??= new MenuModels($this->art->art);
+		$this->art->begin($width, $height, $reducedMotion ? 0. : $this->clock);
+		$pictures = [0, 0];
+
+		if($this->screen === 'select')
+		{
+			// Each model is drawn at its panel's size on the canvas.
+			$size = fn(array $panel): array => [max(16, (int)round(($panel['w'] - 2 * self::INSET) * $this->art->scale())),
+				max(16, (int)round(($panel['h'] - self::HEAD - self::INSET) * $this->art->scale()))];
+			$track = $this->choice();
+			$pictures = [
+				$this->models->car(dirname(__DIR__) . '/assets/' . $this->cars[$this->car]['id'] . '/mesh.bin.gz', ...$size(self::CAR_PANEL), turn: 2.5 + ($reducedMotion ? 0. : $this->clock * .42)),
+				$this->models->relief(dirname(__DIR__) . '/assets/menu/' . $track['mesh'], $track, ...$size(self::TRACK_PANEL), yaw: .6 + ($reducedMotion ? 0. : $this->clock * .16)),
+			];
+		}
+
+		// The art dims toward the left on the menu screens and gives way to plum on the selection screen.
+		$rate = $reducedMotion ? 1. : .12;
+		$this->wash += (($this->screen === 'select' ? 1. : 0.) - $this->wash) * $rate;
+		$this->side += (($this->screen === 'title' ? 0. : 1.) - $this->side) * $rate;
+		$this->art->backdrop($this->wash, $this->side);
+		$this->hits = [];
+
+		if($this->screen === 'title')
+		{
+			// The logo and the prompt sit where the title overlay has them. The prompt blinks.
+			foreach(['logo' => 1., 'start' => $reducedMotion || sin($this->clock * 4.2) > 0 ? 1. : 0.] as $name => $alpha)
+			{
+				[$left, $top, $w] = $this->art->overlayRect($name);
+				$this->art->picture($name, $left * MenuArt::WIDTH, $top * MenuArt::HEIGHT, $w * MenuArt::WIDTH, $alpha);
+			}
+		}
+		elseif($this->screen === 'select') $this->selectScreen(...$pictures);
+		elseif($this->screen === 'loading') $this->loadingScreen();
+		else $this->menuScreen(self::SCREENS[$this->screen]);
+
+		if(!in_array($this->screen, ['title', 'loading'], true)) $this->hints();
+		$this->art->flush();
+		// Drawn over the world: one more of its frames has been seen.
+		if($this->launch?->done) $this->settle--;
+	}
+
+	/** Release the GL objects, as when the context is lost or the game closes. They are made again on the next draw. */
+	public function release(): void
+	{
+		$this->models?->close();
+		$this->art?->close();
+		$this->models = $this->art = null;
+	}
+}

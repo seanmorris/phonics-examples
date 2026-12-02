@@ -21,6 +21,7 @@ use TerrainSandbox\Car;
 use TerrainSandbox\CheckpointHud;
 use TerrainSandbox\CarEngineSound;
 use TerrainSandbox\SandboxMenu;
+use TerrainSandbox\FrontMenu;
 use TerrainSandbox\DeliveryBeacon;
 use TerrainSandbox\DeliveryRun;
 use TerrainSandbox\DemoPlayback;
@@ -131,6 +132,13 @@ $burstMode = vrzno_env('terrainBurstMode');
 $burstSound = vrzno_env('terrainBurstSound');
 // The pause menu reads and sets audio in the page, and asks it to open the Landscape Lab or leave.
 $pauseMenu = new SandboxMenu(vrzno_env('terrainAudioGet'), vrzno_env('terrainAudioSet'), vrzno_env('terrainPage'));
+// The front menu covers the game when the page asks for it. The pause menu's Main menu row returns to it.
+$frontMenu = new FrontMenu(vrzno_env('terrainPage'), $carModels);
+if((vrzno_env('terrainPage'))('front-menu'))
+{
+	$frontMenu->open($session);
+	$pauseMenu->mainMenu = static fn() => $frontMenu->open($session, 'main');
+}
 $lastSound = [0,0,0];
 $replyRace = vrzno_env('terrainRaceReply');
 $publishRace = vrzno_env('terrainRaceFrame');
@@ -203,13 +211,14 @@ $advanceVerification = static function() use ($online,$window,&$verificationTime
 $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	$session, $scene, $carModels, &$carModel, &$carLamps, &$models, &$width, &$height, &$dirty, &$generation, &$frameSeconds, &$displayTerrain, &$pendingEdit, &$hiddenGates,
 	&$heldKeys, &$heldPad, &$menuPad, &$hudInset, &$reducedMotion, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, $readInput, $startSearchTimer, &$lastAuthoringFrame,
-	$pauseMenu, &$survey, &$surveyId, $journeyAtlas, $atlasResult, $online, $window, $advanceVerification, &$verificationTimer
+	$pauseMenu, $frontMenu, &$survey, &$surveyId, $journeyAtlas, $atlasResult, $online, $window, $advanceVerification, &$verificationTimer
 ): bool {
 	$frameSeconds = max(0.0, $elapsed);
 	$started = hrtime(true);
 	$packet = (string)$readInput();
 	$input = $packet === '' ? [] : json_decode($packet, true, flags: JSON_THROW_ON_ERROR);
-	$selection = $input['values']['carModel'] ?? null;
+	// A race started from the front menu brings its car with it.
+	$selection = $frontMenu->takeCar() ?? $input['values']['carModel'] ?? null;
 	if(is_string($selection) && isset($carModels[$selection]) && $selection !== $carModel)
 	{
 		if(isset($models[$carModel]))
@@ -309,13 +318,14 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	}
 	// While the menu has focus it owns the gameplay keys, pad and pointer.
 	$menuOpen = $pauseMenu->menu->isOpen;
+	$frontOpen = $frontMenu->shown;
 	if($pauseMenu->screenshotView() && in_array('menu-back',array_column($input['actions'] ?? [],'type'),true))
 		$pauseMenu->menu->back();
-	if($menuOpen) $input = isset($input['values']) ? ['values' => $input['values']] : [];
-	if($packet !== '' || $heldKeys || $heldPad || $wasPicking || $wasSearching || $wasFindingCircuit || $session->preparingRoad())
+	if($menuOpen || $frontOpen) $input = isset($input['values']) ? ['values' => $input['values']] : [];
+	if($packet !== '' || $heldKeys || $heldPad || $wasPicking || $wasSearching || $wasFindingCircuit || $session->preparingRoad() || $frontMenu->launching())
 	{
-		$input['keys'] = $menuOpen ? [] : $heldKeys;
-		$input['pad'] = $menuOpen ? [] : $heldPad;
+		$input['keys'] = $menuOpen || $frontOpen ? [] : $heldKeys;
+		$input['pad'] = $menuOpen || $frontOpen ? [] : $heldPad;
 		$moving = $heldKeys || $heldPad || in_array($session->mode, ['craft','jet'], true) || !empty($input['look'][0]) || !empty($input['look'][1]);
 		$session->input($input, min(.1, $frameSeconds), $width / $height, $moving ? 1.0 : 7.5);
 		if(!$menuOpen && ($session->findingCircuit() || $session->preparingRoad()))
@@ -341,6 +351,23 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	{
 		$session->input($chosen + ['keys' => [], 'pad' => []], 0., $width / $height);
 		$urgentStatus = true;
+	}
+	// The front menu reads the same keys and pad. The steps that start its race reach the session as inputs.
+	if($frontOpen && $frontMenu->update($engine, $session, $frameSeconds, $menuPad)) $dirty = true;
+	// The loading screen has little else to do, so the circuit survey gets most of each frame.
+	if($frontMenu->launching() && $session->findingCircuit()) $session->advanceCircuit(12.);
+	foreach($frontMenu->takePending() as $step)
+	{
+		// A save that will not load falls back to building the track. The menu decides what a refusal means.
+		try { $session->input($step + ['keys' => [], 'pad' => []], 0., $width / $height); }
+		catch(\Throwable $error) { $frontMenu->rejected($error->getMessage()); }
+		$urgentStatus = true;
+	}
+	if($frontOpen !== $frontMenu->shown)
+	{
+		// The button that closed the menu must not also act in the world.
+		$engine->input->suppressHeldUi();
+		$dirty = $urgentStatus = true;
 	}
 	$urgentStatus = $urgentStatus || $keysChanged || isset($input['clicks'][0]) || $wasPicking !== $session->picking
 		|| $previousRoadPoints !== count($session->road) || $wasSearching !== $session->findingCarSite()
@@ -494,8 +521,22 @@ $engine->start(
 		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastClimate, &$lastArrivals, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
 		&$carLamps, &$carModel, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
-		$pauseMenu, &$displayTerrain, $journeyAtlas, $atlasResult
+		$pauseMenu, $frontMenu, &$displayTerrain, $journeyAtlas, $atlasResult
 	): void {
+		// While the front menu covers the canvas, nothing behind it is drawn. Once a race being set up reaches its
+		// paving, the scene must take up the new land, so the loading screen is drawn over the world's frames below.
+		if($frontMenu->covers())
+		{
+			$engine->device->resize($width, $height);
+			try { $frontMenu->render($width, $height, $reducedMotion); }
+			catch(\Throwable $error)
+			{
+				error_log('The front menu could not draw: ' . $error->getMessage());
+				$frontMenu->close($liveSession);
+			}
+			$engine->device->present();
+			return;
+		}
 		$tape = $liveSession->demo;
 		$events = [];
 		$session = $liveSession;
@@ -708,6 +749,7 @@ $engine->start(
 			}
 			// The pause menu draws last, over the frozen frame and its charts.
 			$pauseMenu->render($width, $height, $session->inputTheme);
+			$frontMenu->render($width, $height, $reducedMotion);
 			$engine->device->present();
 			if($sample && !$playback->ready) $playback->ready = $scene->stats()['visible'] > 0;
 			if($jet)
@@ -779,7 +821,7 @@ $engine->start(
 			$statusPending = $urgentStatus = false;
 		}
 	},
-	static function() use ($engine, $session, $scene, &$playback, $stopSearchTimer, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$blastRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$checkpointHud, $pauseMenu, $journeyAtlas, $window, &$verificationTimer): void {
+	static function() use ($engine, $session, $scene, &$playback, $stopSearchTimer, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$blastRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$checkpointHud, $pauseMenu, $frontMenu, $journeyAtlas, $window, &$verificationTimer): void {
 		if($verificationTimer !== null) $window->clearInterval($verificationTimer);
 		$journeyAtlas->cancel();
 		$stopSearchTimer();
@@ -795,13 +837,14 @@ $engine->start(
 		$beacon?->close(); $arrow?->close();
 		$checkpointHud->close();
 		$pauseMenu->release();
+		$frontMenu->release();
 		$gates->release();
 		$curveSigns->close();
 		$journeySigns->close();
 		$playback?->close();
 		$scene->close(); $session->close();
 	},
-	static function() use ($scene, $session, &$playback, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$blastRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$dirty, &$checkpointHud, $pauseMenu): void {
+	static function() use ($scene, $session, &$playback, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$blastRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$dirty, &$checkpointHud, $pauseMenu, $frontMenu): void {
 		foreach($models as $model) $model->close();
 		$models = [];
 		$tracers?->close(); $tracers = null;
@@ -818,6 +861,7 @@ $engine->start(
 		$arrow?->close(); $arrow = null;
 		$checkpointHud->close(); $checkpointHud = new CheckpointHud;
 		$pauseMenu->release();
+		$frontMenu->release();
 		$gates->release();
 		$curveSigns->close();
 		$journeySigns->close();

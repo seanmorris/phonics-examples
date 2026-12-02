@@ -49,6 +49,8 @@ final class SandboxMenu
 	private $audioSet;
 	/** @var callable(string): mixed Controls the browser's display and navigation. */
 	private $page;
+	/** Returns to the front menu, when the game was opened with one. */
+	public ?\Closure $mainMenu = null;
 
 	/**
 	 * Make a closed menu. Graphics are created on the first draw.
@@ -193,6 +195,20 @@ final class SandboxMenu
 				($this->page)('lab');
 				$this->close(true);
 			}
+		];
+		if($this->mainMenu !== null) $items['main-menu'] = [
+			'label' => 'Main menu'
+			, 'children' => [
+				// Choosing it here confirms it, as Quit does.
+				'leave' => [
+					'label' => 'Main menu'
+					, 'subtext' => 'The race in progress ends.'
+					, 'callback' => function(): void {
+						$this->close();
+						($this->mainMenu)();
+					}
+				]
+			]
 		];
 		$items['quit'] = [
 			'label' => 'Quit to examples'
