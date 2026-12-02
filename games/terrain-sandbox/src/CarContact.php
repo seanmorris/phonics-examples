@@ -12,6 +12,23 @@ final class CarContact
 	// Inverse moments per unit mass. Pitch and roll match the four-wheel suspension.
 	private const INVERSE_INERTIA = [.64, 12/(4*(self::HALF[0]**2 + self::HALF[2]**2)), 2.7];
 	private array $yawRate = [0.,0.];
+	private float $rubTime = 0.;
+	private ?float $touchGap = null;
+	private ?int $follower = null;
+
+	/** Which car trails during sustained body contact. The first car keeps its line when level. */
+	public function rubbingFollower(array $first, array $second): ?int
+	{
+		if($this->touchGap !== 0. || $this->rubTime < .22
+			|| $first['motion'] !== 'driving' || $second['motion'] !== 'driving'
+			|| cos($first['yaw']-$second['yaw']) < .5) return null;
+
+		if($this->follower !== null) return $this->follower;
+		// Pick once per bout, so small changes of heading or position cannot make both lift.
+		$dx = $first['x']-$second['x']; $dz = $first['z']-$second['z'];
+		$ahead = $dx*(sin($first['yaw'])+sin($second['yaw'])) + $dz*(cos($first['yaw'])+cos($second['yaw']));
+		return $this->follower = $ahead < -.8 ? 0 : 1;
+	}
 
 	private static function dot(array $a, array $b): float { return $a[0]*$b[0]+$a[1]*$b[1]+$a[2]*$b[2]; }
 
@@ -229,6 +246,20 @@ final class CarContact
 			if(max($a0[$k],$a1[$k])+6. < min($b0[$k],$b1[$k]) || max($b0[$k],$b1[$k])+6. < min($a0[$k],$a1[$k])) { $near=false; break; }
 		}
 		$hit = $near ? self::sweep($before,$after) : null;
+		// The solver separates bodies on impact. Count brief gaps between actual touches,
+		// but never count the free yaw that a single impact can leave behind.
+		if($this->touchGap !== null) {
+			$this->touchGap += $dt;
+			if(!$near || $this->touchGap > .15) {
+				$this->touchGap = null;
+				$this->rubTime = 0.;
+				$this->follower = null;
+			}
+		}
+		if($hit !== null) {
+			$this->rubTime += $this->touchGap ?? 0.;
+			$this->touchGap = 0.;
+		}
 		if(!$hit && $this->yawRate===[0.,0.]) return false;
 		$steerRates = $bodies = [];
 		foreach([$a,$b] as $i=>$car) {

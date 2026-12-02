@@ -5,7 +5,7 @@ $package = getenv('PHONICS_TERRAIN_ROOT') ?: dirname(__DIR__,3).'/packages/terra
 require_once $package.'/autoload.php';
 require_once dirname(__DIR__).'/autoload.php';
 
-use TerrainSandbox\{Car, CarContact, Session};
+use TerrainSandbox\{Car, CarContact, Circuit, CircuitDuel, Session};
 
 function insist(bool $ok,string $message): void
 {
@@ -75,5 +75,60 @@ $a=$spawn(0.,-10.,0.,25.); $b=$spawn(0.,0.,0.,0.);
 $before=$a->state();
 $a->recoverToRoad($a->checkedSite($land,-5.,0.,10.,0.,[]),$land,-5.);
 insist(!(new CarContact)->step($a,$before,$a->state(),$b,$b->state(),$b->state(),1/60,$land,-5.,[]),'A recovery does not sweep through a rival.');
+
+// A single glancing impact can keep rotating the cars long after their bodies separate.
+$a = $spawn(.95,-4.6,0.,25.); $b = $spawn(0.,0.,0.,5.);
+$pair = new CarContact;
+$tick($pair,$a,$b);
+$b->translate([25.,0.,0.],$land,-5.);
+for($i=0;$i<30;$i++) {
+	[$changed] = $tick($pair,$a,$b);
+	if($i===0) insist($changed,'The glancing impact left residual yaw.');
+	insist($pair->rubbingFollower($a->state(),$b->state())===null,'Free yaw cannot turn a single tap into rubbing.');
+}
+
+// Keep the two flanks in contact and then briefly reverse their order. Only one car yields per bout.
+foreach([1/30,1/60,1/120] as $dt) {
+	$a=$spawn(0.,0.,0.,10.); $b=$spawn(1.9,1.,0.,10.);
+	$p=$a->state(); $q=$b->state(); $pair=new CarContact;
+	for($i=0;$i*$dt<.35;$i++) {
+		$pair->step($a,$p,$p,$b,$q,$q,$dt,$land,-5.,[]);
+		$who=$pair->rubbingFollower($p,$q);
+		if($i*$dt<.20) insist($who===null,'Brief contact leaves both drivers racing at each tick rate.');
+	}
+	insist($who===0,'Contact identifies the first car as the follower when it trails.');
+	$q['z']=-1.;
+	$pair->step($a,$p,$p,$b,$q,$q,$dt,$land,-5.,[]);
+	insist($pair->rubbingFollower($p,$q)===0,'Small lead changes during a rub do not swap priority.');
+	$q['x']=20.;
+	$pair->step($a,$p,$p,$b,$q,$q,$dt,$land,-5.,[]);
+	insist($pair->rubbingFollower($p,$q)===null,'Separated cars have no yielding order.');
+}
+
+// Two cars squeeze toward one line on a straight. The CPU can lift and then complete the pass on either side.
+$circuit=new Circuit([[0.,-180.],[0.,180.],[140.,180.],[140.,-180.]],-5.,null);
+$course=$circuit->course($land,$session->gateShapes,2,false);
+$cpu=new CircuitDuel($circuit,$course,$land,'hard');
+foreach([-1,1] as $side) {
+	$cpu->stage($cpu->car->checkedSite($land,-5.,$side*1.95,-90.,0.,[]),$land,-5.,0.);
+	$human=$spawn(0.,-89.6,0.,0.);
+	$lifted = $openedGap = $passed = false;
+	for($i=0;$i<210;$i++) {
+		$p=$human->state();
+		$fuel=$cpu->car->state()['nitrous'];
+		$cpu->drive(1/60,$land,-5.,false);
+		$human->step(1/60,.75,$i<=120 ? -.03*$side : 0.,$land,-5.);
+		$cpu->collide($human,$p,$human->state(),1/60,$land,-5.);
+		$q=$cpu->car->state(); $p=$human->state();
+		if($cpu->driver->phase==='Giving room') {
+			$lifted=true;
+			insist($q['nitrous'] >= $fuel,'The yielding racer releases nitrous.');
+			if($p['z']-$q['z']>1.) $openedGap=true;
+		}
+		if($openedGap && $q['z']>$p['z']+Car::BODY_FRONT && ($q['x']-$p['x'])*$side>2*Car::BODY_HALF_WIDTH) $passed=true;
+	}
+	insist($lifted && $openedGap && $passed,'The CPU gives room and overtakes on its own side.');
+	insist($cpu->driver->phase!=='Giving room','The CPU returns to race pace after separation.');
+}
 $session->close();
-echo "Mutual bumper, quarter-panel, broadside, high-speed, airborne and recovery contact checks passed.\n";
+echo "Mutual contact, rubbing priority and CPU passing checks passed.\n";

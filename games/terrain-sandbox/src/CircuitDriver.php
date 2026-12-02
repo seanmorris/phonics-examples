@@ -33,11 +33,13 @@ final class CircuitDriver
 	private const BURN_PER_RADIAN = .36;
 	/** Corners of the fitted line tighter than this many meters are rounded where the pavement has room. */
 	private const TIGHTEST = 16.;
+	private const PASS_SECONDS = 3., LIFT_SECONDS = 1.;
 	private array $line, $speedLimit = [], $sight = [];
 	private array $curve = [], $reserve = [], $aloft = [], $room = [], $press = [];
 	private int $count, $segment;
 	private int $slide = 0;
 	private bool $boosting = false;
+	private float $passTime = 0., $passSide = 0., $yieldSpeed = 0.;
 	private float $spacing;
 	public string $phase = 'Driving';
 	public readonly int $revision;
@@ -438,8 +440,23 @@ final class CircuitDriver
 		$this->locate($x, $z, true);
 		$this->slide = 0;
 		$this->boosting = false;
+		$this->passTime = 0.;
 		$this->phase = 'Driving';
 		$this->serviceBraking = false;
+	}
+
+	/** Lift briefly after rubbing another racer and leave it the part of the road it occupies. */
+	public function giveRoom(array $car, array $rival): void
+	{
+		$side = ($car['x']-$rival['x'])*cos($car['yaw']) - ($car['z']-$rival['z'])*sin($car['yaw']);
+		if(abs($side) > .4) $this->passSide = $side <=> 0.;
+		elseif($this->passTime <= 0.) {
+			// Directly behind the bumper, pass on our side of the line. Pick left if centered.
+			[$x,$z,$yaw] = $this->line[$this->segment];
+			$this->passSide = ($car['x']-$x)*cos($yaw)-($car['z']-$z)*sin($yaw) > .2 ? 1. : -1.;
+		}
+		$this->yieldSpeed = max(0., $rival['speed']-3.);
+		$this->passTime = self::PASS_SECONDS;
 	}
 
 	/** Interpolate the braking envelope in distance, where speed squared varies linearly under constant braking. */
@@ -490,6 +507,13 @@ final class CircuitDriver
 	public function controls(array $car, float $dt, bool $finished): array
 	{
 		$speed = $car['speed'];
+		$yield = 0.;
+		$pass = $this->passTime;
+		if($pass > 0.) {
+			$this->passTime = max(0., $pass-$dt);
+			$yield = min(1.,max(0.,($pass-self::PASS_SECONDS+self::LIFT_SECONDS)/.45));
+			$pass = min(1.,$pass/.8);
+		}
 		// Keep the route cursor under the car during a jump so landing resumes on the correct bend.
 		if(!$finished && $car['motion'] === 'airborne') $this->locate($car['x'],$car['z']);
 		if($finished || $car['motion'] !== 'driving' || $car['roadHold'] > 0.) {
@@ -509,11 +533,28 @@ final class CircuitDriver
 		$t = $ahead - $i;
 		$dx = $ax + $t*($bx - $ax) - $car['x'];
 		$dz = $az + $t*($bz - $az) - $car['z'];
+		$laneOffset = 0.;
+		if($pass > 0.) {
+			$room = min(2.6,$this->room[$this->segment],$this->room[$probe],$this->room[$this->wrap($i)],$this->room[$this->wrap($i+1)]);
+			$laneOffset = $this->passSide*$pass*$room;
+			$offset = $laneOffset/max(.001,hypot($bx-$ax,$bz-$az));
+			$dx += ($bz-$az)*$offset;
+			$dz -= ($bx-$ax)*$offset;
+		}
 		// Pure pursuit from the travel direction, which can differ from the nose during a slide.
 		[$steer,,$error] = self::pursuit($car,$dx,$dz);
 		// Pursuit steers less and less once the point is behind the car. Turn hard toward it instead.
 		if(abs($error) > 1.5) $steer = $error > 0. ? -1. : 1.;
 		$limit = $this->limitAt($at);
+		if($yield > 0.) {
+			$this->slide = 0;
+			$this->boosting = false;
+			$this->phase = 'Giving room';
+			// Open a gap with a light pedal. Preserve any stronger braking the corner requires.
+			$pedal = $speed > max(3.,$this->yieldSpeed) ? -.18 : .30;
+			$cap = 1. - $yield*(1.-$pedal);
+			return [min($this->pace($speed,$at,$limit),$cap), $steer, false, false];
+		}
 		$charge = $car['nitrous'];
 		$drift = $car['drift'];
 		// Once the rear tires roll again the car's path swings round to its nose, so the nose is where the car
@@ -522,7 +563,7 @@ final class CircuitDriver
 		[$px, $pz] = $this->pointAt($at);
 		[$qx, $qz] = $this->pointAt($at + .5);
 		$along = hypot($qx-$px,$qz-$pz);
-		$aside = (($car['x']-$px)*($qz-$pz) - ($car['z']-$pz)*($qx-$px))/max(.001,$along);
+		$aside = (($car['x']-$px)*($qz-$pz) - ($car['z']-$pz)*($qx-$px))/max(.001,$along) - $laneOffset;
 		$preview = $at + .25*$speed/$this->spacing;
 		[$ax, $az] = $this->pointAt($preview - .5);
 		[$bx, $bz] = $this->pointAt($preview + .5);

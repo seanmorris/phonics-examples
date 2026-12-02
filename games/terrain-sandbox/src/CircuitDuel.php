@@ -107,8 +107,11 @@ final class CircuitDuel
 
 	public function collide(Car $player,array $before,array $after,float $dt,Landscape $land,float $water): bool
 	{
-		if($this->retired || !$this->contact->step($player,$before,$after,$this->car,$this->before,$this->now,
-			$dt,$land,$water,$this->driver->course->posts())) return false;
+		if($this->retired) return false;
+		$changed = $this->contact->step($player,$before,$after,$this->car,$this->before,$this->now,
+			$dt,$land,$water,$this->driver->course->posts());
+		if($this->contact->rubbingFollower($after,$this->now) === 1) $this->driver->giveRoom($this->now,$after);
+		if(!$changed) return false;
 		$this->parked = false;
 		$this->now = $this->car->state();
 		$this->motion->publish($this->before,$this->now);
