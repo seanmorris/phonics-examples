@@ -1,44 +1,4 @@
-const labels = {
-	exposure: 'Exposure'
-	, skyLight: 'Sky light'
-	, nightGlow: 'Night glow'
-	, azimuth: 'Sun azimuth · °'
-	, elevation: 'Sun elevation · °'
-	, starBrightness: 'Star brightness · %'
-	, starTwinkle: 'Star twinkle · %'
-	, shootingStars: 'Shooting stars / min'
-
-	, diskSize: 'Sun and moon size · %'
-	, horizonMagnification: 'Extra size at horizon · %'
-	, moonPhase: 'Moon phase · days since new moon'
-	, moonGlow: 'Moon glow · %'
-	, moonHalo: 'Moon halo · %'
-	, aurora: 'Northern lights · %'
-	, auroraSkyDim: 'Sky dim behind the lights · %'
-	, auroraWarmth: 'Northern lights warmth · %'
-
-	, coverage: 'Cloud cover · %'
-	, altitude: 'Cloud altitude · ft'
-	, shadow: 'Cloud shadow · %'
-	, cloudLight: 'Cloud light · %'
-	, stormDark: 'Storm darkness · %'
-	, wind: 'Wind · mph'
-	, heading: 'Wind heading · °'
-	, intensity: 'Precipitation · %'
-	, lightning: 'Lightning · %'
-};
-
-function currentConditions({status, schema})
-{
-	const weather = status.weather.controls;
-	const state = {kind: weather.kind};
-
-	for(const key of Object.keys(schema.ranges)) state[key] = weather[key] ?? status.settings[key];
-
-	return state;
-}
-
-function mount(root, map, signal, context)
+function mount(root, map, signal, context, fields)
 {
 	root.innerHTML = `<summary>Sky and weather boundaries</summary>
 	<label class="terrain-check"><input type="checkbox" data-enable> Set journey conditions</label>
@@ -49,9 +9,7 @@ function mount(root, map, signal, context)
 	<label class="terrain-field" data-position-row>Position from west edge · %<input type="number" min="0.01" max="100" step="any" data-position></label>
 	<button type="button" data-copy-current>Copy current sky and weather</button>
 	<p role="status" class="terrain-note" data-note></p>
-	<label class="terrain-field">Weather preset<select data-preset><option value="">Custom</option></select></label>
-	<label class="terrain-field">Precipitation type<select data-kind><option value="none">None</option><option value="rain">Rain</option><option value="snow">Snow</option></select></label>
-	<div class="journey-fields" data-fields></div></div>
+	${fields.markup('journey-fields')}</div>
 	<button type="button" data-apply>Apply to current journey</button>`;
 
 	const el = s => root.querySelector('[data-' + s + ']');
@@ -59,10 +17,10 @@ function mount(root, map, signal, context)
 	const on = (e, type, fn) => e.addEventListener(type, fn, {signal});
 
 	const enable = el('enable'), square = el('square'), stop = el('stop');
-	const position = el('position'), preset = el('preset');
+	const position = el('position');
 
 	const drafts = new Map(), disabled = new Map();
-	let selected = null, drag = null, plotting = false, last = '', built = false, layout;
+	let selected = null, drag = null, plotting = false, last = '', layout;
 
 	const draft = () => drafts.get(layout);
 
@@ -94,40 +52,11 @@ function mount(root, map, signal, context)
 		render();
 	}
 
-	function makeFields(schema)
-	{
-		if(built || !schema) return;
-
-		built = true;
-
-		for(const key of Object.keys(schema.presets)) preset.add(new Option(key[0].toUpperCase()+key.slice(1), key));
-
-		for(const [key,[min,max]] of Object.entries(schema.ranges))
-		{
-			const label = document.createElement('label'), input = document.createElement('input');
-			label.className = 'terrain-field';
-			label.textContent = labels[key];
-
-			input.type = 'number';
-			input.min = min;
-			input.max = max;
-			input.step = 'any';
-			input.dataset.field = key;
-			label.append(input);
-			el('fields').append(label);
-
-			on(input, 'change', () => {
-				if(!input.reportValidity() || !Number.isFinite(input.valueAsNumber)) return render();
-
-				edit({[key]: input.valueAsNumber});
-			});
-		}
-	}
+	const showFields = fields.mount(root, signal, edit);
 
 	function render()
 	{
 		const ctx = context();
-		makeFields(ctx.schema);
 		const list = rows();
 		enable.disabled = !ctx.schema || !ctx.status;
 		enable.checked = Boolean(draft());
@@ -161,18 +90,8 @@ function mount(root, map, signal, context)
 		el('plot').setAttribute('aria-pressed', String(plotting));
 		el('note').textContent = plotting ? 'Click inside a landscape on the map to place a boundary.' : '';
 
-		for(const input of el('fields').querySelectorAll('input'))
-		{
-			input.value = current[input.dataset.field];
-			input.disabled = inherited;
-		}
-
-		preset.disabled = el('kind').disabled = inherited;
+		showFields(ctx.schema, current, inherited);
 		el('copy-current').disabled = inherited || !ctx.status;
-		el('kind').value = current.kind;
-
-		const matches = ([,values]) => Object.entries(values).every(([k,v]) => current[k]===v);
-		preset.value = Object.entries(ctx.schema.presets).find(matches)?.[0] ?? '';
 	}
 
 	function sync()
@@ -234,7 +153,7 @@ function mount(root, map, signal, context)
 
 		if(enable.checked && ctx.schema && ctx.status)
 		{
-			drafts.set(layout, disabled.get(layout) ?? {initial: currentConditions(ctx), stages: {}});
+			drafts.set(layout, disabled.get(layout) ?? {initial: fields.currentConditions(ctx), stages: {}});
 		}
 		else if(draft())
 		{
@@ -253,7 +172,7 @@ function mount(root, map, signal, context)
 	on(stop, 'change', () => {selected = stop.value==='' ? null : rows()[Number(stop.value)]; render();});
 
 	on(el('copy-current'), 'click', () => {
-		edit(currentConditions(context()));
+		edit(fields.currentConditions(context()));
 
 		if(!plotting) el('note').textContent = 'Current sky and weather copied.';
 	});
@@ -297,10 +216,6 @@ function mount(root, map, signal, context)
 		render();
 		context().draw();
 	});
-
-	on(preset, 'change', () => edit(context().schema.presets[preset.value]));
-
-	on(el('kind'), 'change', () => edit({kind: el('kind').value}));
 
 	on(el('apply'), 'click', () => context().apply());
 
@@ -469,7 +384,7 @@ function mount(root, map, signal, context)
 
 export function activate({module})
 {
-	module.terrainJourneyClimate = {mount};
+	module.terrainJourneyClimate = {mount: (...args) => mount(...args, module.terrainClimateFields)};
 
 	return () => {delete module.terrainJourneyClimate;};
 }

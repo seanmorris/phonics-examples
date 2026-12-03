@@ -1097,6 +1097,13 @@ export function activate({module, canvas, session, services})
 		}
 	};
 
+	const showLapWeather = module.terrainCircuitClimate.mount(
+		frame.querySelector('[data-lap-weather]')
+		, signal
+		, () => surface?.journeyClimate
+		, push
+	);
+
 	const planner = module.terrainJourneyEditor.mount(
 		frame
 		, canvas
@@ -2417,6 +2424,7 @@ export function activate({module, canvas, session, services})
 			lastGeneration = state.generation;
 			queueLab();
 			planner.sync(state, activeNetwork, journeyRequest);
+			showLapWeather(state);
 
 			if('journeyClimate' in state || loaded)
 				planner.restoreClimate(
@@ -4108,6 +4116,7 @@ function markup(journeyMarkup, grassMarkup)
 	.terrain-section details>:not(summary){margin:var(--gap) 0 0}
 	.terrain-section details>summary+*{margin-top:4px}
 	.terrain-section details>.terrain-grid{margin-top:0}
+	[data-lap-weather]>fieldset{border:0;padding:0;margin-inline:0}
 	.terrain-section details>summary+.terrain-grid{margin-top:-10px}
 	.terrain-section details>:not(summary):last-child{margin-bottom:var(--gap)}
 	/* A fold-out inside another is a quieter line of the same kind. */
@@ -4302,6 +4311,7 @@ function markup(journeyMarkup, grassMarkup)
 	<section class="terrain-section" role="tabpanel" id="terrain-section-circuit" aria-labelledby="terrain-tab-circuit" data-tab-panel="circuit" hidden>
 	<p class="terrain-note">Finds a loop of road around a hill, a plateau or a lake near the camera, and lays it with start and finish gates. For a drive across several landscapes, <button type="button" class="lab-link" data-open-journey>Open journey planner</button>.</p>
 	<label class="terrain-field terrain-wide">Race laps${lapSelector}</label>
+	<details data-lap-weather></details>
 	<h2>Feature to circle</h2>
 	${circuitNumber(
 		'circuitRelief'

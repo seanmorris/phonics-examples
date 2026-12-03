@@ -44,7 +44,9 @@ use TerrainSandbox\SpeedSeeker;
 
 $app = new Context;
 $music = new BackgroundMusic($app);
+$app->browser(__DIR__ . '/browser/climate-fields.mjs');
 $app->browser(__DIR__ . '/browser/journey-climate.mjs');
+$app->browser(__DIR__ . '/browser/circuit-climate.mjs');
 $app->browser(__DIR__ . '/browser/journey-editor.mjs');
 $app->browser(__DIR__ . '/browser/grass-editor.mjs');
 $app->browser(__DIR__ . '/browser/game.mjs');
@@ -116,7 +118,7 @@ $hiddenGates = [];
 $pendingEdit = null;
 $lastStatus = 0.0;
 $lastJourneyPlan = null;
-$lastClimate = null;
+$lastClimate = $lastLapWeather = null;
 $lastArrivals = [];
 $lastRender = null;
 $drawIntervalMs = null;
@@ -576,7 +578,7 @@ $liveScene = $scene;
 $playback = null;
 $engine->start(
 	static function(Engine $engine, float $alpha) use (
-		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastClimate, &$lastArrivals, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
+		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastClimate, &$lastLapWeather, &$lastArrivals, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
 		&$carLamps, &$carModel, &$paintColors, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
 		$pauseMenu, $frontMenu, &$displayTerrain, $journeyAtlas, $atlasResult
@@ -867,6 +869,10 @@ $engine->start(
 			if($session->journeyArrivals() !== $lastArrivals) {
 				$lastArrivals = $session->journeyArrivals();
 				$status['journeyArrivals'] = $lastArrivals;
+			}
+			if($session->circuitWeather() !== $lastLapWeather) {
+				$lastLapWeather = $session->circuitWeather();
+				$status['circuitWeather'] = $lastLapWeather?->plan();
 			}
 			if($session->journeyClimate() !== $lastClimate) {
 				$lastClimate = $session->journeyClimate();

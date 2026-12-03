@@ -6595,3 +6595,58 @@ test('a night boundary near a journey seam fades the aurora into the framebuffer
 			expect(Math.abs(values[i] - fraction * values[4])).toBeLessThanOrEqual(1);
 	}
 });
+
+test('circuit lap weather saves regular and first-place settings independently', async({page}) => {
+	test.setTimeout(360_000);
+	await page.setViewportSize({width: 640, height: 480});
+	await boot(page);
+	await labPage(page, 'Circuit');
+
+	const panel = page.locator('[data-tab-panel=circuit]');
+	const editor = panel.locator('[data-lap-weather]');
+	await panel.locator('[data-value=gateLaps]').selectOption('3');
+	await editor.locator('summary').click();
+
+	const lap = editor.getByLabel('Lap number');
+	const regular = editor.getByLabel('Set weather for this lap');
+	const first = editor.getByLabel('Use different weather while in first place');
+	const preset = editor.getByLabel('Weather preset');
+
+	await regular.check();
+	await preset.selectOption('rain');
+	await first.check();
+	await preset.selectOption('snow');
+	await editor.getByLabel('Sun elevation').fill('-9');
+	await editor.getByLabel('Sun elevation').press('Tab');
+	await editor.getByLabel('Edit conditions').selectOption('regular');
+	await expect(preset).toHaveValue('rain');
+
+	await lap.fill('2');
+	await regular.check();
+	await preset.selectOption('storm');
+	await expect(first).not.toBeChecked();
+
+	const world = await save(page);
+	expect(world.circuitWeather['1'].first).toMatchObject({kind: 'snow', elevation: -9});
+	expect(world.circuitWeather['1'].regular).toMatchObject({kind: 'rain'});
+	expect(world.circuitWeather['2'].regular.lightning).toBeGreaterThan(0);
+	expect(world.circuitWeather['2']).not.toHaveProperty('first');
+	expect(world.circuitWeather).not.toHaveProperty('3');
+
+	await load(page, world);
+	await labPage(page, 'Circuit');
+	if(!await editor.evaluate(node => node.open)) await editor.locator('summary').click();
+
+	await expect(lap).toHaveValue('1');
+	await expect(first).toBeChecked();
+	await editor.getByLabel('Edit conditions').selectOption('first');
+	await expect(preset).toHaveValue('snow');
+	await expect(editor.getByLabel('Sun elevation')).toHaveValue('-9');
+
+	await first.uncheck();
+	await lap.fill('2');
+	await regular.uncheck();
+	const edited = await save(page);
+	expect(Object.keys(edited.circuitWeather)).toEqual(['1']);
+	expect(edited.circuitWeather['1']).not.toHaveProperty('first');
+});

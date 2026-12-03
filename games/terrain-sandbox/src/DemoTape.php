@@ -61,8 +61,9 @@ final class DemoTape
 		$settings = array_diff_key($s->settings,\TerrainPhonics\Starfield::DEFAULTS);
 		unset($settings['azimuth'],$settings['elevation']);
 		$climate=$s->journeyClimate();
-		if($climate) $settings=array_diff_key($settings,JourneyClimate::LIGHT);
-		return [$climate,$s->generation,$s->landscape->revision(),$s->course,$s->course->revision,$settings,
+		$lapWeather=$s->circuitWeather();
+		if($climate || $lapWeather) $settings=array_diff_key($settings,JourneyClimate::LIGHT);
+		return [$climate,$lapWeather,$s->generation,$s->landscape->revision(),$s->course,$s->course->revision,$settings,
 			$s->roadEditor->hiddenRoads(),$s->displayedLayers(),$s->atmosphere->layers(),$s->paint];
 	}
 

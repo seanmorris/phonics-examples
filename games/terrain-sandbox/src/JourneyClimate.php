@@ -26,7 +26,7 @@ final class JourneyClimate
 	/** The editor, save files and recorded worlds all use the same validation path. */
 	public function __construct(array $plan, array $ids, array $settings = [])
 	{
-		$this->initial = self::state($plan['initial'] ?? [], $settings);
+		$this->initial = self::conditions($plan['initial'] ?? [], $settings);
 		$stages = $plan['stages'] ?? [];
 		if(!is_array($stages) || array_diff(array_keys($stages), $ids))
 			throw new \InvalidArgumentException('Unknown weather boundary landscape.');
@@ -39,7 +39,7 @@ final class JourneyClimate
 				if((!is_float($at) && !is_int($at)) || !is_finite($at) || $at <= $last || $at > 100.)
 					throw new \InvalidArgumentException('Weather boundaries need distinct positions above 0% and up to 100%, in order.');
 				$last = (float)$at;
-				$previous = self::state($row['state'] ?? [], $previous);
+				$previous = self::conditions($row['state'] ?? [], $previous);
 				$row = ['at'=>$last, 'state'=>$previous];
 			}
 			unset($row);
@@ -48,7 +48,7 @@ final class JourneyClimate
 		$this->stages = $stages;
 	}
 
-	private static function state(mixed $state, array $fallback): array
+	public static function conditions(mixed $state, array $fallback = []): array
 	{
 		if(!is_array($state) || !in_array($state['kind'] ?? null,['none','rain','snow'],true))
 			throw new \InvalidArgumentException('Choose a precipitation type.');
@@ -58,7 +58,7 @@ final class JourneyClimate
 		foreach(self::SKY + self::WEATHER as $k=>[$low,$high]) {
 			$v=$state[$k] ?? null;
 			if((!is_float($v) && !is_int($v)) || !is_finite($v) || $v<$low || $v>$high)
-				throw new \InvalidArgumentException("Invalid journey weather value for $k.");
+				throw new \InvalidArgumentException("Invalid weather value for $k.");
 			$values[$k]=(float)$v;
 		}
 		return $values;
@@ -130,6 +130,21 @@ final class JourneyClimate
 		return $out;
 	}
 
+	/** Blend two sky and weather settings along the shortest sun, moon and wind arcs. */
+	public static function transition(array $from, array $to, float $fraction): array
+	{
+		if($fraction <= 0.) return $from;
+		if($fraction >= 1.) return $to;
+		return self::wrapped(self::mix($from,self::nearestAngles($from,$to),$fraction));
+	}
+
+	private static function nearestAngles(array $from, array $to): array
+	{
+		foreach(self::PERIODS as $key=>$period)
+			$to[$key] -= $period*floor(($to[$key]-$from[$key])/$period+.5);
+		return $to;
+	}
+
 	private function along(string $id,array $before,float $position): array
 	{
 		$last=0.;
@@ -137,8 +152,7 @@ final class JourneyClimate
 			$after=$row['state'];
 			// Keep both arms on continuous angles measured from their common entrance. Wrapping
 			// each arm separately would let the lateral blend flip when the arms diverge by 180°.
-			foreach(self::PERIODS as $key=>$period)
-				$after[$key]-=$period*floor(($after[$key]-$before[$key])/$period+.5);
+			$after=self::nearestAngles($before,$after);
 			if($position <= $row['at']) return self::mix($before,$after,($position-$last)/($row['at']-$last));
 			$before=$after; $last=$row['at'];
 		}

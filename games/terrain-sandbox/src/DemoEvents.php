@@ -34,6 +34,8 @@ final class DemoEvents
 			'delivery'=>$s->delivery ? ['delivered'=>$s->delivery->delivered,'carrying'=>$s->delivery->carrying,'target'=>$s->delivery->target()] : null,
 			'beachBalls'=>$s->balloons->beachBalls->states(),'balloons'=>$s->balloons->targets(),'slots'=>$s->balloons->readySlots(),'shots'=>$shots,'range'=>$range,
 			'contacts'=>$s->mode === 'car' ? $s->car->dustContacts : []];
+		if($s->circuitWeather()) $state['circuitLight'] = array_intersect_key($s->settings,JourneyClimate::LIGHT);
+		elseif(isset($this->last['circuitLight'])) $state['circuitLight'] = null;
 		if(($opponent = $s->opponentPose(1.)) !== null) {
 			$values = [];
 			foreach(self::OPPONENT_POSE as $key) $values[] = $opponent[$key];
@@ -162,6 +164,15 @@ final class DemoEvents
 			if(!self::vector($v,3) && !(self::vector($v,5) && is_int($v[3]))) return false;
 			try { new \TerrainPhonics\Starfield(...$v); }
 			catch(\InvalidArgumentException) { return false; }
+			return true;
+		}
+		if($key==='circuitLight') {
+			if($v === null) return true;
+			if(!is_array($v) || count($v) !== count(JourneyClimate::LIGHT)) return false;
+			foreach(JourneyClimate::LIGHT as $name=>[$min,$max]) {
+				$n = $v[$name] ?? null;
+				if((!is_float($n) && !is_int($n)) || !is_finite($n) || $n < $min || $n > $max) return false;
+			}
 			return true;
 		}
 		if($key==='weather') return \TerrainPhonics\Weather::valid($v);

@@ -362,6 +362,30 @@ final class Session
 	public ?\Closure $prepareJourneyFork = null, $prepareJourneyArrival = null, $cancelJourneyArrival = null;
 	private ?Atmosphere $arrivalSky = null;
 	private ?JourneyClimate $climate = null, $buildingClimate = null;
+	private ?CircuitClimate $lapWeather = null;
+	public function circuitWeather(): ?CircuitClimate { return $this->lapWeather; }
+
+	private function currentConditions(): array
+	{
+		return JourneyClimate::conditions($this->weather->controls() + $this->settings);
+	}
+
+	private function stopLapWeather(): void
+	{
+		if($ambient = $this->lapWeather?->stop()) $this->applyConditions($ambient);
+	}
+
+	private function sampleLapWeather(bool $singlePlayer): void
+	{
+		$lap = $this->race->runningClock($this->mode,$this->time)['lap'] ?? null;
+		if($lap === null && $this->race->state === 'finished')
+			$lap = $this->race->lastCrossing($this->mode)['lap'] ?? null;
+		if($lap === null) { $this->stopLapWeather(); return; }
+		$first = $singlePlayer && $this->lapWeather->hasFirst($lap)
+			&& (!$this->duel || $this->cpuRace()['place'] === 1);
+		$state = $this->lapWeather->sample($lap,$first,$this->time,$this->currentConditions(...));
+		if($state !== null) $this->applyConditions($state);
+	}
 	private array $journeyArrivals = [];
 	public function journeyArrivals(): array { return $this->journeyArrivals; }
 	private array $climateEntry = [], $climatePosition = [], $climateState = [];
@@ -390,14 +414,18 @@ final class Session
 	/** These lighting uniforms can follow a recorded position without rebuilding atmospheric scattering tables. */
 	public function replayJourneyLight(array $frame): void
 	{
+		if(isset($frame['events']['circuitLight'])) {
+			$this->applyClimateLight($frame['events']['circuitLight']);
+			return;
+		}
 		if(!$this->climate && !isset($this->landscape->recipe()['join'])) return;
 		[$x,,$z]=$frame['camera']->position;
 		if($frame['mode']==='car') { $x=$frame['vehicle']['x']; $z=$frame['vehicle']['z']; }
-		if($this->climate) $this->applyJourneyLight($this->climateAt($x,$z));
+		if($this->climate) $this->applyClimateLight($this->climateAt($x,$z));
 		else $this->samplePresetAurora($x,$z);
 	}
 
-	private function applyJourneyLight(array $state): void
+	private function applyClimateLight(array $state): void
 	{
 		foreach(JourneyClimate::LIGHT as $key=>$_)
 			if($this->settings[$key]!=$state[$key]) $this->setting($key,$state[$key]);
@@ -437,7 +465,12 @@ final class Session
 		$state=$this->climateAt($x,$z);
 		if($state===$this->climateState) return;
 		$this->climateState=$state;
-		$this->applyJourneyLight($state);
+		$this->applyConditions($state);
+	}
+
+	private function applyConditions(array $state): void
+	{
+		$this->applyClimateLight($state);
 		if($this->settings['azimuth']!=$state['azimuth'] || $this->settings['elevation']!=$state['elevation']) {
 			$this->settings['azimuth']=$state['azimuth']; $this->settings['elevation']=$state['elevation'];
 			$this->sun(); $this->dirty=true;
@@ -1173,8 +1206,8 @@ final class Session
 			$motion = $this->systems->registry->get($this->viewedRacer(), RacerMotion::class);
 			$motion->publish($before, $after);
 		}
-		$this->sampleClimate();
-		if(!$this->climate && $this->settings['clock'])
+		if(!$this->lapWeather?->ambient()) $this->sampleClimate();
+		if(!$this->climate && !$this->lapWeather?->ambient() && $this->settings['clock'])
 		{
 			$this->settings['azimuth'] = fmod($this->settings['azimuth'] + $seconds * .2, 360);
 			$this->settings['elevation'] = sin($this->time / 120) * 55 + 8;
@@ -1205,6 +1238,7 @@ final class Session
 				$this->dirty = true;
 			}
 		}
+		if($this->lapWeather && !$this->paused) $this->sampleLapWeather($this->trial === null);
 	}
 
 	private function viewedRacer(): ?int
@@ -1549,6 +1583,11 @@ final class Session
 		foreach(['quality','speed','grass','tool','balloonTool','radius','amount','gateRole','material'] as $key)
 			unset($world['settings'][$key]);
 		$laps = CircuitTrial::laps($finiteCopy ?? $this->course->laps());
+		if($this->lapWeather) {
+			$shared = $this->lapWeather->shared($laps);
+			if($shared) $world['circuitWeather'] = $shared;
+			else unset($world['circuitWeather']);
+		}
 		if(isset($world['course']['gates'][0])) $world['course']['gates'][0]['laps'] = $laps;
 		$world['settings']['gateLaps'] = $laps;
 		$world['settings']['airPatrolEnabled'] = false;
@@ -1560,6 +1599,8 @@ final class Session
 	public function prepareTrial(array $spec): CircuitTrial
 	{
 		$world = CircuitTrial::document($spec);
+		if(isset($world['circuitWeather']))
+			$world['circuitWeather'] = CircuitClimate::read($world['circuitWeather'])?->shared($spec['laps']) ?? [];
 		$this->time = 0.;
 		$this->load(json_encode($world,JSON_THROW_ON_ERROR));
 		return new CircuitTrial($this->landscape,$this->course,$this->water->level(),$this->circuit);
@@ -1610,7 +1651,7 @@ final class Session
 		$this->skidMarks->step($this->car->skidContacts,$after['x'],$after['z']);
 		$this->time = $trial->tick / CircuitTrial::HZ;
 		$this->water->update($this->time);
-		if($this->settings['clock']) {
+		if(!$this->lapWeather?->ambient() && $this->settings['clock']) {
 			$this->settings['azimuth'] = fmod($this->settings['azimuth'] + $seconds*.2,360);
 			$this->settings['elevation'] = sin($this->time/120)*55+8;
 			$this->sun();
@@ -2440,6 +2481,13 @@ final class Session
 						if($this->journeyReady !== $next) $next->close();
 					}
 				})();
+				break;
+			case 'circuit-weather':
+				if(($action['generation'] ?? null) !== $this->generation) break;
+				$next = CircuitClimate::read($action['laps'] ?? null,$this->lapWeather);
+				if(!$next) $this->stopLapWeather();
+				$this->lapWeather = $next;
+				$this->dirty = true;
 				break;
 			case 'journey-climate':
 				$r=$this->landscape->recipe();
@@ -3562,6 +3610,8 @@ final class Session
 		$this->journeySigns = new JourneySigns;
 		$this->journeyClock = null;
 		$this->journeyArrivals=[];
+		$this->stopLapWeather();
+		$this->lapWeather = null;
 		$this->installClimate(null);
 		$this->discardOnward(); $this->network=null; $this->square=null; $this->journeyViews=[];
 		$this->cancelPick(); $this->carSearch = null;
@@ -3764,6 +3814,13 @@ final class Session
 		if($this->grassSetting) $document['grass']=$this->grassSetting;
 		if($this->journeyViews) $document['journeyViews']=$this->journeyViews;
 		if($balls=$this->balloons->beachBalls->states()) $document['beachBalls']=$balls;
+		if($this->lapWeather) {
+			$document['circuitWeather'] = $this->lapWeather->plan();
+			if($ambient = $this->lapWeather->ambient()) {
+				$document['settings'] = array_intersect_key($ambient,JourneyClimate::SKY) + $document['settings'];
+				$document['weather']['controls'] = array_diff_key($ambient,JourneyClimate::SKY) + $document['weather']['controls'];
+			}
+		}
 		if($this->climate) $document['journeyClimate']=$this->climate->plan();
 		if($this->network) {
 			$document['journeyNetwork']=['plan'=>$this->network->plan,'square'=>$this->square];
@@ -3972,6 +4029,7 @@ final class Session
 				if(!$network && !isset($r['join'])) throw new \InvalidArgumentException('Journey weather requires a journey.');
 				$climate=new JourneyClimate($data['journeyClimate'],self::climateIds($network,count($r['join']['destinations'] ?? [])),$settings);
 			}
+			$lapWeather = CircuitClimate::read($data['circuitWeather'] ?? []);
 			$arrivals=JourneyClimate::checkedArrivals($data['journeyNetwork']['arrivals'] ?? [],$network);
 			$yaw = $data['camera']['yaw'] ?? 0; $pitch = $data['camera']['pitch'] ?? -.25;
 			if(!is_numeric($yaw) || !is_numeric($pitch) || !is_finite((float)$yaw) || !is_finite((float)$pitch))
@@ -3997,6 +4055,7 @@ final class Session
 		$this->network=$network; $this->square=$square; $this->journeyViews=$views;
 		$this->journeyArrivals=$arrivals;
 		$this->installClimate($climate);
+		$this->lapWeather = $lapWeather;
 		$this->balloons = $balloons;
 		$this->weather->restore($weather,$this->time);
 		$this->atmosphere->setLayers($air->rows);
@@ -4087,6 +4146,7 @@ final class Session
 		$source->playhead=null;
 		try { DemoPlayback::restoreWorld($this,$world); }
 		finally { $source->playhead=$at; }
+		$ambient = $this->lapWeather ? $this->currentConditions() : null;
 		$source->replaySkids($this->skidMarks,$at);
 		$this->time=$frame['time']; $this->water->update($this->time);
 		if(isset($events['weather'])) $this->weather->restore($events['weather']);
@@ -4135,6 +4195,8 @@ final class Session
 		$source->playhead=null; $source->held=false;
 		$this->alternateTake=$source;
 		$this->replayJourneyLight($frame);
+		if($ambient && $this->race->state !== 'idle')
+			$this->lapWeather->resume($ambient,$this->currentConditions());
 		$child->continueWorld($this);
 		$this->demo=$child;
 		$this->keys=[]; $this->pad=self::NO_PAD;
@@ -4300,7 +4362,7 @@ final class Session
 		$settings = $this->settings;
 		// A preset transition can change the visible aurora while keeping the author's departure value.
 		if($settings['aurora'] != $this->atmosphere->aurora()) $settings['aurora'] = $this->atmosphere->aurora();
-		return ['journeyBraking'=>$this->mode === 'car' && $this->journeyClock?->holdingControls($this->time),
+		return ['circuitWeatherLocked'=>$this->trial !== null,'journeyBraking'=>$this->mode === 'car' && $this->journeyClock?->holdingControls($this->time),
 			'journeySignVersion'=>$this->journeySigns->version,'journeyCheckpoints'=>$this->journeySigns->checkpoints,
 			'journeySplit'=>$this->mode === 'car' && !$this->delivery && !$this->course->count() ? $this->journeyClock?->split : null,
 			'journeyBuildProgress'=>$this->journeyBuildProgress,'journeyBuildPhase'=>$this->journeyBuildPhase,'journeySurveying'=>$this->onwardWork ? $this->nextSquare : null,
