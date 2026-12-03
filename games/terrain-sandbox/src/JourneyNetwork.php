@@ -17,7 +17,7 @@ final class JourneyNetwork
 		$nodes=[];
 		// A quoted seed is a JSON string so spaces, commas, quotes and arrows can belong to a seed.
 		$quoted='"(?:[^"\\\\\r\n]++|\\\\.)*"';
-		$row='/^\s*(?<id>[A-Za-z][\w-]*)\s+(?<preset>[\w-]+)(?:\s+seed=(?<seed>'.$quoted.'))?'
+		$row='/^\s*(?<id>[A-Za-z][\w-]*)\s+(?<preset>[\w-]+)(?:\s+seed=(?<seed>'.$quoted.'))?(?:\s+(?<flip>flip-ns))?'
 			.'(?:\s*->\s*(?<left>[A-Za-z][\w-]*)(?:\s*,\s*(?<right>[A-Za-z][\w-]*))?)?\s*$/D';
 		// Skip complete strings when finding row breaks so Unicode in a seed stays literal.
 		$lines=preg_split('/'.$quoted.'(*SKIP)(*F)|\R/u',trim($plan));
@@ -25,7 +25,7 @@ final class JourneyNetwork
 		foreach($lines as $line) {
 			if(trim($line)==='') continue;
 			if(!preg_match($row,$line,$m,PREG_UNMATCHED_AS_NULL) || isset($nodes[$m['id']]) || !in_array($m['preset'],Recipe::PRESETS,true))
-				throw new \InvalidArgumentException('Each row needs a unique square name, a landscape preset, an optional seed="…", and up to two exits.');
+				throw new \InvalidArgumentException('Each row needs a unique square name, a landscape preset, an optional seed="…" and flip-ns, and up to two exits.');
 			$node=['preset'=>$m['preset'],'exits'=>array_values(array_unique(array_filter([$m['left'],$m['right']])))];
 			if($m['seed']!==null) {
 				$seed=json_decode($m['seed'],true);
@@ -33,6 +33,7 @@ final class JourneyNetwork
 				$seed=JourneyRoad::seedOverride($seed);
 				if($seed!==null) $node['seed']=$seed;
 			}
+			if($m['flip']!==null) $node['flipNorthSouth']=true;
 			$nodes[$m['id']]=$node;
 		}
 		if(!$nodes || !$nodes[array_key_first($nodes)]['exits']) throw new \InvalidArgumentException('The first square needs an onward road.');
@@ -70,10 +71,12 @@ final class JourneyNetwork
 			$destinations=array_map(fn($child)=>$this->nodes[$child]['preset'],$n['exits']);
 			$recipe=JourneyRoad::recipe($n['preset'],$destinations,$span);
 			foreach($n['exits'] as $i=>$child) {
+				if(!empty($this->nodes[$child]['flipNorthSouth'])) $recipe['join']['destinations'][$i]['flipNorthSouth']=true;
 				$default=$recipe['join']['destinations'][$i]['seed'].'/'.$child;
 				$recipe['join']['destinations'][$i]['seed']=$this->nodes[$child]['seed'] ?? $default;
 			}
 		}
+		if(!empty($n['flipNorthSouth'])) $recipe['flipNorthSouth']=true;
 		$recipe['seed']=$n['seed'] ?? $recipe['seed'].'/'.$id;
 		return $recipe;
 	}

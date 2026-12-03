@@ -44,6 +44,7 @@ final class Recipe
 	private ?array $axes = null;
 	private ?array $coast = null;
 	private float $shoreShift = 0.;
+	private bool $flipNorthSouth;
 	private float $detailShape = 0., $detailLinear = 1., $gullyDepth = 0.;
 	private array $octaveSteps = [];
 	/** Lattice hash of the noise source. coarse() and height() read these tables directly to avoid Noise calls. */
@@ -842,6 +843,7 @@ final class Recipe
 			, 'coastBearing' => 0.
 			, 'coastWidth' => 4500.
 			, 'coastOffset' => 0.
+			, 'flipNorthSouth' => false
 			, 'detailShape' => 0.
 			, 'gullyDepth' => 0.
 			, 'gullySpacing' => 80.
@@ -955,6 +957,9 @@ final class Recipe
 		$this->shoreShift = $values['coastOffset'] / $values['coastWidth'];
 		// A zero intercept is implicit in earlier saved landscapes and circuit fingerprints.
 		if($values['coastOffset'] === 0.) unset($values['coastOffset']);
+		if(!is_bool($values['flipNorthSouth'])) throw new \InvalidArgumentException('Invalid north/south orientation');
+		$this->flipNorthSouth = $values['flipNorthSouth'];
+		if(!$this->flipNorthSouth) unset($values['flipNorthSouth']);
 		$this->values = $values;
 
 		if($values['domainRotation'] != 0 || $values['ridgeStretch'] != 1) $this->axes = self::axes($values);
@@ -1007,14 +1012,19 @@ final class Recipe
 	public function coarse(float $x, float $z, ?array $profile = null): array
 	{
 		$x += $this->values['noiseOffsetX'];
-		$z += $this->values['noiseOffsetZ'];
+		$z = ($this->flipNorthSouth ? -$z : $z) + $this->values['noiseOffsetZ'];
 
-		if(!$this->axes) return $this->coarseAt($x, $z, $profile);
+		if(!$this->axes) {
+			$sample = $this->coarseAt($x, $z, $profile);
+			if($this->flipNorthSouth) $sample[2] = -$sample[2];
+			return $sample;
+		}
 
 		[$a,$b,$c,$d] = $this->axes['macro'];
 		[$h,$dx,$dz] = $this->coarseAt($a * $x + $b * $z, $c * $x + $d * $z, $profile);
 
-		return [$h,$a * $dx + $c * $dz,$b * $dx + $d * $dz];
+		$worldDz = $b * $dx + $d * $dz;
+		return [$h,$a * $dx + $c * $dz,$this->flipNorthSouth ? -$worldDz : $worldDz];
 	}
 
 	/**
@@ -1478,7 +1488,7 @@ final class Recipe
 	{
 		$r = $this->values;
 		$x += $r['noiseOffsetX'];
-		$z += $r['noiseOffsetZ'];
+		$z = ($this->flipNorthSouth ? -$z : $z) + $r['noiseOffsetZ'];
 
 		if($this->axes)
 		{
@@ -1598,7 +1608,8 @@ final class Recipe
 	{
 		$r = $this->values;
 		$x = ($box[0] + $box[2]) / 2 + $r['noiseOffsetX'];
-		$z = ($box[1] + $box[3]) / 2 + $r['noiseOffsetZ'];
+		$centerZ = ($box[1] + $box[3]) / 2;
+		$z = ($this->flipNorthSouth ? -$centerZ : $centerZ) + $r['noiseOffsetZ'];
 		$rx = ($box[2] - $box[0]) / 2 + 1e-9;
 		$rz = ($box[3] - $box[1]) / 2 + 1e-9;
 

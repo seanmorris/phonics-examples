@@ -1,6 +1,6 @@
 // Sequential source-over weights for west, northeast, southeast. The first visible pass is opaque.
 uniform vec3 uJoinMaterial; // region count (zero on a single map), index, connector width
-uniform vec3 uMaterialOrigin;
+uniform vec4 uMaterialOrigin; // XYZ origin, local north/south direction
 float regionOpacity(vec2 world)
 {
 	if(uJoinMaterial.x==0.) return 1.;

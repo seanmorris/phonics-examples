@@ -183,14 +183,17 @@ final class JourneyRoad
 		return $seed;
 	}
 
-	public static function recipe(string $west, array $east, int $span, mixed $seeds=[]): array
+	public static function recipe(string $west, array $east, int $span, mixed $seeds=[], mixed $flips=[]): array
 	{
 		if(!is_array($seeds) || !array_is_list($seeds) || count($seeds)>count($east)+1)
 			throw new \InvalidArgumentException('Supply one seed per landscape, starting with the departure.');
+		if(!is_array($flips) || !array_is_list($flips) || count($flips)>count($east)+1 || count(array_filter($flips,'is_bool'))!==count($flips))
+			throw new \InvalidArgumentException('Use a north/south checkbox for each landscape.');
 		$forms=[];
 		foreach([$west,...$east] as $i=>$name) {
 			$form=['preset'=>$name] + Session::preset($name);
 			$form['seed']=self::seedOverride($seeds[$i] ?? null) ?? $form['seed'];
+			if($flips[$i] ?? false) $form['flipNorthSouth']=true;
 			$forms[]=$form;
 		}
 		$departure=array_shift($forms);

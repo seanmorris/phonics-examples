@@ -2400,7 +2400,7 @@ final class Session
 				$span=$action['span'] ?? 16384;
 				$climate=isset($action['climate'])
 					? new JourneyClimate($action['climate'],self::climateIds($network,count($east)),$this->settings) : null;
-				$next = new Landscape($network ? $network->recipe($network->start,$span) : JourneyRoad::recipe($west,$east,$span,$action['seeds'] ?? []));
+				$next = new Landscape($network ? $network->recipe($network->start,$span) : JourneyRoad::recipe($west,$east,$span,$action['seeds'] ?? [],$action['flips'] ?? []));
 				$this->buildingClimate=$climate;
 				$this->buildingNetwork=$network;
 				$views=null;
@@ -3956,8 +3956,10 @@ final class Session
 					throw new \InvalidArgumentException('Saved road network and active square disagree.');
 				foreach([$square,...$node['exits']] as $i=>$id) {
 					$override=$network->nodes[$id]['seed'] ?? null;
-					$actual=$i===0 ? $r['seed'] : $r['join']['destinations'][$i-1]['seed'];
-					if($override!==null && $actual!==$override)
+					$form=$i===0 ? $r : $r['join']['destinations'][$i-1];
+					if(($form['flipNorthSouth'] ?? false)!==($network->nodes[$id]['flipNorthSouth'] ?? false))
+						throw new \InvalidArgumentException("Saved landscape orientation disagrees with stage $id.");
+					if($override!==null && $form['seed']!==$override)
 						throw new \InvalidArgumentException("Saved landscape seed disagrees with stage $id.");
 				}
 			}

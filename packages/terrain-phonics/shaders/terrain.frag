@@ -207,12 +207,15 @@ vec3 localSurface(vec3 local, vec3 normal, float footprint, out vec3 litNormal, 
 	#endif
 	#endif
 	#if !defined(READ_SURFACE_SAMPLES) || defined(NEAR_SURFACE)
+	vec3 orientation=vec3(1.,1.,uMaterialOrigin.w);
+	local.z*=orientation.z;
 	float macro=landVariation(local.xz,footprint)*uMacroVariation;
 	#ifdef MATERIAL_REFLECTION
-	vec3 pigment=materialSurface(local,normal,vRelative,footprint,uWaterLevel-uMaterialOrigin.y,macro,litNormal,finish);
+	vec3 pigment=materialSurface(local,normal*orientation,vRelative*orientation,footprint,uWaterLevel-uMaterialOrigin.y,macro,litNormal,finish);
 	#else
-	vec3 pigment=materialSurface(local,normal,vRelative,footprint,uWaterLevel-uMaterialOrigin.y,macro,litNormal);
+	vec3 pigment=materialSurface(local,normal*orientation,vRelative*orientation,footprint,uWaterLevel-uMaterialOrigin.y,macro,litNormal);
 	#endif
+	litNormal.z*=orientation.z;
 	#ifdef NEAR_SURFACE
 	if(coarse>0.) {
 		pigment=mix(pigment,cachedColor,coarse);
@@ -229,7 +232,7 @@ void main()
 	#ifndef JOURNEY_REGIONS
 	float alpha = uCraft>.5 ? 1. : regionOpacity(vWorld.xz);
 	if(alpha<=0.) discard;
-	vec3 local = vWorld-uMaterialOrigin;
+	vec3 local = vWorld-uMaterialOrigin.xyz;
 	#else
 	const float alpha = 1.;
 	#endif

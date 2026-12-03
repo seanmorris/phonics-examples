@@ -55,8 +55,7 @@ final class CircuitTrial
 		$world = $spec['world'] ?? [];
 		$current = self::simulator();
 		$published = $spec['simulator'] ?? null;
-		$compatible = $published === $current || (is_string($published) && !isset($world['circuit']['route']['gateLayout'])
-			&& (CircuitOnline::PREVIOUS_GATE_SIMULATORS[$current] ?? null) === $published);
+		$compatible = $published === $current || CircuitOnline::supportsEarlierSimulator($current,$published,$world);
 		if(($spec['rules'] ?? null) !== self::RULES || !$compatible) throw new \InvalidArgumentException('Incompatible race rules.');
 		$laps = self::laps($spec['laps'] ?? null);
 		$gates = $world['course']['gates'] ?? [];

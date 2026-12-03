@@ -313,6 +313,12 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	}
 	if(isset($input['journeyMap'])) $journeyAtlas->request($input['journeyMap'],$session,$atlasResult);
 	$journeyAtlas->step($session,$atlasResult,$session->mode === 'fly' && !$heldKeys && !$heldPad && !$session->preparingRoad());
+	if(isset($input['journeyFile'])) {
+		$file=$input['journeyFile'];
+		try { $reply=['draft'=>TerrainSandbox\JourneyFile::read($file['json'])]; }
+		catch(JsonException|InvalidArgumentException $error) { $reply=['error'=>'Could not load journey. '.$error->getMessage()]; }
+		(vrzno_env('terrainJourneyFile'))(json_encode(['id'=>$file['id']] + $reply,JSON_THROW_ON_ERROR));
+	}
 	if(isset($input['journeyDraft'])) {
 		$plan = $input['journeyDraft'];
 		try { $preview = ['nodes' => (new TerrainSandbox\JourneyNetwork($plan))->nodes]; }

@@ -88,7 +88,9 @@ void main() {
 	vec2 finish; vec3 bounce, litNormal;
 	vec3 albedo=journeySurface(vec3(pos.x,h.w,pos.y),n,vec3(0.,1.,0.),footprint,ink.a>=1.,litNormal,finish,bounce);
 	#else
-	vec3 albedo=materialSurface(vec3(pos.x,h.w,pos.y)-uMaterialOrigin,h.xyz,vec3(0.,1.,0.),footprint,uWaterLevel-uMaterialOrigin.y,landVariation(pos-uMaterialOrigin.xz,footprint)*uMacroVariation,n);
+	vec3 orientation=vec3(1.,1.,uMaterialOrigin.w);
+	vec3 local=(vec3(pos.x,h.w,pos.y)-uMaterialOrigin.xyz)*orientation;
+	vec3 albedo=materialSurface(local,h.xyz*orientation,vec3(0.,1.,0.),footprint,uWaterLevel-uMaterialOrigin.y,landVariation(local.xz,footprint)*uMacroVariation,n);
 	#endif
 	albedo=albedo*(1.-ink.a)+ink.rgb;
 	float shade=clamp(.96-.44*(h.x+h.z),.55,1.42);

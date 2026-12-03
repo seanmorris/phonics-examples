@@ -11,7 +11,7 @@ final class Clipmap
 	// Only the last set of overlay footprints is retained. Each LOD snaps and changes visibility independently.
 	private array $overlayRegions = [], $overlayClips = [];
 	private bool $joined = false;
-	private const AXES = 1, DETAIL_SHAPE = 2, GULLY_CUT = 4, COAST_PROFILE = 8, COAST_SURROUND = 16;
+	private const AXES = 1, DETAIL_SHAPE = 2, GULLY_CUT = 4, COAST_PROFILE = 8, COAST_SURROUND = 16, FLIP_NS = 32;
 	private int $formFeatures = 0;
 	private ?TerrainAppearance $chartAppearance = null;
 	private ?TriangleShadows $shadows = null;
@@ -102,6 +102,7 @@ final class Clipmap
 			, self::GULLY_CUT => 'GULLY_CUT'
 			, self::COAST_PROFILE => 'COAST_PROFILE'
 			, self::COAST_SURROUND => 'COAST_SURROUND'
+			, self::FLIP_NS => 'FLIP_NS'
 		] as $bit => $flag)
 		if($features & $bit) $defines .= "\n#define " . $flag;
 		$fragment = str_replace('#version 300 es', '#version 300 es' . $defines, $fragment);
@@ -186,6 +187,8 @@ final class Clipmap
 				if($form['directionalRise'] != 0 && ($form['ridgeStretch'] != 1
 					|| isset($form['coastOffset']) || $form['coastBearing'] != 0 || $form['coastWidth'] != 4500
 				)) $features |= self::COAST_PROFILE;
+
+				if(!empty($form['flipNorthSouth'])) $features |= self::FLIP_NS;
 
 				if($form['detailShape'] != 0) $features |= self::DETAIL_SHAPE;
 
@@ -291,6 +294,9 @@ final class Clipmap
 
 		// Optional uniforms use the same name in both variants, with an array index only on a join.
 		$slot = $suffix ?: 'Set';
+
+		if($this->formFeatures & self::FLIP_NS)
+		glUniform1f($p->location('uNorthSouth' . $slot), empty($r['flipNorthSouth']) ? 1. : -1.);
 
 		if($this->formFeatures & (self::AXES | self::COAST_PROFILE))
 		{
@@ -2246,7 +2252,7 @@ final class Clipmap
 		{
 			$this->paletteOrigin($p, $seed);
 			glUniform3f($p->location('uJoinMaterial'), $regions > 1 ? $regions : 0, $regionIndex, JoinedTerrain::GAP);
-			glUniform3f($p->location('uMaterialOrigin'), ...$origin);
+			glUniform4f($p->location('uMaterialOrigin'), $origin[0], $origin[1], $origin[2], empty($this->recipe['flipNorthSouth']) ? 1. : -1.);
 		}
 
 		$n = min($size ?? (int)round(min(184, $w * .235, $h * .245)), $w - 10, $h - 10);

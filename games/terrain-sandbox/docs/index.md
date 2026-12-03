@@ -273,7 +273,9 @@ In a multi-stage network, **Inspect stage** groups the landscapes into successiv
 
 Each landscape has its own optional seed. In a network, select a thumbnail and edit **Stage seed**. Short journeys have a seed beside the departure and each destination. The placeholder shows the automatic seed. Enter a seed from the Landscape tab to use that terrain, or clear the field to restore the automatic seed. The map preview follows the edit. Choose **Build and drive** to survey the roads on the new terrain.
 
-In **Route text**, write the seed in quotes after the preset, as in `A canyon seed="first-light-227" -> B,C`. Both approaches to a shared stage use its seed. Saved journeys keep the seeds for the entire route.
+In **Route text**, write the seed in quotes after the preset, as in `A canyon seed="first-light-227" -> B,C`. Both approaches to a shared stage use its seed. Choose **Flip north/south** to put the same seeded coastline on the opposite side of a square. The map and the road survey follow the flipped terrain. In route text, write `A coast seed="shore" flip-ns -> B,C`.
+
+**Save journey** downloads the current plan as a `.journey.json` file, even before you build the roads. It includes the landscape width, routes, seeds, orientations, initial weather and weather boundaries. **Load journey** opens that plan in the editor. Choose **Build and drive** when you want to drive it.
 
 Set **Stage landscape** and choose its exits. Choose **+ New stage…** to extend the route. To make two routes rejoin, select the same destination stage from each of the two origins. On the shared stage, **Rejoin from** shows a map for each origin. Select either map to inspect its approach. **End route here** makes a stage a final destination. The inspector also lets you rename or remove the selected stage. If a stage becomes disconnected, reconnect or remove it before building. **Route text** accepts the same plan syntax as saved journeys.
 

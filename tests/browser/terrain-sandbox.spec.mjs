@@ -6442,6 +6442,86 @@ test('journey seeds follow individual landscapes through editing, preview and sa
 	await expect(mapStatus).toHaveText('Current highway', {timeout: slow(60_000)});
 });
 
+test('journey files restore editable coasts, branches and weather before building', async({page}) => {
+	test.setTimeout(slow(260_000));
+	await page.setViewportSize({width: 560, height: 400});
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/);
+	await canvas(page).evaluate(c => c.terrainSandboxDebug.values({quality: .5}));
+
+	const layout = await field(page, '[data-journey=fork]');
+	const route = page.locator('[data-journey=network]'), stage = page.locator('[data-stage-picker]');
+	const savePlan = page.getByRole('button', {name: 'Save journey', exact: true});
+	const loadPlan = page.getByRole('button', {name: 'Load journey', exact: true});
+	const message = page.locator('[data-journey-file-status]');
+	const climate = page.locator('[data-journey-climate]');
+
+	const flip = role => page.locator('[data-journey-flip="' + role + '"]');
+
+	const file = async() => {
+		const waiting = page.waitForEvent('download');
+		await savePlan.click();
+		const download = await waiting;
+		expect(download.suggestedFilename()).toMatch(/\.journey\.json$/);
+
+		return JSON.parse(await fs.readFile(await download.path(), 'utf8'));
+	};
+
+	const open = async doc => {
+		const waiting = page.waitForEvent('filechooser');
+		await loadPlan.click();
+
+		await (await waiting).setFiles(
+			{name: 'roundtrip.journey.json',mimeType: 'application/json',buffer: Buffer.from(JSON.stringify(doc))}
+		);
+	};
+
+	const generation = (await status(page)).generation;
+
+	await layout.selectOption('network');
+	await stage.selectOption('B');
+	await page.locator('[data-stage-preset]').selectOption('coast');
+	await flip('stage').check();
+	await expect(route).toHaveValue(/B coast flip-ns ->/);
+	await climate.locator('summary').click();
+	await climate.locator('[data-enable]').check();
+	await climate.locator('[data-add]').click();
+	const networkFile = await file();
+	expect(networkFile.stage).toBe('B');
+	expect(networkFile.climate.stages.B).toHaveLength(1);
+
+	for(const mode of ['direct','divide'])
+	{
+		await layout.selectOption(mode);
+		await page.locator('[data-journey=east]').selectOption('coast');
+		await flip('east').check();
+		const seed = page.locator('[data-journey-seed=east]');
+		await seed.fill('shore "0"');
+		await seed.press('Enter');
+
+		if(mode==='divide') await flip('south').check();
+
+		const simple = await file();
+		expect(simple.squares[1]).toEqual({preset: 'coast',seed: 'shore "0"',flipNorthSouth: true});
+
+		await flip('east').uncheck();
+		await open(simple);
+		await expect(message).toHaveText('Loaded roundtrip.journey.json.');
+		await expect(flip('east')).toBeChecked();
+		expect(await file()).toEqual(simple);
+	}
+
+	await open(networkFile);
+	await expect(layout).toHaveValue('network');
+	await expect(stage).toHaveValue('B');
+	await expect(flip('stage')).toBeChecked();
+	expect(await file()).toEqual(networkFile);
+	await open({...networkFile,plan: 'X coast -> Missing'});
+	await expect(message).toContainText('Could not load journey');
+	expect(await file()).toEqual(networkFile);
+	expect((await status(page)).generation).toBe(generation);
+});
+
 test('a night boundary near a journey seam fades the aurora into the framebuffer', async({page}) => {
 	await page.setViewportSize({width:540,height:360});
 	await page.goto('/games/terrain-sandbox/');

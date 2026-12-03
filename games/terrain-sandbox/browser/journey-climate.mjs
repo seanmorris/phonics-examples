@@ -426,8 +426,17 @@ function mount(root, map, signal, context)
 		}
 
 
-		, restore(plan, mode){
-			const at = mode===layout ? selected?.at : null;
+		, restore(plan, mode, fromFile = false){
+			const at = !fromFile && mode===layout ? selected?.at : null;
+
+			if(fromFile)
+			{
+				disabled.delete(mode);
+
+				if(drag) endDrag();
+
+				plotting = false;
+			}
 
 			if(plan)
 			drafts.set(mode, {initial: structuredClone(plan.initial),stages: {...structuredClone(plan.stages)}});

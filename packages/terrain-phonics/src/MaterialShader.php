@@ -117,8 +117,8 @@ final class MaterialShader
 				. "\n" . self::tint($surface, $surface->reflective && !$chart, $plain) . "\n"
 				. implode("\n", $undefines);
 
-			$args = 'local,normal,relative,footprint,water,macro,detailNormal';
-			$plainArgs = 'local,normal,water';
+			$args = 'local,normal*orientation,relative*orientation,footprint,water,macro,detailNormal';
+			$plainArgs = 'local,normal*orientation,water';
 
 			if($surface->reflective && !$chart)
 			{
@@ -132,7 +132,8 @@ final class MaterialShader
 					bounce += weights[$i] * palettes[$i].bounce.rgb;
 					if(!pavement) {
 						vec4 origin = palettes[$i].originAndVariation;
-						vec3 local = world - origin.xyz;
+						vec3 orientation = vec3(1.,1.,palettes[$i].seedAndCount.w);
+						vec3 local = (world - origin.xyz)*orientation;
 						float water = uWaterLevel - origin.y;
 						vec3 pigment = vec3(0.), regionNormal = normal;
 						vec2 regionFinish = vec2(0.);
@@ -148,7 +149,7 @@ final class MaterialShader
 							vec3 detailNormal = normal;
 							vec2 detailFinish = vec2(0.);
 							pigment = mix(pigment,$name($args),detail[$i]);
-							regionNormal = mix(normal,detailNormal,detail[$i]);
+							regionNormal = mix(normal,detailNormal*orientation,detail[$i]);
 							regionFinish = mix(regionFinish,detailFinish,detail[$i]);
 						}
 						albedo += weights[$i] * pigment;

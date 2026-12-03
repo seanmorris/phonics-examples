@@ -2683,7 +2683,7 @@ final class SurfaceLayers
 			, $seed & 65535
 			, ($seed >> 16) & 65535
 			, count($this->layers)
-			, 0.
+			, empty($form['flipNorthSouth']) ? 1. : -1.
 			, ...$this->bounce
 			, 0.
 		];

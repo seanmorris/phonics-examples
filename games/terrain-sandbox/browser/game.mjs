@@ -1020,7 +1020,7 @@ export function activate({module, canvas, session, services})
 
 				const network = value('fork') === 'network'
 					? {network: value('network')}
-					: {seeds: planner.simpleSeeds()};
+					: {seeds: planner.simpleSeeds(), flips: planner.simpleFlips()};
 
 				journeyRequest = 'queued';
 				journeyResult = '';
@@ -1087,6 +1087,16 @@ export function activate({module, canvas, session, services})
 	const journeyProgress = frame.querySelector('[data-journey-progress]');
 	const journeyMeter = frame.querySelector('[data-journey-meter]');
 
+	const journeyFiles = {
+		download: downloadJSON
+
+		, adopt(result){
+			pendingDraft = null;
+			showRoute(result);
+			updateJunction();
+		}
+	};
+
 	const planner = module.terrainJourneyEditor.mount(
 		frame
 		, canvas
@@ -1095,6 +1105,7 @@ export function activate({module, canvas, session, services})
 		, module.terrainJourneyClimate
 		, () => surface
 		, push
+		, journeyFiles
 	);
 
 	// The Grass page names its presets as the Landscape page names the landforms they come from.
@@ -1109,6 +1120,7 @@ export function activate({module, canvas, session, services})
 	);
 
 	shell.bridge('terrainJourneyMap', planner.receive);
+	shell.bridge('terrainJourneyFile', planner.receiveFile);
 	const guideError = frame.querySelector('[data-journey-error]');
 	let activeNetwork = null, preview = null, pendingDraft = null;
 	let journeyRequest = null, journeyResult = '', loadingGeneration = null;
@@ -1784,6 +1796,10 @@ export function activate({module, canvas, session, services})
 
 		if(mapRequest) packet.journeyMap = mapRequest;
 
+		const journeyFile = planner.takeFile();
+
+		if(journeyFile) packet.journeyFile = journeyFile;
+
 		if(surveyRequest)
 		{
 			packet.landformSurvey = surveyRequest;
@@ -1867,16 +1883,20 @@ export function activate({module, canvas, session, services})
 		else if(command === 'quit') location.assign(new URL('../../', location.href));
 	});
 
-	shell.bridge('terrainDownload', (json, filename) => {
+	function downloadJSON(json, filename)
+	{
 		const url = URL.createObjectURL(new Blob([json], {type: 'application/json'}));
 		const link = document.createElement('a');
 		link.href = url;
 		link.download = filename;
+
 		document.body.append(link);
 		link.click();
 		link.remove();
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
-	});
+	}
+
+	shell.bridge('terrainDownload', downloadJSON);
 
 	let labFrame = 0, circuitDefaultsKey = '', journeySetupChanged = false;
 	const labGenerations = new Map(), tabFields = new Map();

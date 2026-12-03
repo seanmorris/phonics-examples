@@ -50,9 +50,22 @@ $verify=static function(array $tape) use ($remote,$spec) {
 };
 $result=$verify($run);
 check($run['ticks']===$result['ticks'] && $run['splits']===$result['splits'],'Two drivers reproduce the same race.');
-if(isset(CircuitOnline::PREVIOUS_GATE_SIMULATORS[$spec['simulator']])) {
+$previous=CircuitOnline::BEFORE_ORIENTATION[$spec['simulator']] ?? $spec['simulator'];
+if($previous!==$spec['simulator']) {
 	$older=$spec;
-	$older['simulator']=CircuitOnline::PREVIOUS_GATE_SIMULATORS[$spec['simulator']];
+	$older['simulator']=$previous;
+	$older['world']['circuit']['route']['gateLayout']=2;
+	check(CircuitTrial::document($older)===$older['world'],'An unflipped course with current gates remains compatible.');
+	unset($older['world']['circuit']);
+	$job=$remote->prepareTrial($older)->verify($run);
+	foreach($job as $_) {}
+	check($job->getReturn()===$result,'Pre-orientation ghosts reach the same finish tick.');
+	$older['world']['landscape']['recipe']['flipNorthSouth']=true;
+	rejected(fn()=>CircuitTrial::document($older));
+}
+if(isset(CircuitOnline::PREVIOUS_GATE_SIMULATORS[$previous])) {
+	$older=$spec;
+	$older['simulator']=CircuitOnline::PREVIOUS_GATE_SIMULATORS[$previous];
 	$job=$remote->prepareTrial($older)->verify($run);
 	foreach($job as $_) {}
 	check($job->getReturn()===$result,'A published challenge from the previous gate layout replays identically.');

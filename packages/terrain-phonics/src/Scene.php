@@ -237,6 +237,13 @@ final class Scene
 		$this->create();
 	}
 
+	/** Origin for (world - origin) reflected into the landscape's seeded material coordinates. */
+	private static function materialOrigin(array $form, array $center, float $height = 0.): array
+	{
+		return [$center[0] - $form['noiseOffsetX'], $height,
+			$center[1] + (empty($form['flipNorthSouth']) ? -$form['noiseOffsetZ'] : $form['noiseOffsetZ'])];
+	}
+
 	/**
 	 * Each endpoint keeps its own material stack, seed, and local elevation datum.
 	 *
@@ -246,7 +253,7 @@ final class Scene
 	private function regionalMaterials(?SurfaceLayers $westPalette = null): array
 	{
 		$r = $this->landscape->recipe();
-		$west = [$westPalette ?? $this->palette(),$r,[-$r['noiseOffsetX'],0.,-$r['noiseOffsetZ']]];
+		$west = [$westPalette ?? $this->palette(),$r,self::materialOrigin($r, [0.,0.])];
 
 		if(!isset($r['join'])) return [$west];
 
@@ -274,13 +281,7 @@ final class Scene
 			$appearance = new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$form['preset']] ?? []);
 			$materials[] = [
 				SurfaceLayers::landscape($form, $appearance),$form
-				, [
-					$origins[$i + 1][0] - $form['noiseOffsetX']
-					, $recipe['waterLevel'] - $form['waterLevel']
-					, $origins[$i + 1][
-					1
-					] - $form['noiseOffsetZ']
-				]
+				, self::materialOrigin($form, $origins[$i + 1], $recipe['waterLevel'] - $form['waterLevel'])
 			];
 		}
 
@@ -547,7 +548,7 @@ final class Scene
 	private static function arrivalMaterials(array $recipe): array
 	{
 		$appearance = new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$recipe['preset']] ?? []);
-		$origin = [-$recipe['noiseOffsetX'], 0., -$recipe['noiseOffsetZ']];
+		$origin = self::materialOrigin($recipe, [0.,0.]);
 		$materials = [[SurfaceLayers::landscape($recipe, $appearance), $recipe, $origin]];
 		if(isset($recipe['join'])) {
 			$origins = JoinedTerrain::origins($recipe['join']['span'], count($recipe['join']['destinations']));
@@ -3183,7 +3184,7 @@ final class Scene
 		if(($this->layerBinding[$id] ?? null) === $palette) return;
 		$palette->bind($program);
 		$seed = crc32((string)$form['seed']);
-		glUniform3f($program->location('uMaterialOrigin'), ...$origin);
+		glUniform4f($program->location('uMaterialOrigin'), $origin[0], $origin[1], $origin[2], empty($form['flipNorthSouth']) ? 1. : -1.);
 		glUniform2f($program->location('uPaletteOffset'), $seed & 65535, ($seed >> 16) & 65535);
 		$this->scalar($program, 'uRockSlopeDamping', $form['damping'] / $form['slopeScale'] ** 2);
 		$this->layerBinding[$id] = $palette;
@@ -4208,7 +4209,7 @@ final class Scene
 		$appearance = new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$r['preset']] ?? []);
 		$joined = isset($r['join']);
 		$origins = $joined ? JoinedTerrain::origins($r['join']['span'], count($r['join']['destinations'])) : [[0.,0.]];
-		$origin = [$origins[0][0] - $r['noiseOffsetX'],0.,$origins[0][1] - $r['noiseOffsetZ']];
+		$origin = self::materialOrigin($r, $origins[0]);
 		$west = SurfaceLayers::landscape($r, $appearance);
 		$materials = [[$west,$r,$origin]];
 

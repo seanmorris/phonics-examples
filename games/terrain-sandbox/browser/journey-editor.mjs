@@ -61,11 +61,19 @@ function markup(options)
 	.journey-planner [data-journey-error]{color:#ffd2a5}
 	.journey-footer progress{width:100%;height:10px;margin-top:7px;accent-color:#e4bf7a}
 	.journey-planner [data-journey-progress]:empty,.journey-planner [data-journey-error]:empty{display:none}
+	.lab-pages:has([data-tab-panel=journey]:not([hidden])){scroll-padding-bottom:90px}
+	@container terrain-view (max-width:560px) or (max-height:600px){
+		.journey-footer{position:static}
+		.lab-pages:has([data-tab-panel=journey]:not([hidden])){scroll-padding-bottom:0}}
 	@container terrain-lab (min-width:445px){.journey-map-grid{grid-template-columns:minmax(0,1.27fr) minmax(0,1fr)}}
 	@container terrain-lab (max-width:444px){.journey-stops{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px}
 		.journey-map{width:min(100%,290px);justify-self:center}}
 	@container terrain-lab (max-width:330px){.journey-planner .journey-bar{grid-template-columns:1fr}}
 	</style><div class="journey-planner">
+	<div class="journey-actions"><button type="button" data-journey-save>Save journey</button>
+	<button type="button" data-journey-load>Load journey</button>
+	<input type="file" accept=".json,application/json" data-journey-file hidden>
+	<span class="terrain-note" data-journey-file-status role="status"></span></div>
 	<div class="journey-bar"><label class="terrain-field">Route layout<select data-journey="fork">
 	<option value="network">Multi-stage network</option><option value="direct">One destination</option><option value="divide">Two destinations</option></select></label>
 	<label class="terrain-field">Landscape width<select data-journey="span"><option value="16384">10.2 mi</option>
@@ -82,18 +90,22 @@ function markup(options)
 		'rolling-prairie'
 	)}</select></label>
 	<label class="terrain-field" data-simple>Departure seed<input type="text" data-journey-seed="west" maxlength="256" autocomplete="off" placeholder="Automatic"></label>
+	<label class="terrain-check" data-simple><input type="checkbox" data-journey-flip="west" aria-label="Departure flip north/south"> Flip north/south</label>
 	<label class="terrain-field" data-simple><span data-east-label>Destination</span><select data-journey="east">${options(
 		'mountain'
 	)}</select></label>
 	<label class="terrain-field" data-simple><span data-east-seed-label>Destination seed</span><input type="text" data-journey-seed="east" maxlength="256" autocomplete="off" placeholder="Automatic"></label>
+	<label class="terrain-check" data-simple><input type="checkbox" data-journey-flip="east" aria-label="Destination flip north/south"> Flip north/south</label>
 	<label class="terrain-field" data-south hidden>Right fork<select data-journey="south">${options(
 		'coast'
 	)}</select></label>
 	<label class="terrain-field" data-south hidden>Right fork seed<input type="text" data-journey-seed="south" maxlength="256" autocomplete="off" placeholder="Automatic"></label>
+	<label class="terrain-check" data-south hidden><input type="checkbox" data-journey-flip="south" aria-label="Right fork flip north/south"> Flip north/south</label>
 	<label class="terrain-field" data-network-only hidden>Stage landscape<select data-stage-preset>${options(
 		'rolling-prairie'
 	)}</select></label>
 	<label class="terrain-field" data-network-only hidden>Stage seed<input type="text" data-journey-seed="stage" maxlength="256" autocomplete="off" placeholder="Automatic"></label>
+	<label class="terrain-check" data-network-only hidden><input type="checkbox" data-journey-flip="stage" aria-label="Stage flip north/south"> Flip north/south</label>
 	<div class="journey-origins" data-stage-origins hidden></div>
 	<label class="terrain-field" data-network-only hidden><span data-first-exit>Destination</span><select data-exit="0"></select></label>
 	<label class="terrain-field" data-network-only hidden><span data-second-exit>Second destination</span><select data-exit="1"></select></label>
@@ -106,7 +118,7 @@ function markup(options)
 
 	<details data-network-only hidden><summary>Route text</summary><div class="journey-source"><label class="terrain-field">Squares and exits
 	<textarea rows="7" spellcheck="false" data-journey="network">${networkExample}</textarea></label>
-	<p class="terrain-note">Enter a stage name, its preset ID, an optional quoted seed, and up to two exits. For example, <code>A canyon seed="first-light-227" -&gt; B</code>. The first stage starts the drive.</p></div></details>
+	<p class="terrain-note">Enter a stage name, its preset ID, an optional quoted seed, <code>flip-ns</code> to mirror the terrain north/south, and up to two exits. For example, <code>A canyon seed="first-light-227" -&gt; B</code>. The first stage starts the drive.</p></div></details>
 	<div class="journey-footer"><div class="journey-actions"><button type="button" data-action="journey-build">Build and drive</button>
 	<button type="button" data-edit-flight hidden>Return to free flight</button>
 	<button type="button" data-action="journey-drive" hidden>Drive from west edge</button>
@@ -189,10 +201,11 @@ export function appendJourneyLayer(nodes)
 
 const serialize = nodes => Object.entries(nodes).map(
 	([id,node]) => id + ' ' + node.preset + (node.seed ? ' seed=' + JSON.stringify(node.seed) : '')
+		+ (node.flipNorthSouth ? ' flip-ns' : '')
 		+ (node.exits.length ? ' -> ' + node.exits.join(',') : '')
 ).join('\n');
 
-function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
+function mount(frame, canvas, signal, roadMap, climateModule, schema, send, files)
 {
 
 	const tab = frame.querySelector('[data-tab-panel=journey]'), el = s => tab.querySelector(s);
@@ -232,11 +245,22 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 	const seedField = role => el('[data-journey-seed="' + role + '"]');
 	const stageSeed = seedField('stage');
 
+	const flipField = role => el('[data-journey-flip="' + role + '"]');
+
 	const presetSeed = preset => schema()?.presets[preset]?.seed ?? '';
 
 	const simpleRoles = () => layout.value==='divide' ? ['west','east','south'] : ['west','east'];
 
 	const simpleSeeds = () => simpleRoles().map(role => seedField(role).value);
+
+	const simpleFlips = () => simpleRoles().map(role => flipField(role).checked);
+
+	function seedsValid()
+	{
+		const fields = network() ? [stageSeed] : simpleRoles().map(seedField);
+
+		return fields.every(input => input.reportValidity());
+	}
 
 	function matchesSimple()
 	{
@@ -250,7 +274,8 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 		return [recipe,...join.destinations].every((form, i) => {
 			const role = roles[i];
 
-			return form.preset===select(role).value && form.seed===(seedField(role).value || presetSeed(form.preset));
+			return form.preset===select(role).value && form.seed===(seedField(role).value || presetSeed(form.preset))
+				&& Boolean(form.flipNorthSouth)===flipField(role).checked;
 		});
 	}
 
@@ -267,6 +292,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 
 			if(!named)
 			{
+				flipField(role).checked = Boolean(form.flipNorthSouth);
 				const input = seedField(role);
 				input.value = form.seed===presetSeed(form.preset) ? '' : form.seed;
 				input.setCustomValidity('');
@@ -359,7 +385,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 		return thumb;
 	}
 
-	let networkDirty = true;
+	let networkDirty = true, saveAfterValidation = null, routeError = '';
 
 	function renderNetwork()
 	{
@@ -478,6 +504,9 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 		preset.value = node?.preset ?? '';
 		stageSeed.value = node?.seed ?? '';
 		stageSeed.disabled = !node;
+
+		flipField('stage').checked = Boolean(node?.flipNorthSouth);
+		flipField('stage').disabled = !node;
 		stageSeed.setCustomValidity('');
 		stageSeed.placeholder = node ? presetSeed(node.preset) + '/' + stage : 'Automatic';
 		// Linking back to any ancestor would introduce a cycle. Other branches may share a destination.
@@ -536,6 +565,13 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 	on(stepBack, 'click', () => selectStage(stageOrder[stageOrder.indexOf(stage)-1]));
 	on(stepNext, 'click', () => selectStage(stageOrder[stageOrder.indexOf(stage)+1]));
 	on(preset, 'change', () => change(() => {nodes[stage].preset = preset.value;}));
+
+	for(const role of ['west','east','south']) on(flipField(role), 'change', refresh);
+
+	on(flipField('stage'), 'change', () => change(() => {
+		if(flipField('stage').checked) nodes[stage].flipNorthSouth = true;
+		else delete nodes[stage].flipNorthSouth;
+	}));
 
 	for(const input of tab.querySelectorAll('[data-journey-seed]'))
 	{
@@ -643,6 +679,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 	function validated(result)
 	{
 		valid = result?.nodes ?? null;
+		routeError = result?.error ?? '';
 		addLayer.disabled = !valid;
 
 		if(planText!==source.value)
@@ -670,6 +707,18 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 
 		refresh();
 		queueThumbnails();
+
+		if(saveAfterValidation!==null && result)
+		{
+			const requested = saveAfterValidation;
+			saveAfterValidation = null;
+
+			if(network() && requested===source.value && result.plan===requested)
+			{
+				if(valid) saveFile();
+				else fileStatus.textContent = routeError;
+			}
+		}
 	}
 
 	function spec(which = stage)
@@ -682,13 +731,13 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 			? exits.map(e => nodes[e].preset)
 			: [select('east').value,...(exits.length===2 ? [select('south').value] : [])];
 
-		const seeds = network() ? null : simpleSeeds();
+		const seeds = network() ? null : simpleSeeds(), flips = network() ? null : simpleFlips();
 		const live = network()
 			? activeNetwork?.plan===source.value && state?.journeySquare===which
 			&& (state.recipe.join?.span ?? state.recipe.worldSize)===span
 			: matchesSimple();
 
-		const params = network() ? {plan: source.value,stage: which,span} : {west,destinations,seeds,span};
+		const params = network() ? {plan: source.value,stage: which,span} : {west,destinations,seeds,flips,span};
 
 		if(live)params.generation = state.generation;
 
@@ -730,7 +779,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 			, scope
 			, progress
 			, signature: JSON.stringify(
-				[span,network() ? which : null,west,exits,destinations,seeds,version,scope,progress]
+				[span,network() ? which : null,west,exits,destinations,seeds,flips,version,scope,progress]
 			)
 		};
 	}
@@ -1238,6 +1287,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 		const eastLabel = layout.value==='divide' ? 'Left fork' : 'Destination';
 		el('[data-east-label]').textContent = eastLabel;
 		el('[data-east-seed-label]').textContent = eastLabel + ' seed';
+		flipField('east').setAttribute('aria-label', eastLabel + ' flip north/south');
 		renderNetwork();
 		refresh();
 	}
@@ -1337,14 +1387,124 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 		}
 	}
 
+	const fileField = el('[data-journey-file]'), fileStatus = el('[data-journey-file-status]');
+	let fileId = 0, pendingFile = null, fileName = '';
+
+	function saveFile()
+	{
+		if(!seedsValid()) return;
+
+		if(network() && (!valid || planText!==source.value))
+		{
+			if(!routeError) saveAfterValidation = source.value;
+
+			fileStatus.textContent = routeError || 'Checking the route before saving…';
+
+			return;
+		}
+
+		const route = network()
+			? {plan: source.value, stage}
+			: {
+				squares: simpleRoles().map(role => ({
+					preset: select(role).value
+					, seed: seedField(role).value
+					, flipNorthSouth: flipField(role).checked
+				}))
+			};
+
+		const file = {
+			format: 'terrain-journey'
+			, version: 1
+			, layout: layout.value
+			, span: Number(extent.value)
+			, ...route
+			, climate: climate.plan(climateIds())
+		};
+
+		const departure = network() ? nodes[Object.keys(nodes)[0]].preset : select('west').value;
+		files.download(JSON.stringify(file, null, 2) + '\n', departure + '.journey.json');
+		fileStatus.textContent = 'Journey file ready to download.';
+	}
+
+	on(el('[data-journey-save]'), 'click', saveFile);
+
+	on(el('[data-journey-load]'), 'click', () => fileField.click());
+
+	on(fileField, 'change', async () => {
+		const file = fileField.files[0];
+
+		if(!file) return;
+
+		const id = ++fileId;
+		fileField.value = '';
+		pendingFile = null;
+		fileName = file.name;
+
+		try
+		{
+			fileStatus.textContent = 'Reading journey…';
+			const json = await file.text();
+
+			if(id===fileId && !signal.aborted) pendingFile = {id,json};
+		}
+		catch(error)
+		{
+			if(id===fileId) fileStatus.textContent = error.message;
+		}
+	});
+
+	function receiveFile(json)
+	{
+		const {id, draft, error} = JSON.parse(json);
+
+		if(id!==fileId) return;
+
+		if(error)
+		{
+			fileStatus.textContent = error;
+
+			return;
+		}
+
+		saveAfterValidation = null;
+		history.length = 0;
+		layout.value = draft.layout;
+		extent.value = String(draft.span);
+
+		if(network())
+		{
+			source.value = draft.plan;
+			stage = draft.stage;
+
+			lastGraphicPlan = null;
+		}
+		else
+		{
+			for(const [i,role] of simpleRoles().entries())
+			{
+				const square = draft.squares[i];
+
+				select(role).value = square.preset;
+				seedField(role).value = square.seed;
+				seedField(role).setCustomValidity('');
+				flipField(role).checked = square.flipNorthSouth;
+			}
+		}
+
+		files.adopt(network() ? {plan: draft.plan, nodes: draft.nodes} : null);
+		climate.restore(draft.climate, draft.layout, true);
+		redrawClimate();
+		fileStatus.textContent = 'Loaded ' + fileName + '.';
+	}
+
 	return {
 		validated
 		, simpleSeeds
 		, restoreJunction
 
-		, seedsValid(){
-			return (network() ? [stageSeed] : simpleRoles().map(seedField)).every(input => input.reportValidity());
-		}
+		, simpleFlips
+		, seedsValid
 		, climatePlan: () => climate.plan(climateIds())
 
 		, restoreClimate(plan, mode){activeClimate = Boolean(plan); climate.restore(plan, mode); redrawClimate();}
@@ -1364,7 +1524,10 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send)
 		, adopt(id, loaded){history.length = 0;stage = id;lastGraphicPlan = null;if(loaded)planRevision++;}
 
 		, takeRequest(){const item = pending;pending = null;return item;}
-		, hasRequest: () => pending!==null
+		, receiveFile
+
+		, takeFile(){const file = pendingFile; pendingFile = null; return file;}
+		, hasRequest: () => pending!==null || pendingFile!==null
 	};
 }
 

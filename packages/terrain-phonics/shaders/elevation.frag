@@ -49,6 +49,9 @@ uniform int uOctaves;
 #define FORM_UNIFORM(T,N) uniform T N
 #define FORM_VALUE(N) N
 #endif
+#ifdef FLIP_NS
+FORM_UNIFORM(float,uNorthSouthSet);
+#endif
 #ifdef FORM_AXES
 FORM_UNIFORM(vec4,uMacroAxesSet);
 #endif
@@ -189,6 +192,10 @@ float gullyCut(vec2 p,vec2 slope,vec2 settings)
 float terrainHeight(vec2 world,vec4 profile,vec2 subcell)
 {
 	if(uField.x==0. && (uDetail.x==0. || uOctaves==0)) return 0.;
+	#ifdef FLIP_NS
+	world.y*=FORM_VALUE(uNorthSouthSet);
+	subcell.y*=FORM_VALUE(uNorthSouthSet);
+	#endif
 	world+=uNoiseOffset.xy;
 	subcell+=uNoiseOffset.zw;
 	#ifdef FORM_AXES
@@ -497,7 +504,11 @@ void main()
 #else
 	float h=terrainHeight(world,uProfile,vec2(0));
 	if(outside>0. && uRegion.y>0. && !(uRegion.y==3. && uNaturalMountains)) {
-		vec2 field=world+uNoiseOffset.xy;
+		vec2 local=world;
+		#ifdef FLIP_NS
+		local.y*=FORM_VALUE(uNorthSouthSet);
+		#endif
+		vec2 field=local+uNoiseOffset.xy;
 		float broad=sampleNoise(field,uNoiseOffset.zw,.0005,0.,ivec2(31,7),vec2(0)).x;
 		float t=smoothstep(0.,uRegion.z*(1.+.35*broad),outside);
 		float target=uField.x*(.45+.09*broad);
@@ -511,7 +522,7 @@ void main()
 		// Sample global coordinates so both ends of the shore continue beyond the neighboring squares.
 		vec2 edge=smoothstep(vec2(0.),vec2(uRegion.z),abs(world)-uRegion.x);
 		t=1.-(1.-edge.x)*(1.-edge.y);
-		float inland=(dot(world,uShore.xy)+uShore.z)/uShore.w+.45*broad;
+		float inland=(dot(local,uShore.xy)+uShore.z)/uShore.w+.45*broad;
 		target=mix(h,min(h,uRegion.w-100.-45.*abs(broad)),smoothstep(.15,1.2,-inland));
 		target=mix(target,max(h,uRegion.w+16.+8.*broad),smoothstep(.15,1.2,inland));
 		#endif

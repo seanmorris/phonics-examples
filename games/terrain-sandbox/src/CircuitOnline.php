@@ -10,6 +10,23 @@ final class CircuitOnline
 		'713db238b92dfdea08896e72d1b3947dbeee17ea84445dee46a6968aef41f995' => 'dc59f6012ec355d6eebe32fe0f75daaec42362db9d8cd1d9b5ef52585e0edb67',
 	];
 
+	/** The preceding simulator used the same field and physics for ordinary, unreflected terrain. */
+	public const BEFORE_ORIENTATION = [
+		'a7def766be178e8316de0b6a89a5a3690ec749dcf32ba4be53673a4f1606eabb' => '713db238b92dfdea08896e72d1b3947dbeee17ea84445dee46a6968aef41f995',
+	];
+
+	public static function supportsEarlierSimulator(string $current,mixed $published,mixed $world): bool
+	{
+		if(!is_string($published) || !is_array($world)) return false;
+		$recipe=$world['landscape']['recipe'] ?? [];
+		if(!is_array($recipe) || !is_array($recipe['join']['destinations'] ?? [])) return false;
+		foreach([$recipe,...($recipe['join']['destinations'] ?? [])] as $form)
+			if(!is_array($form) || !empty($form['flipNorthSouth'])) return false;
+		$previous=self::BEFORE_ORIENTATION[$current] ?? $current;
+		return $previous===$published || (!isset($world['circuit']['route']['gateLayout'])
+			&& (self::PREVIOUS_GATE_SIMULATORS[$previous] ?? null)===$published);
+	}
+
 	private ?string $parked = null;
 	private ?\Generator $verification = null;
 	private ?int $request = null;
