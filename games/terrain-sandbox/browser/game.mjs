@@ -3775,9 +3775,18 @@ function markup(journeyMarkup, grassMarkup)
 		weatherRange('Cloud shadow · %', 'shadow', 0, 100, 1, 45)
 		, weatherRange('Light through the cloud · %', 'cloudLight', 0, 100, 1, 50)
 		, weatherRange('Storm darkness · %', 'stormDark', 0, 100, 1, 0)
+		, weatherRange('Sun rays through gaps · %', 'sunRays', 0, 300, 5, 100)
+		, weatherRange('Shadows between the rays · %', 'rayShadow', 0, 100, 1, 50)
+		, weatherRange('How far the rays run · % of the view height', 'raySpread', 20, 250, 5, 100)
 	].join('');
 
-	const precipitationControl = weatherRange('Intensity · %', 'intensity', 0, 100, 1, 0);
+	const precipitationControl = weatherRange('Intensity · %', 'intensity', 0, 100, 1, 0)
+		+ weatherRange('Rainbow · %', 'rainbow', 0, 300, 5, 100)
+		+ weatherRange('Second rainbow · %', 'rainbowSecond', 0, 200, 5, 100)
+		+ weatherRange('Tire mist on a wet road · %', 'mist', 0, 250, 5, 100)
+		+ weatherRange('Mist rises · m', 'mistRise', .3, 3, .05, 1.2)
+		+ weatherRange('Mist hangs · s', 'mistSeconds', .3, 3, .05, 1.4)
+		+ weatherRange('No mist this near the camera · m', 'mistNear', 0, 20, .5, 6);
 
 	const lightningControls = weatherRange('How often it strikes · %', 'lightning', 0, 100, 1, 0);
 
@@ -3791,9 +3800,19 @@ function markup(journeyMarkup, grassMarkup)
 		, weatherRange('Zigzag · %', 'boltZigzag', 0, 200, 5, 100)
 		, weatherRange('Forks · %', 'boltForks', 0, 100, 10, 100)
 		, weatherRange('Reach for high ground · m', 'boltReach', 0, 1500, 50, 800)
+
+		, weatherRange('Thunder · %', 'thunder', 0, 200, 5, 100)
+		, weatherRange('The strike itself is heard within · m', 'thunderStrike', 500, 8000, 100, 2500)
+		, weatherRange('Half as loud at · m', 'thunderCarry', 300, 5000, 100, 1200)
+		, weatherRange('Air takes the top end over · m', 'thunderMuffle', 300, 3000, 50, 900)
+		, weatherRange('Bass lift · dB', 'thunderBass', -6, 14, .5, 4)
+		, weatherRange('Rolling echoes · %', 'thunderRoll', 0, 200, 5, 100)
 	].join('');
 
 	const roadSnowControl = weatherRange('Most snow on roads · %', 'roadSnow', 0, 100, 1, 100);
+
+	const fogControls = weatherRange('Fog banks: uneven layers · %', 'fogBanks', 0, 100, 5, 50)
+		+ weatherRange('Halo round tail lamps in fog · %', 'lampHalos', 0, 200, 5, 100);
 
 	const fireworkControls = [
 		weatherRange('Shells per minute', 'fireworks', 0, 120, 1, 0)
@@ -4394,10 +4413,16 @@ function markup(journeyMarkup, grassMarkup)
 	${range('Moon glow · %', 'moonGlow', 0, 200, 1, 100)}
 	${range('Moon halo · %', 'moonHalo', 0, 200, 1, 0)}
 	<p class="terrain-note">Days since new moon: 7.4 is first quarter, 14.8 full and 22.1 last quarter. The moon follows the sun: a full moon rises opposite it, and a crescent stays close to it, with its lit side toward the sun. Glow is the haze lit around the moon, stronger in hazier air. Halo is the 22° ring that thin, icy high cloud makes.</p>
+	<h2>Sun halo</h2>
+	${weatherRange('Thin ice cloud · %', 'iceCloud', 0, 100, 1, 0)}
+	${weatherRange('Ring · %', 'sunHalo', 0, 300, 5, 100)}
+	${weatherRange('Sun dogs · %', 'sunDogs', 0, 300, 5, 100)}
+	<p class="terrain-note">Thin ice cloud high in the sky puts a ring 22° round the sun, red on its inner edge, and a bright sun dog either side of the sun at the sun's own height. The dogs stand farther out as the sun climbs and are gone once it is 61° up.</p>
 	<h2>Stars</h2>
 	${range('Star brightness · %', 'starBrightness', 0, 200, 1, 100)}
 	${range('Twinkle · %', 'starTwinkle', 0, 100, 1, 0)}
 	${wide(range('Shooting stars · per min', 'shootingStars', 0, 60, 1, 0))}
+	${wide(weatherRange('Milky Way · %', 'milkyWay', 0, 300, 5, 100))}
 	<p class="terrain-note">Brighter stars appear earlier at dusk. Shooting stars are counted across the whole sky.</p>
 	<h2>Light &amp; Haze</h2>
 	${range('Exposure', 'exposure', .1, 4, .1, 1)}
@@ -4416,6 +4441,8 @@ function markup(journeyMarkup, grassMarkup)
 	<p class="terrain-note">Layers follow the landform preset until you edit them. Use negative heights below sea level. Haze thins at both boundaries and builds with distance through the layer.</p>
 	<div data-air-list></div><div class="terrain-row"><button type="button" data-air-add disabled>Add atmosphere layer</button>
 	<button type="button" data-air-preset disabled>Use preset layers</button></div>
+	<div class="terrain-grid">${fogControls}</div>
+	<p class="terrain-note">Banks make every layer thicker in some places and thinner in others, about 300 meters (1,000 feet) to a kilometer across. They drift with the wind set under Weather. At 0 the layers are even.</p>
 	<template data-air-template><fieldset class="terrain-landform-group"><legend></legend>
 	<div class="terrain-grid">
 	<label class="terrain-field">Layer name<input type="text" maxlength="40" required data-air-key="name"></label>
@@ -4448,6 +4475,16 @@ function markup(journeyMarkup, grassMarkup)
 	<label class="terrain-control"><span>Wetness of the ground · %</span><input type="range" data-weather-wet min="0" max="100" step="1" value="0"><output>0</output></label>
 	${roadSnowControl}
 	<label class="terrain-check"><input type="checkbox" data-weather-hold>Hold the ground as it is</label>
+	<h2>Blowing snow and sand</h2>
+	${weatherRange('Blowing snow · %', 'blowSnow', 0, 100, 5, 60)}
+	${weatherRange('Blowing sand · %', 'blowSand', 0, 100, 5, 0)}
+	<p class="terrain-note">The wind drives streamers low across the ground and the road: snow wherever snow lies, sand wherever the ground is bare and dry. Nothing blows below 8 mph, and all of it by 25 mph. Wind speed and heading are set under Cloud.</p>
+	<details data-more="blowing"><summary>More blowing settings</summary><div class="terrain-grid">
+	${weatherRange('Turbulence · %', 'blowTurbulence', 0, 250, 5, 100)}
+	${weatherRange('Width of the wind\'s eddies · m', 'blowEddy', 4, 64, 1, 8)}
+	${weatherRange('Height the streamers reach · m', 'blowHeight', .05, 1.5, .05, .4)}
+	<label class="terrain-control"><span>Sand color</span><input data-weather="sandColor" type="color" value="#c9a876"></label>
+	</div></details>
 	<h2>Lightning</h2>
 	${lightningControls}
 	<div class="terrain-row"><button type="button" data-weather-strike>Strike ahead</button></div>

@@ -5,3 +5,11 @@ Recording by Tom Haigh (audible-edge), loop edit by qubodup.
 https://freesound.org/people/audible-edge/sounds/71739/
 https://opengameart.org/content/car-tire-squeal-skid-loop
 The sandbox overlaps the ends of the recording during playback.
+
+Thunder (thunder-strike.wav, thunder-roll.wav) — Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+"Nosferatu thunderclap" recorded by Richard Humphries.
+https://commons.wikimedia.org/wiki/File:Nosferatu_thunderclap_-_Richard_Humphries.wav
+https://freesound.org/people/RHumphries/sounds/2525/
+The sandbox cuts the strike and its rolling echoes into two files, mixed to one channel, and filters them by distance.

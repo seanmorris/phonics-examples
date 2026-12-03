@@ -128,15 +128,13 @@ vec3 terrainTransmittance(float altitude, float mu)
 	return uAirLayerCount > 0.0 ? clear * exp(-terrainAirDepth(clamped, cosine, distanceMeters)) : clear;
 }
 
+// The night sky's glow as seen through the haze layers. Haze at night is taken to glow with as much of the night
+// sky's light as it hides: terrainAtmosphere() fades land toward terrainNightSky() on that footing. So the layers
+// leave the glow as it is, and land lost in a dense layer meets the sky behind it without a step. Dimming the glow
+// here instead left that land standing pale against a black sky. The layers still dim the stars where those are drawn.
 vec3 terrainNightSkyThroughLayers(float altitude, float mu)
 {
-	vec3 glow = terrainNightSky(mu);
-	if(uAirLayerCount > 0.0 && uNightAmbient.b > 0.0) {
-		bool ground;
-		float clamped = terrainSamplingAltitude(altitude), cosine = clamp(mu, -1.0, 1.0);
-		glow *= exp(-terrainAirDepth(clamped, cosine, terrainAtmosphereBoundary(clamped, cosine, ground)));
-	}
-	return glow;
+	return terrainNightSky(mu);
 }
 
 vec3 terrainSunlight(float altitude)

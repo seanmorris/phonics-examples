@@ -85,6 +85,10 @@ $models = [];
 $tracers = null;
 $trailRenderer = null;
 $blastRenderer = null;
+// The spray cars lift from a wet road. It is made the first time a road is wet enough to give any.
+$roadMist = null;
+// The glow fog spreads round lit tail lamps. It is made the first time a lit lamp stands in fog.
+$lampHalos = null;
 $flightLights = null; $lightSources=[];
 $beacon = $arrow = null;
 $arrowBearing = null;
@@ -140,6 +144,9 @@ $carSound = vrzno_env('terrainCarSound');
 $acoustics = new TerrainSandbox\BurstAcoustics;
 $burstMode = vrzno_env('terrainBurstMode');
 $burstSound = vrzno_env('terrainBurstSound');
+// Each lightning strike is followed by its thunder, later the farther off it is.
+$thunder = new TerrainSandbox\ThunderAcoustics;
+$thunderSound = vrzno_env('terrainThunderSound');
 // The pause menu reads and sets audio in the page, and asks it to open the Landscape Lab or leave.
 $pauseMenu = new SandboxMenu(vrzno_env('terrainAudioGet'), vrzno_env('terrainAudioSet'), vrzno_env('terrainPage'));
 // The front menu covers the game when the page asks for it. The pause menu's Main menu row returns to it.
@@ -580,7 +587,7 @@ $engine->start(
 	static function(Engine $engine, float $alpha) use (
 		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastClimate, &$lastLapWeather, &$lastArrivals, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
-		&$carLamps, &$carModel, &$paintColors, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound,
+		&$carLamps, &$carModel, &$paintColors, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$roadMist, &$lampHalos, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound, $thunder, $thunderSound,
 		$pauseMenu, $frontMenu, &$displayTerrain, $journeyAtlas, $atlasResult
 	): void {
 		// While the front menu covers the canvas, nothing behind it is drawn. Once a race being set up reaches its
@@ -645,6 +652,7 @@ $engine->start(
 		if($session->paused) $burstSource?->takeBursts();
 		$acoustics->frame($session->paused ? null : $burstSource,$session->landscape,$viewCamera,
 			$session->water->level(),$burstMode,$burstSound,$frameSeconds);
+		if(!$session->paused) $thunder->frame($scene->strikes(),$viewCamera,$session->weather->controls(),$thunderSound,$session->time);
 		$sound = $session->mode === 'car' && !$session->paused && !$vehiclePose['floodedHold']
 			? [(int)round($vehiclePose['rpm']), round($vehiclePose['engineLoad'],3), round($vehiclePose['tireSqueal'],3)] : [0,0,0];
 		if($sound !== $lastSound)
@@ -767,6 +775,31 @@ $engine->start(
 			if($session->mode==='car' && $session->airPatrol->smoke?->active())
 				($trailRenderer ??= new TrailRenderer)->draw($session->airPatrol->smoke,$sample ? 1. : $shotAlpha,$viewCamera,$width,$height,
 					$session->atmosphere->uniforms()['nightVisibility'],closeExhaust:true);
+			// Every car on a wet road trails mist, and in fog every lit tail lamp wears a halo: the player's car, a
+			// trial's ghost and the rivals.
+			$mistControls = $session->weather->controls();
+			$mistWet = $session->weather->ground($session->time)[0];
+			$misty = $roadMist?->active() || TerrainSandbox\RoadMist::strength($mistWet,$mistControls) > .01;
+			$airLayers = $mistControls['lampHalos'] > 0 ? $session->atmosphere->layers() : [];
+			$roadCars = [];
+			if($misty || $airLayers) {
+				if($session->mode === 'car' && $vehiclePose !== null) $roadCars['player'] = $vehiclePose;
+				if($session->trial !== null && $session->rivalPose !== null) $roadCars['trial'] = $session->rivalPose;
+				foreach(isset($events['opponent']) ? [$events['opponent']] : $session->rivalPoses($shotAlpha) as $index => $opponent)
+					$roadCars[$index] = $opponent;
+			}
+			if($misty) {
+				$roadMist ??= new TerrainSandbox\RoadMist;
+				if(!$session->paused)
+					$roadMist->step($frameSeconds,$roadCars,$sample ? $playback->terrain : $session->landscape,$mistWet,$mistControls,
+						$viewCamera->position,$scene->quality < 1.);
+				$roadMist->draw($viewCamera,$width,$height,$session->atmosphere->uniforms(),$mistControls,$scene->quality < 1.);
+			}
+			if($airLayers && $roadCars) {
+				$halos = TerrainSandbox\LampHalos::lamps($roadCars,$viewCamera->position,$airLayers,
+					$session->atmosphere->uniforms()['nightVisibility'],$mistControls['lampHalos'] / 100);
+				if($halos !== '') ($lampHalos ??= new TerrainSandbox\LampHalos)->draw($halos,$viewCamera,$width,$height);
+			}
 			if($blasts) {
 				// Smoke near the ground drifts at half the wind that carries the cloud deck. Heading zero is north (-z).
 				$weather = $session->weather->controls();
@@ -894,7 +927,7 @@ $engine->start(
 			$statusPending = $urgentStatus = false;
 		}
 	},
-	static function() use ($engine, $session, $scene, &$playback, $stopSearchTimer, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$blastRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$checkpointHud, $pauseMenu, $frontMenu, $journeyAtlas, $window, &$verificationTimer): void {
+	static function() use ($engine, $session, $scene, &$playback, $stopSearchTimer, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$blastRenderer, &$roadMist, &$lampHalos, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$checkpointHud, $pauseMenu, $frontMenu, $journeyAtlas, $window, &$verificationTimer): void {
 		if($verificationTimer !== null) $window->clearInterval($verificationTimer);
 		$journeyAtlas->cancel();
 		$stopSearchTimer();
@@ -902,6 +935,8 @@ $engine->start(
 		foreach($models as $model) $model->close();
 		$tracers?->close(); $tracers = null;
 		$trailRenderer?->close(); $trailRenderer = null;
+		$roadMist?->close(); $roadMist = null;
+		$lampHalos?->close(); $lampHalos = null;
 		$blastRenderer?->close(); $blastRenderer = null;
 		$flightLights?->close(); $flightLights = null;
 		$skidRenderer?->close(); $skidRenderer=null;
@@ -917,11 +952,13 @@ $engine->start(
 		$playback?->close();
 		$scene->close(); $session->close();
 	},
-	static function() use ($scene, $session, &$playback, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$blastRenderer, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$dirty, &$checkpointHud, $pauseMenu, $frontMenu): void {
+	static function() use ($scene, $session, &$playback, $gates, $curveSigns, $journeySigns, &$models, &$tracers, &$trailRenderer, &$blastRenderer, &$roadMist, &$lampHalos, &$flightLights, &$beacon, &$arrow, &$shadow, &$skidRenderer, &$grass, &$dirty, &$checkpointHud, $pauseMenu, $frontMenu): void {
 		foreach($models as $model) $model->close();
 		$models = [];
 		$tracers?->close(); $tracers = null;
 		$trailRenderer?->close(); $trailRenderer = null;
+		$roadMist?->close(); $roadMist = null;
+		$lampHalos?->close(); $lampHalos = null;
 		$blastRenderer?->close(); $blastRenderer = null;
 		$flightLights?->close(); $flightLights = null;
 		// The lost context took the shadow's program and grid with it; the next frame that needs it builds them again.

@@ -32,6 +32,33 @@ final class Weather
 		, 'fireworkHeight' => 200
 		, 'fireworkX' => 0
 		, 'fireworkZ' => 0
+		, 'iceCloud' => 0
+		, 'sunHalo' => 100
+		, 'sunDogs' => 100
+		, 'milkyWay' => 100
+		, 'sunRays' => 100
+		, 'rayShadow' => 50
+		, 'raySpread' => 100
+		, 'rainbow' => 100
+		, 'rainbowSecond' => 100
+		, 'blowSnow' => 60
+		, 'blowSand' => 0
+		, 'blowTurbulence' => 100
+		, 'blowEddy' => 8
+		, 'blowHeight' => .4
+		, 'sandColor' => '#c9a876'
+		, 'fogBanks' => 50
+		, 'lampHalos' => 100
+		, 'mist' => 100
+		, 'mistRise' => 1.2
+		, 'mistSeconds' => 1.4
+		, 'mistNear' => 6
+		, 'thunder' => 100
+		, 'thunderStrike' => 2500
+		, 'thunderCarry' => 1200
+		, 'thunderMuffle' => 900
+		, 'thunderBass' => 4
+		, 'thunderRoll' => 100
 	];
 	public const PRESETS = [
 		'clear' => ['coverage' => 0,'kind' => 'none','intensity' => 0,'lightning' => 0,'stormDark' => 0]
@@ -65,6 +92,32 @@ final class Weather
 		, 'fireworkHeight' => [80,500]
 		, 'fireworkX' => [-65536,65536]
 		, 'fireworkZ' => [-65536,65536]
+		, 'iceCloud' => [0,100]
+		, 'sunHalo' => [0,300]
+		, 'sunDogs' => [0,300]
+		, 'milkyWay' => [0,300]
+		, 'sunRays' => [0,300]
+		, 'rayShadow' => [0,100]
+		, 'raySpread' => [20,250]
+		, 'rainbow' => [0,300]
+		, 'rainbowSecond' => [0,200]
+		, 'blowSnow' => [0,100]
+		, 'blowSand' => [0,100]
+		, 'blowTurbulence' => [0,250]
+		, 'blowEddy' => [4,64]
+		, 'blowHeight' => [.05,1.5]
+		, 'fogBanks' => [0,100]
+		, 'lampHalos' => [0,200]
+		, 'mist' => [0,250]
+		, 'mistRise' => [.3,3]
+		, 'mistSeconds' => [.3,3]
+		, 'mistNear' => [0,20]
+		, 'thunder' => [0,200]
+		, 'thunderStrike' => [500,8000]
+		, 'thunderCarry' => [300,5000]
+		, 'thunderMuffle' => [300,3000]
+		, 'thunderBass' => [-6,14]
+		, 'thunderRoll' => [0,200]
 	];
 	/** Controls a saved state may leave out, having been saved before they existed. */
 	private const LATER = [
@@ -87,6 +140,33 @@ final class Weather
 		, 'fireworkHeight' => true
 		, 'fireworkX' => true
 		, 'fireworkZ' => true
+		, 'iceCloud' => true
+		, 'sunHalo' => true
+		, 'sunDogs' => true
+		, 'milkyWay' => true
+		, 'sunRays' => true
+		, 'rayShadow' => true
+		, 'raySpread' => true
+		, 'rainbow' => true
+		, 'rainbowSecond' => true
+		, 'blowSnow' => true
+		, 'blowSand' => true
+		, 'blowTurbulence' => true
+		, 'blowEddy' => true
+		, 'blowHeight' => true
+		, 'sandColor' => true
+		, 'fogBanks' => true
+		, 'lampHalos' => true
+		, 'mist' => true
+		, 'mistRise' => true
+		, 'mistSeconds' => true
+		, 'mistNear' => true
+		, 'thunder' => true
+		, 'thunderStrike' => true
+		, 'thunderCarry' => true
+		, 'thunderMuffle' => true
+		, 'thunderBass' => true
+		, 'thunderRoll' => true
 	];
 	private array $controls = self::DEFAULTS;
 	private float $start = 0., $wet = 0., $snow = 0., $x = 0., $z = 0.;
@@ -179,7 +259,9 @@ final class Weather
 		{
 			if($key === 'kind' && in_array($value, ['none','rain','snow'], true)) continue;
 
-			if($key === 'boltColor' && is_string($value) && preg_match('/^#[0-9a-f]{6}$/i', $value)) continue;
+			$color = in_array($key, ['boltColor','sandColor'], true) && is_string($value);
+
+			if($color && preg_match('/^#[0-9a-f]{6}$/i', $value)) continue;
 
 			if(!isset(self::LIMITS[$key]) || (!is_int($value) && !is_float($value)) || !is_finite($value)
 				|| $value < self::LIMITS[$key][0] || $value > self::LIMITS[$key][1]

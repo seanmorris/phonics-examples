@@ -367,6 +367,17 @@ void main()
 		albedo=mix(albedo*(1.-.45*wet),vec3(.82,.88,.93),snow);
 		markingGlow*=1.-snow;
 	}
+	if(uBlowing.x+uBlowing.y>0. && road>0. && uCraft<.5 && vWorld.y>uWaterLevel) {
+		// Snow blows where snow lies, and sand where the ground is bare and dry. They are drawn where they cross
+		// pavement, which is the only ground they stand out against, and they do not cling to a steep face.
+		float snowy=smoothstep(.02,.3,uGroundCover.y);
+		float blowing=mix(uBlowing.y*(1.-wet),uBlowing.x,snowy)*smoothstep(.5,.8,n.y);
+		if(blowing>.001) {
+			float grains=terrainBlowing(vWorld,normalize(-vRelative),n,footprint,blowing,clamp(road,0.,1.));
+			albedo=mix(albedo,mix(uBlowingColor.rgb,vec3(.82,.88,.93),snowy),grains);
+			markingGlow*=1.-grains;
+		}
+	}
 	#endif
 	// Approximate diffuse sky fill follows solar irradiance and fades through twilight.
 	float illumination = uSunIntensity / 20.0 * smoothstep(-0.1,0.05,uSunDirection.y);
@@ -405,6 +416,7 @@ void main()
 	#endif
 	lit = waterColumnLight(lit, vRelative, uEye.y, uWaterLevel,
 		vec3(illumination) + uNightAmbient + terrainSpotWaterColumn(uEye, vWorld, uWaterLevel));
+	terrainLayerUnevenness = terrainFogBank(uEye.xz, vRelative);
 	#ifdef TERRAIN_WEATHER
 	// Under a heavy deck the air between the eye and the ground has less light to scatter, so the haze dims.
 	// Scaling the ground's light up and the result down by the same factor dims the haze alone.

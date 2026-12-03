@@ -117,8 +117,8 @@ export function startEngine(context, recording, tone, output = context.destinati
 	};
 }
 
-/** Local audio preferences. The three levels are percentages. */
-export const AUDIO_DEFAULTS = {master: 80, engine: 100, tires: 100, burstDelay: false};
+/** Local audio preferences. The four levels are percentages. */
+export const AUDIO_DEFAULTS = {master: 80, engine: 100, tires: 100, thunder: 100, burstDelay: false};
 
 /** Settings the soundtrack owns. The pause menu reaches them through the same bridge. */
 const MUSIC_SETTINGS = ['tracks', 'track', 'music'];
@@ -139,6 +139,57 @@ export function audioSetting(name, value)
 	if(name === 'burstDelay') return typeof value === 'boolean';
 
 	return Object.hasOwn(AUDIO_DEFAULTS, name) && Number.isFinite(value) && value >= 0 && value <= 100;
+}
+
+/** Seconds between the strike and the start of its echoes in the recording the two cuts were taken from. */
+const THUNDER_ROLL_AFTER = 2.95;
+
+/**
+ * Play one lightning strike's thunder: the strike itself when it is near enough to hear, and its rolling echoes.
+ * Each cut passes through a low-pass, a bass shelf, a level and a pan.
+ * @param {BaseAudioContext} context Audio context.
+ * @param {{strike: AudioBuffer, roll: AudioBuffer}} cuts The strike and the echoes that follow it.
+ * @param {AudioNode} output Where the thunder goes.
+ * @param {number} at Context time the sound arrives.
+ * @param {{strike: number, roll: number, cutoff: number, bass: number, bearing: number, share: number}} shaped
+ * Levels of the two cuts, the frequency above which the air has taken the sound, the bass lift in decibels, the
+ * direction from -1 at the left ear to 1 at the right, and how much of the strike is left from 0 to 1.
+ * @returns {AudioBufferSourceNode[]} The sources started.
+ */
+export function playThunder(context, cuts, output, at, {strike, roll, cutoff, bass, bearing, share})
+{
+	// Low sound seems to come from everywhere, so a far strike is placed less sharply than a near one.
+	const pan = .85*bearing*(.35 + .65*share), sources = [];
+
+	const voice = (buffer, start, level, top) => {
+		if(level <= .002) return;
+
+		const source = context.createBufferSource(), lowpass = context.createBiquadFilter();
+		const shelf = context.createBiquadFilter(), gain = context.createGain(), stereo = context.createStereoPanner();
+		const nodes = [source, lowpass, shelf, gain, stereo];
+
+		source.buffer = buffer;
+		lowpass.type = 'lowpass';
+		lowpass.frequency.value = Math.min(top, .45*context.sampleRate);
+		lowpass.Q.value = .5;
+		shelf.type = 'lowshelf';
+		shelf.frequency.value = 120;
+		shelf.gain.value = bass;
+		gain.gain.value = level;
+		stereo.pan.value = pan;
+		source.connect(lowpass).connect(shelf).connect(gain).connect(stereo).connect(output);
+
+		source.onended = () => { for(const node of nodes) node.disconnect(); };
+
+		source.start(start);
+		sources.push(source);
+	};
+
+	voice(cuts.strike, at, strike, cutoff);
+	// The echoes follow the strike as they do in the recording, or come alone when it is too far to hear.
+	voice(cuts.roll, at + (strike > .002 ? THUNDER_ROLL_AFTER : 0), roll, Math.min(1.5*cutoff, 9000));
+
+	return sources;
 }
 
 /** Join the end of the skid to its beginning over 80 ms. The loop wraps between consecutive original samples. */
@@ -233,6 +284,32 @@ export function activate({module, canvas, archive, signal})
 	const mix = {...AUDIO_DEFAULTS};
 	let effectsActive = false, burstBuffer, burstLoading;
 	const bursts = new Map();
+	// Thunder waiting to arrive, the two cuts of the recording, and the clock time until which thunder may be
+	// sounding. The context stays awake until then even with no engine running.
+	let thunderBuffers, thunderLoading, thunderUntil = 0, thunderTimer;
+	const thunders = [];
+
+	// No clock is read until the first thunder has been asked for.
+
+	const thunderDue = () => thunderUntil > 0 && page.performance.now() < thunderUntil;
+
+	/** Start every waiting thunder whose cuts are loaded. One that is more than two seconds late is dropped. */
+	function flushThunder()
+	{
+		if(!thunderBuffers?.strike || !thunderBuffers.roll || context?.state !== 'running') return;
+
+		const now = page.performance.now();
+
+		for(const {due, ...shaped} of thunders.splice(0))
+		if(now - due <= 2000)
+		playThunder(
+			context
+			, thunderBuffers
+			, buses.thunder
+			, context.currentTime + Math.max(0, (due - now)/1000)
+			, shaped
+		);
+	}
 
 	function stopBurst(event)
 	{
@@ -305,7 +382,8 @@ export function activate({module, canvas, archive, signal})
 
 		const at = context.currentTime;
 
-		for(const name of ['master', 'engine', 'tires']) buses[name].gain.setTargetAtTime(fader(mix[name]), at, .03);
+		for(const name of ['master', 'engine', 'tires', 'thunder'])
+		buses[name].gain.setTargetAtTime(fader(mix[name]), at, .03);
 	}
 
 	async function loadSound(file, ready)
@@ -350,7 +428,7 @@ export function activate({module, canvas, archive, signal})
 	{
 		if(closed || !Context) return;
 
-		if((!tone.cycle && !effectsActive) || pageHidden || doc.hidden || contextLost)
+		if((!tone.cycle && !effectsActive && !thunderDue()) || pageHidden || doc.hidden || contextLost)
 		{
 			clearBursts();
 			engine?.stop();
@@ -376,6 +454,17 @@ export function activate({module, canvas, archive, signal})
 		if(!context || parked && context.state === 'suspended') unlock();
 
 		if(context?.state !== 'running') return;
+
+		if(thunderDue() && !thunderLoading)
+		{
+			thunderBuffers = {};
+
+			thunderLoading = Promise.all([['strike', 'thunder-strike.wav'], ['roll', 'thunder-roll.wav']].map(
+				([cut, file]) => loadSound(file, buffer => { thunderBuffers[cut] = buffer; flushThunder(); })
+			)).catch(error => { if(!closed) console.error('Thunder could not load', error); });
+		}
+
+		flushThunder();
 
 		if(effectsActive && !burstBuffer && !burstLoading)
 		{
@@ -451,10 +540,10 @@ export function activate({module, canvas, archive, signal})
 		{
 			context = new Context();
 			context.addEventListener('statechange', update, {signal});
-			// The engine and tires each have a level, and both pass through the master.
+			// The engine, the tires and the thunder each have a level, and all pass through the master.
 			buses = {};
 
-			for(const name of ['master', 'engine', 'tires'])
+			for(const name of ['master', 'engine', 'tires', 'thunder'])
 			{
 				buses[name] = context.createGain();
 				buses[name].gain.value = fader(mix[name]);
@@ -469,7 +558,7 @@ export function activate({module, canvas, archive, signal})
 
 	function gesture(event)
 	{
-		if(tone.cycle || effectsActive || event.code === 'KeyC' || event.code === 'KeyJ'
+		if(tone.cycle || effectsActive || thunderDue() || event.code === 'KeyC' || event.code === 'KeyJ'
 			|| event.target?.closest?.('[data-action="car"],[data-action="jet"],[data-action="delivery"]')
 		)
 		unlock();
@@ -527,6 +616,27 @@ export function activate({module, canvas, archive, signal})
 		return true;
 	};
 
+	/**
+	 * The game calls this once for each lightning strike: when its thunder arrives and how distance has shaped it.
+	 * It plays through its own level and the master, in any mode, once the visitor has touched the page.
+	 */
+	module.terrainThunderSound = (delay, strike, roll, cutoff, bass, bearing, share) => {
+		if(closed || pageHidden || doc.hidden || contextLost || !mix.master || !mix.thunder) return false;
+
+		const due = page.performance.now() + 1000*delay;
+
+		if(thunders.length >= 12) thunders.shift();
+
+		thunders.push({due, strike, roll, cutoff, bass, bearing, share});
+		// The echoes roll on for about fifteen seconds after they arrive.
+		thunderUntil = Math.max(thunderUntil, due + 16000);
+		page.clearTimeout(thunderTimer);
+		thunderTimer = page.setTimeout(update, thunderUntil - page.performance.now() + 60);
+		update();
+
+		return true;
+	};
+
 	module.terrainCarSound = (cycle, level, cutoff, bite, skid, rate) => {
 		tone = {cycle, level, cutoff, bite};
 		tireLevel = skid;
@@ -574,7 +684,10 @@ export function activate({module, canvas, archive, signal})
 	return () => {
 		closed = true;
 		page.clearTimeout(parkTimer);
+		page.clearTimeout(thunderTimer);
+		thunders.length = 0;
 
+		delete module.terrainThunderSound;
 		delete module.terrainBurstMode;
 		delete module.terrainBurstSound;
 		clearBursts();

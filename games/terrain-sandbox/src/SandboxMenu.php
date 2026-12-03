@@ -302,6 +302,7 @@ final class SandboxMenu
 			, 'music' => $level('music', 'Music level', 'The chosen track.')
 			, 'engine' => $level('engine', 'Engine level', 'The car\'s flat twelve.')
 			, 'tires' => $level('tires', 'Tire level', 'Squeal and scrub.')
+			, 'thunder' => $level('thunder', 'Thunder level', 'After each lightning strike.')
 			, 'master' => $level('master', 'Master level', 'Everything together.')
 		];
 	}

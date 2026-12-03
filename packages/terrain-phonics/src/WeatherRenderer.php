@@ -38,6 +38,12 @@ final class WeatherRenderer
 	 * far the bolt is in front of the eye, from 0 behind or beside it to 1 in view.
 	 */
 	private array $strikes = [];
+	/** Blown snow and sand this frame, the distance the wind has carried them and the height they reach. */
+	private array $blow = [0., 0., 0., 0.];
+	/** The wind's direction, turbulence and eddy width, and the sand's color with a 10-second clock. */
+	private array $blowWind = [0., -1., 1., 1.], $blowColor = [0., 0., 0., 0.];
+	/** Whether the scene is drawn at economical detail, where blown snow and sand are left out. */
+	public bool $economical = false;
 	/** Strikes begun in the last two slots, the controls and square they were listed for, and where each landed. */
 	private array $slots = [], $listed = [], $landed = [];
 	private bool $flashed = false;
@@ -127,8 +133,10 @@ final class WeatherRenderer
 		$event = $weather->finale();
 		$salute = $ground ? $weather->finaleShells($time) : [];
 
+		$this->blow($weather, $time);
+
 		$this->active = $c['coverage'] > 0 || ($c['kind'] !== 'none' && $c['intensity'] > 0) || max($this->ground) > 0.
-			|| $flying || $salute || $flashes;
+			|| $flying || $salute || $flashes || $this->blow[0] + $this->blow[1] > 0.;
 
 		$this->strikes = $this->light = $this->next = $this->shells = [];
 		$this->exposure = $exposure;
@@ -148,7 +156,7 @@ final class WeatherRenderer
 		if($flying) $this->show($ground, $flying);
 		if($flashes) $this->flash($flashes);
 
-		if(!$this->texture && $c['coverage'] > 0)
+		if(!$this->texture && ($c['coverage'] > 0 || $this->blow[0] + $this->blow[1] > 0.))
 		{
 			glGenTextures(1, $this->texture);
 			glActiveTexture(GL_TEXTURE0 + 15);
@@ -439,6 +447,17 @@ final class WeatherRenderer
 	}
 
 	/**
+	 * Read the cloud deck prepared for this frame.
+	 *
+	 * @return array Its cover from 0 to 1, its height above world zero in meters, its shadow strength and the daylight
+	 * from 0 to 1, or an empty array when no weather is drawn this frame.
+	 */
+	public function deck(): array
+	{
+		return $this->active ? $this->deck : [];
+	}
+
+	/**
 	 * Tell where the nearest lit strike shines from, for anything outside the scene that should flash with it.
 	 *
 	 * With no strike lit, the brightest firework burst takes its place.
@@ -456,6 +475,21 @@ final class WeatherRenderer
 
 		// With no lightning, the brightest firework burst is what flashes, at a quarter of a bolt's strength.
 		return isset($this->light[3]) ? [...$this->light[1], .25 * min(1., $this->light[2])] : null;
+	}
+
+	/**
+	 * List the lightning strikes lit this frame, nearest first, so a caller can sound each one's thunder.
+	 *
+	 * @return array A name that stays the same for as long as the strike is lit, the point it lands on and the
+	 * point it leaves the cloud at, both as X, height and Z in meters, for each strike.
+	 */
+	public function strikes(): array
+	{
+		$listed = [];
+
+		foreach($this->strikes as [$top, $land, , , , $id]) $listed[] = [$id, $land, $top];
+
+		return $listed;
 	}
 
 	/**
@@ -542,6 +576,44 @@ final class WeatherRenderer
 	}
 
 	/**
+	 * Work out how much sand and snow the wind is driving across the ground this frame.
+	 *
+	 * Nothing blows below 8 miles an hour, and all of it by 25. Gusts come and go over a few seconds. Snow blows
+	 * only while some lies on the ground.
+	 *
+	 * @param Weather $weather Weather controls and accumulated surface state.
+	 * @param float $time Simulation time in seconds.
+	 * @return void No value.
+	 */
+	private function blow(Weather $weather, float $time): void
+	{
+		$c = $this->controls;
+		$t = max(0., min(1., ($c['wind'] - 8.) / 17.));
+		$gust = max(0., min(1., (.5 + .28 * sin(.21 * $time) + .22 * sin(.083 * $time + 1.3) - .34) / .32));
+		$strength = $t * $t * (3. - 2. * $t) * (.25 + .75 * $gust * $gust * (3. - 2. * $gust));
+		$snow = $this->ground[1] > 0. ? $c['blowSnow'] / 100. * $strength : 0.;
+		$sand = $c['blowSand'] / 100. * $strength;
+		$this->blow = [$snow, $sand, 0., $c['blowHeight']];
+
+		if($snow + $sand <= 0.) return;
+
+		// Heading zero is north, which is -Z. The streamers have been carried as far as the cloud has.
+		$a = deg2rad($c['heading']);
+		$wind = [sin($a), -cos($a)];
+		$carried = $weather->offset($time);
+		$this->blow[2] = $carried[0] * $wind[0] + $carried[1] * $wind[1];
+		$this->blowWind = [$wind[0], $wind[1], $c['blowTurbulence'] / 100., $c['blowEddy'] / 8.];
+		$color = hexdec(substr($c['sandColor'], 1));
+		// The control is a color as it displays. The ground is shaded from the share of light it gives back.
+		$this->blowColor = [
+			(($color >> 16) / 255.) ** 2.2
+			, (($color >> 8 & 255) / 255.) ** 2.2
+			, (($color & 255) / 255.) ** 2.2
+			, fmod($time, 10.)
+		];
+	}
+
+	/**
 	 * Upload active weather uniforms to a landscape shader.
 	 *
 	 * @param Program $p Active GPU program receiving terrain uniforms.
@@ -556,6 +628,7 @@ final class WeatherRenderer
 			{
 				glUniform4f($p->location('uDeck'), 0., 0., 0., 0.);
 				glUniform2f($p->location('uGroundCover'), 0., 0.);
+				glUniform4f($p->location('uBlowing'), 0., 0., 0., 0.);
 				unset($this->enabled[$p]);
 			}
 
@@ -571,8 +644,19 @@ final class WeatherRenderer
 		glUniform1f($p->location('uCloudLight'), $this->controls['cloudLight'] / 100.);
 		glUniform1f($p->location('uStormDark'), $this->controls['stormDark'] / 100.);
 		$this->shine($p);
+		$blowing = !$this->economical && $this->blow[0] + $this->blow[1] > 0.;
 
-		if($this->deck[0] <= 0.) return;
+		if($blowing)
+		{
+			glUniform4f($p->location('uBlowing'), ...$this->blow);
+			glUniform4f($p->location('uBlowingWind'), ...$this->blowWind);
+			glUniform4f($p->location('uBlowingColor'), ...$this->blowColor);
+		}
+		else
+		glUniform4f($p->location('uBlowing'), 0., 0., 0., 0.);
+
+		// The cloud and the blown grains read the same noise picture.
+		if($this->deck[0] <= 0. && !$blowing) return;
 
 		glUniform2f($p->location('uWeatherOffset'), ...$this->offset);
 		glActiveTexture(GL_TEXTURE0 + 15);
@@ -590,10 +674,18 @@ final class WeatherRenderer
 	 * @param float $exposure Scene exposure for the rendered weather.
 	 * @param ?\Closure $moon Called with the cloud program in use to give it the moon's light; null leaves the deck
 	 * unlit by the moon.
+	 * @param ?\Closure $over Called once the cloud deck is drawn and before the rain, for anything laid over the sky
+	 * and the cloud. It finds the depth test on, depth writes off and blending on, and must leave them so.
 	 * @return void No value.
 	 */
-	public function draw(Camera $camera, int $width, int $height, float $exposure, ?\Closure $moon = null): void
-	{
+	public function draw(
+		Camera $camera
+		, int $width
+		, int $height
+		, float $exposure
+		, ?\Closure $moon = null
+		, ?\Closure $over = null
+	): void {
 		if(!$this->active) return;
 
 		$c = $this->controls;
@@ -649,6 +741,8 @@ final class WeatherRenderer
 
 			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 		}
+
+		if($over) $over();
 
 		if($particles)
 		{

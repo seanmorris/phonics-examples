@@ -196,6 +196,19 @@ The `fireworks` control, from 0 to 120, is the number of shells a show launches 
 
 For a save, store `snapshot($time)` and call `restore($snapshot, $newTime)` when loading. For rewindable playback, record `snapshot()` on edits and restore that anchor against the original simulation clock. Call `translate($dx, $dz, $time)` when changing a journey’s local coordinate origin.
 
+Other things in the sky and on the ground come and go with the same controls. Each is a percentage that is 100 for its usual look and 0 to leave it out, unless said otherwise.
+
+- `iceCloud`, from 0 to 100, lays a thin veil of ice cloud over the sky by day. With it comes a ring 22 degrees from the sun (`sunHalo`) and a bright patch on each side of the sun at the sun's own height (`sunDogs`), which stand farther out the higher the sun is and are gone once it is 61 degrees up.
+- `milkyWay` is the galaxy's band across a dark sky. Twilight, the moon and haze near the horizon wash it out as they do the faint stars.
+- `sunRays` draws straight rays that fan out from the sun where it shines through gaps in broken cloud, and `rayShadow` darkens the lanes between them. `raySpread`, from 20 to 250, is how far across the sky they reach.
+- `rainbow` and `rainbowSecond` draw the two bows opposite the sun while rain falls, the sun is lower than about 42 degrees and sunlight reaches the rain between the clouds.
+- `fogBanks`, from 0 to 100, makes the atmosphere's haze layers thicker in some places and thinner in others, in patches about 600 meters (2,000 feet) across that drift at half the wind. It applies only while some layer stops at least 0.3 of the light a kilometer, and not at economical detail.
+- `blowSnow` and `blowSand`, from 0 to 100, drive streamers low across the ground and the road: snow wherever snow lies, sand wherever the ground is bare and dry, in the color `sandColor`. Nothing blows below a `wind` of 8 miles an hour and all of it by 25. `blowTurbulence` is how much the streamers bend and whip, `blowEddy` the width of the wind's eddies in meters, and `blowHeight` the height the streamers reach in meters, which sets how soon they pile up into a veil toward the distance. They are painted onto pavement as it is shaded, so they pass under a car's wheels, not in front of them, and they are left out at economical detail.
+
+Some controls are kept with the weather but drawn or sounded by the caller, which knows where its own cars and listeners are. `Scene::strikes()` lists the lightning strikes lit in the last frame drawn, nearest first: a name that stays the same while the strike is lit, the point it lands on and the point it leaves the cloud at. A caller can sound each one's thunder from that list. The `thunder`, `thunderStrike`, `thunderCarry`, `thunderMuffle`, `thunderBass` and `thunderRoll` controls are there for it to shape the sound by distance. In the same way `mist`, `mistRise`, `mistSeconds` and `mistNear` are for the spray a caller's cars lift from a wet road, and `lampHalos` for the glow fog spreads round their lamps.
+
+At night a haze layer is taken to glow with as much of the night sky's light as it hides. Land lost in a dense layer and the sky behind it fade to the same dim glow.
+
 ### Surface materials
 
 `SurfaceLayers::landscape($recipe, $appearance)` returns the editable material recipe used by the ground and the minimap. Assign a replacement to `Scene::$layers`. The stack holds up to sixteen ordered layers with stable IDs. Heights, slope, water level, dipping beds, noise and an earlier layer’s mask can restrict coverage. A parent can be given by ID or by its earlier index.

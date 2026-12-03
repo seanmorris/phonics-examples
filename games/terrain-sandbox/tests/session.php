@@ -2627,7 +2627,7 @@ expect(in_array('❸ ❶ Speed', TerrainSandbox\ControlHints::entries('jet', 'xb
 	'Expert F5 speed is on Y and B, and balloon cycling shows only when there are balloons');
 
 // The pause menu offers what suits the mode, sends choices through the session's checks, and hands the world back.
-$audio = ['master' => 80, 'music' => 40, 'engine' => 100, 'tires' => 100, 'track' => 'Off'];
+$audio = ['master' => 80, 'music' => 40, 'engine' => 100, 'tires' => 100, 'thunder' => 100, 'track' => 'Off'];
 $pageCommands = [];
 $fullscreen = 'Off';
 $paused = new Session(['worldSize'=>256,'heightScale'=>0,'detailAmplitude'=>0]);
@@ -2701,7 +2701,8 @@ $pauseMenu->menu->select('audio');
 $pauseMenu->menu->activate();
 $pauseMenu->menu->setValue('track', 'Drive');
 $pauseMenu->menu->setValue('engine', 55);
-expect($audio['track'] === 'Drive' && $audio['engine'] == 55 && $pauseMenu->menu->value('music') === 40,
+expect($audio['track'] === 'Drive' && $audio['engine'] == 55 && $pauseMenu->menu->value('music') === 40
+	&& $pauseMenu->menu->value('thunder') === 100,
 	'Audio rows read and set the page\'s levels and track');
 $pauseMenu->menu->back();
 $pauseMenu->menu->select('lab');
@@ -2840,5 +2841,8 @@ expect($clock->time === 386.8, 'The time action refuses a negative time.');
 $clock->close();
 require __DIR__.'/support/air-patrol.php';
 require __DIR__.'/support/burst-acoustics.php';
+require __DIR__.'/support/thunder-acoustics.php';
+require __DIR__.'/support/road-mist.php';
+require __DIR__.'/support/lamp-halos.php';
 
 echo "Landscape sandbox session: $checks checks passed\n";

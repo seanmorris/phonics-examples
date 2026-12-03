@@ -53,6 +53,13 @@ vec3 terrainAerialSlice(sampler2D atlas, vec2 pixel, int slice, bool radiance)
 	return mix(a, b, weight.y);
 }
 
+// How many times thicker than usual the haze layers lie along the sight line being shaded: 1 leaves them as they
+// are. A shader that draws banks of fog sets this before it calls terrainAtmosphere().
+float terrainLayerUnevenness = 1.;
+// One slab that stands for every haze layer when their banks are drawn: its base and top in meters above sea level,
+// and how much light it stops for each meter crossed.
+uniform vec3 uFogSlab;
+
 vec3 terrainAtmosphere(vec3 ray, float eyeAltitude, float distanceMeters, vec3 sceneLinear)
 {
 	if(distanceMeters <= 0.0) return max(vec3(0.0), sceneLinear);
@@ -76,5 +83,26 @@ vec3 terrainAtmosphere(vec3 ray, float eyeAltitude, float distanceMeters, vec3 s
 		terrainAerialSlice(uAerialCacheTransmittance, pixel, high, false), weight);
 	vec3 radiance = mix(low == 0 ? vec3(0.) : terrainAerialSlice(uAerialCacheRadiance, pixel, low, true),
 		terrainAerialSlice(uAerialCacheRadiance, pixel, high, true), weight);
+	if(terrainLayerUnevenness != 1.)
+	{
+		// Thicker or thinner layers pass less or more of what lies behind them, and scatter light toward the eye
+		// in step with how much of the view they now hide. How much layer the sight line crosses is taken from
+		// one flat slab that stands for all the layers, which is close enough for a change this soft and far
+		// cheaper than the exact sum. A level line is in the slab or out of it whole.
+		float rise = ray.y * distanceMeters;
+		float low = eyeAltitude + min(rise, 0.), high = eyeAltitude + max(rise, 0.);
+		float share = high - low > 1.
+			? clamp((min(high, uFogSlab.y) - max(low, uFogSlab.x)) / (high - low), 0., 1.)
+			: float(eyeAltitude > uFogSlab.x && eyeAltitude < uFogSlab.y);
+		float layers = uFogSlab.z * distanceMeters * share;
+		// The slab is only an estimate, so it is held to what the air along the line is known to stop: a gap can
+		// then never clear more haze than is there. Raising what passes to a power thickens or thins the air.
+		float all = -log(max(transmittance.g, 1e-6));
+		float power = 1. + (terrainLayerUnevenness - 1.) * clamp(layers / max(all, 1e-4), 0., 1.);
+		vec3 through = pow(max(transmittance, vec3(1e-6)), vec3(power));
+		radiance *= clamp((1. - through) / max(1. - transmittance, vec3(1e-4)), 0., 4.);
+		transmittance = through;
+	}
+
 	return mix(terrainNightSky(normalize(ray).y), max(vec3(0.0), sceneLinear), transmittance) + radiance;
 }

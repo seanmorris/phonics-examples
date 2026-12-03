@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {activate, joinSkid, playBurstTap} from '../games/terrain-sandbox/browser/car-audio.mjs';
+import {activate, joinSkid, playBurstTap, playThunder} from '../games/terrain-sandbox/browser/car-audio.mjs';
 
 function buffer(channels, length, sampleRate)
 {
@@ -162,7 +162,7 @@ test('the saved master reaches the soundtrack at startup and when the listener a
 	assert.equal(module.terrainAudioSet('engine', 55), true);
 	assert.deepEqual(writes, [['master', 65], ['master', 40]]);
 	const settings = JSON.parse(saved.get('terrain-sandbox.audio'));
-	assert.deepEqual(settings, {master: 40, engine: 55, tires: 100, burstDelay: true});
+	assert.deepEqual(settings, {master: 40, engine: 55, tires: 100, thunder: 100, burstDelay: true});
 
 	stop();
 	controller.abort();
@@ -238,4 +238,79 @@ test('a moving burst updates the same source and delays the ear opposite its bea
 
 	source.onended();
 	assert.ok(nodes.every(node => node.links.length === 0));
+});
+
+test('a near strike plays the strike and then its echoes, and a far one only the echoes', () => {
+	const nodes = [];
+
+	const param = () => ({value: 0});
+
+	const node = fields => {
+		const result = {
+			...fields
+			, links: []
+
+			, connect(next) {
+				this.links.push(next);
+
+				return next;
+			}
+
+			, disconnect() { this.links.length = 0; }
+		};
+
+		nodes.push(result);
+
+		return result;
+	};
+
+	const context = {
+		sampleRate: 48000
+		, createBufferSource: () => node({
+
+			start(at) { this.at = at; }
+		})
+		, createGain: () => node({gain: param()})
+		, createBiquadFilter: () => node({frequency: param(), Q: param(), gain: param()})
+		, createStereoPanner: () => node({pan: param()})
+	};
+
+	const output = {}, cuts = {strike: {}, roll: {}};
+
+	const near = playThunder(
+		context
+		, cuts
+		, output
+		, 10
+		, {strike: .8, roll: .8, cutoff: 13000, bass: 4, bearing: 1, share: 1}
+	);
+
+	assert.deepEqual(near.map(source => [source.buffer, source.at]), [[cuts.strike, 10], [cuts.roll, 12.95]]);
+
+	const [, lowpass, shelf, level, pan, , rollLowpass] = nodes;
+	assert.deepEqual([lowpass.type, lowpass.frequency.value], ['lowpass', 13000]);
+	assert.deepEqual([shelf.type, shelf.frequency.value, shelf.gain.value], ['lowshelf', 120, 4]);
+	assert.equal(level.gain.value, .8);
+	assert.equal(pan.pan.value, .85);
+	assert.equal(pan.links[0], output);
+	// The echoes keep a little more of their top end than the strike, up to 9 kHz.
+	assert.equal(rollLowpass.frequency.value, 9000);
+
+	nodes.length = 0;
+
+	const far = playThunder(
+		context
+		, cuts
+		, output
+		, 30
+		, {strike: 0, roll: .11, cutoff: 250, bass: 4, bearing: -1, share: 0}
+	);
+
+	assert.deepEqual(far.map(source => [source.buffer, source.at]), [[cuts.roll, 30]]);
+	assert.equal(nodes[1].frequency.value, 375);
+	// A distant rumble is placed only loosely.
+	assert.ok(Math.abs(nodes[4].pan.value + .2975) < 1e-9);
+
+	far[0].onended();
+	assert.ok(nodes.every(each => each.links.length === 0));
 });

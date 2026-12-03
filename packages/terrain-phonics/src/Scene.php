@@ -40,6 +40,11 @@ final class Scene
 	public array $flashes = [];
 	private ?WeatherRenderer $weatherRenderer = null;
 	private ?AuroraRenderer $auroraRenderer = null;
+	private ?SkyOptics $skyOptics = null;
+	/** How uneven the haze layers are this frame, from 0 to 1, and how far their banks have drifted east and south. */
+	private array $fogBanks = [0., 0., 0., 0.];
+	/** One slab that stands for every haze layer when banks are drawn: base, top, and light stopped a meter. */
+	private array $fogSlab = [0., 0., 0.];
 	private ?Program $moonProgram = null, $moonGlowProgram = null;
 	/** @var array{0:string,1:array} The air's transmittance toward the moon, and the eye height and moon it is for. */
 	private array $moonAir = ['', [1., 1., 1.]];
@@ -302,6 +307,7 @@ final class Scene
 			: file_get_contents($root . 'patch-grid.glsl');
 
 		$optics = WaterAppearance::shaderSource() . "\n" . file_get_contents($root . 'weather.glsl')
+			. "\n" . file_get_contents($root . 'fog-banks.glsl') . "\n" . file_get_contents($root . 'blowing.glsl')
 			. "\n" . file_get_contents($root . 'dither.glsl') . "\n" . file_get_contents($root . 'moon-sky.glsl');
 		$lamps = SpotLights::shaderSource();
 		$dark = SpotLights::shaderSource(false);
@@ -321,8 +327,8 @@ final class Scene
 		$this->skyProgram = new Program(
 			file_get_contents($root . 'sky.vert')
 			, str_replace(
-				['// ATMOSPHERE','// DITHER']
-				, [$atmosphere,file_get_contents($root . 'dither.glsl')]
+				['// ATMOSPHERE','// DITHER','// PHENOMENA']
+				, [$atmosphere,file_get_contents($root . 'dither.glsl'),file_get_contents($root . 'sky-phenomena.glsl')]
 				, file_get_contents($root . 'sky.frag')
 			)
 		);
@@ -2763,6 +2769,7 @@ final class Scene
 			$c = $this->weather->controls();
 
 			if($this->weatherRenderer || $c['coverage'] > 0 || $c['kind'] !== 'none' || $c['fireworks'] > 0
+				|| $c['blowSand'] > 0
 				|| $this->weather->fired() || $this->weather->finale() || max($this->weather->ground($time)) > 0.
 				|| $this->flashes
 			)
@@ -2777,6 +2784,8 @@ final class Scene
 				, $camera->basis()[0]
 				, $this->flashes
 			);
+
+			if($this->weatherRenderer) $this->weatherRenderer->economical = $this->quality < 1.;
 		} else $this->weatherRenderer?->clear();
 
 		$bounds = $this->landscape->bounds();
@@ -2850,6 +2859,28 @@ final class Scene
 			($this->auroraRenderer ??= new AuroraRenderer($economical))
 				->prepare($camera, $width, $height, $time, $this->waterDraws > 0);
 		}
+
+		// A halo round the sun by day and the galaxy by night are part of the open sky. Their pictures are made the
+		// first time each is wanted.
+		[$ice, $galaxy] = $this->skyPhenomena($environment);
+		$this->fogBanks = $this->fogBanks($environment, $time);
+		$controls = $this->weather?->controls();
+
+		// Rays through broken cloud and rainbows are laid over the finished sky, and are planned here too.
+		if($ice[0] > 0. || $galaxy > 0. || $this->skyOptics
+			|| ($controls && $this->weatherRenderer && ($controls['coverage'] > 0 || $controls['kind'] === 'rain'))
+		)
+		($this->skyOptics ??= new SkyOptics)->prepare(
+			$camera
+			, $width
+			, $height
+			, $environment['sunDirection']
+			, $ice[0] > 0.
+			, $galaxy > 0.
+			, $controls
+			, $this->weatherRenderer
+			, $this->quality < 1.
+		);
 
 		glViewport(0, 0, $width, $height);
 		glDisable(GL_SCISSOR_TEST);
@@ -2980,6 +3011,8 @@ final class Scene
 		// Under a heavy cloud deck the strip of open sky at the horizon dims most of the way with the haze.
 		if($this->weatherRenderer)
 		$this->scalar($this->skyProgram, 'uSkyDim', .7 * (1. - $this->weatherRenderer->air()));
+
+		$this->skyOptics?->bind($this->skyProgram, $ice, $galaxy);
 
 		glBindVertexArray($this->vao[0]);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -3121,8 +3154,21 @@ final class Scene
 			glActiveTexture(GL_TEXTURE0);
 		}
 
-		$this->weatherRenderer?->draw($camera, $width, $height, $environment['exposure'],
-			fn(Program $p) => $this->moonUniforms($p, $environment));
+		/**
+		 * Lay the sun's rays and the rainbow over the finished sky, once the cloud is drawn.
+		 *
+		 * @return void No value.
+		 */
+		$overSky = fn() => $this->skyOptics->over($camera, $width, $height, $this->weatherRenderer);
+
+		$this->weatherRenderer?->draw(
+			$camera
+			, $width
+			, $height
+			, $environment['exposure']
+			, fn(Program $p) => $this->moonUniforms($p, $environment)
+			, $this->skyOptics ? $overSky : null
+		);
 
 		if($waterProgram === $this->litWaterProgram && $this->waterDraws > 0) $this->litDrawn['water'] = true;
 
@@ -3139,6 +3185,14 @@ final class Scene
 	 * @return ?array The light's X, height and Z in meters and its strength from 0 to 1, or null when none is lit.
 	 */
 	public function bolt(): ?array { return $this->weatherRenderer?->bolt(); }
+
+	/**
+	 * List the lightning strikes lit in the last frame drawn, nearest first, so a caller can sound their thunder.
+	 *
+	 * @return array A name that stays the same for as long as the strike is lit, the point it lands on and the
+	 * point it leaves the cloud at, both as X, height and Z in meters, for each strike.
+	 */
+	public function strikes(): array { return $this->weatherRenderer?->strikes() ?? []; }
 
 	/** Bind the shared lighting, edit and material state for a terrain strip batch. */
 	private function bindGround(Program $groundProgram, Camera $camera, int $width, int $height, array $materials, array $land): void
@@ -3234,6 +3288,12 @@ final class Scene
 		}
 
 		if($program !== $this->skyProgram) $this->weatherRenderer?->bind($program);
+
+		if($program !== $this->skyProgram)
+		{
+			glUniform4f($program->location('uFogBanks'), ...$this->fogBanks);
+			glUniform3f($program->location('uFogSlab'), ...$this->fogSlab);
+		}
 
 		if($program !== $this->skyProgram) $this->scalar($program, 'uWaterLevel', $this->water->level());
 
@@ -3574,6 +3634,84 @@ final class Scene
 
 		$radius = $environment['planetRadius'];
 		$this->moonHorizon = -sqrt(max(0., 1. - ($radius / ($radius + max(0., $altitude))) ** 2));
+	}
+
+	/**
+	 * Work out how uneven the haze layers are this frame and how far their banks have drifted.
+	 *
+	 * @param array $environment The atmosphere's uniforms for this frame.
+	 * @param float $time Scene time in seconds.
+	 * @return array{0:float,1:float,2:float,3:float} The unevenness from 0 to 1, the drift east and south in
+	 * meters, and a spare zero. All zero with no haze layers dense enough to show banks, with the banks turned off,
+	 * or at economical detail.
+	 */
+	private function fogBanks(array $environment, float $time): array
+	{
+		$c = $this->weather?->controls() ?? Weather::DEFAULTS;
+
+		// Economical detail keeps the layers even. So does air too thin for its banks to show: the densest layer
+		// must hide a third of what lies 1.3 kilometers (0.8 miles) off.
+		if($c['fogBanks'] <= 0 || $this->quality < 1. || ($environment['airLayerCount'] ?? 0) <= 0)
+		return [0., 0., 0., 0.];
+
+		// The layers dense enough to count are stood in for by one slab: from the lowest base to the highest top,
+		// stopping as much light on the way straight up as they do together.
+		$base = INF;
+		$top = -INF;
+		$column = 0.;
+
+		for($i = 0; $i < $environment['airLayerCount']; $i++)
+		{
+			[$from, $to, $density] = $environment["airBand[$i]"];
+
+			if($density < .0003) continue;
+
+			$base = min($base, $from);
+			$top = max($top, $to);
+			$column += $density * ($to - $from);
+		}
+
+		if($column <= 0.) return [0., 0., 0., 0.];
+
+		$this->fogSlab = [$base, $top, $column / ($top - $base)];
+
+		// Air near the ground moves at half the wind that carries the cloud. Heading zero is north, which is -Z.
+		$drifted = .5 * $c['wind'] * .44704 * $time;
+		$heading = deg2rad($c['heading']);
+
+		return [$c['fogBanks'] / 100., $drifted * sin($heading), -$drifted * cos($heading), 0.];
+	}
+
+	/**
+	 * Work out this frame's halo round the sun and the galaxy's brightness.
+	 *
+	 * Both are weather controls, so they are saved and restored with the rest of the sky's look. The halo comes from
+	 * the thin ice cloud while the sun is up. The galaxy needs a properly dark sky: it comes out later than the stars
+	 * do, and a bright moon washes most of it out.
+	 *
+	 * @param array $environment The atmosphere's uniforms for this frame.
+	 * @return array{0:array{0:float,1:float,2:float},1:float} The ice cloud from 0 to 1 with the strengths of the ring
+	 * and the sun dogs, and the galaxy's brightness, zero by day.
+	 */
+	private function skyPhenomena(array $environment): array
+	{
+		$c = $this->weather?->controls();
+		$ice = $c && $c['iceCloud'] > 0 && $environment['sunDirection'][1] > -.03
+			? [$c['iceCloud'] / 100., $c['sunHalo'] / 100., $c['sunDogs'] / 100.]
+			: [0., 0., 0.];
+
+		$night = $environment['nightVisibility'];
+		$galaxy = ($c ? $c['milkyWay'] : Weather::DEFAULTS['milkyWay']) / 100. * $this->atmosphere->starVisibility()
+			* $night ** 3;
+
+		if($galaxy > 0.)
+		{
+			$halo = min(1., $this->atmosphere->moonLook()[1] * .01);
+			$wash = .85 * ($this->atmosphere->moonlight() - .35) / .65 + .9 * $halo;
+			$galaxy *= 1. - min(.9, max(0., .75 * $wash));
+		}
+
+		return [$ice, $galaxy < .004 ? 0. : $galaxy];
 	}
 
 	/**
@@ -4321,6 +4459,8 @@ final class Scene
 		$this->weatherRenderer = null;
 		$this->auroraRenderer?->close();
 		$this->auroraRenderer = null;
+		$this->skyOptics?->close();
+		$this->skyOptics = null;
 		$this->moonProgram?->close();
 		$this->moonGlowProgram?->close();
 		$this->moonProgram = $this->moonGlowProgram = null;
@@ -4402,6 +4542,7 @@ final class Scene
 		$this->materialPrograms = [];
 		$this->weatherRenderer?->close();
 		$this->auroraRenderer?->close();
+		$this->skyOptics?->close();
 		$this->moonProgram?->close();
 		$this->moonGlowProgram?->close();
 
