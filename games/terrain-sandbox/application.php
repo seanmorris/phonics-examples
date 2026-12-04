@@ -149,6 +149,7 @@ $burstSound = vrzno_env('terrainBurstSound');
 // Sound each lightning strike as it flashes.
 $thunder = new TerrainSandbox\ThunderAcoustics;
 $thunderSound = vrzno_env('terrainThunderSound');
+$prepareThunder = vrzno_env('terrainThunderPrepare');
 // The pause menu reads and sets audio in the page, and asks it to open the Landscape Lab or leave.
 $pauseMenu = new SandboxMenu(vrzno_env('terrainAudioGet'), vrzno_env('terrainAudioSet'), vrzno_env('terrainPage'));
 // The front menu covers the game when the page asks for it. The pause menu's Main menu row returns to it.
@@ -597,7 +598,7 @@ $engine->start(
 	static function(Engine $engine, float $alpha) use (
 		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastClimate, &$lastLapWeather, &$lastArrivals, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
-		&$carLamps, &$carModel, &$paintColors, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$roadMist, &$lampHalos, &$frameLight, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound, $thunder, $thunderSound,
+		&$carLamps, &$carModel, &$paintColors, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$roadMist, &$lampHalos, &$frameLight, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound, $thunder, $thunderSound, &$prepareThunder,
 		$pauseMenu, $frontMenu, &$displayTerrain, $journeyAtlas, $atlasResult
 	): void {
 		// While the front menu covers the canvas, nothing behind it is drawn. Once a race being set up reaches its
@@ -662,7 +663,6 @@ $engine->start(
 		if($session->paused) $burstSource?->takeBursts();
 		$acoustics->frame($session->paused ? null : $burstSource,$session->landscape,$viewCamera,
 			$session->water->level(),$burstMode,$burstSound,$frameSeconds);
-		if(!$session->paused) $thunder->frame($scene->strikes(),$viewCamera,$session->weather->controls(),$thunderSound,$session->time);
 		$sound = $session->mode === 'car' && !$session->paused && !$vehiclePose['floodedHold']
 			? [(int)round($vehiclePose['rpm']), round($vehiclePose['engineLoad'],3), round($vehiclePose['tireSqueal'],3)] : [0,0,0];
 		if($sound !== $lastSound)
@@ -774,10 +774,15 @@ $engine->start(
 			$blastSource = match($session->mode) { 'jet' => $session->flightTrails, 'car' => $session->airPatrol->smoke, default => null };
 			$blasts = $blastSource?->blasts($session->mode === 'car' && $sample ? 1. : $shotAlpha) ?? [];
 			$scene->flashes = array_values(array_filter($blasts, static fn(array $b): bool => $b[3] < .6));
+			$mistControls = $session->weather->controls();
+			if($prepareThunder !== null && $mistControls['coverage'] > 0 && $mistControls['thunder'] > 0 && $prepareThunder())
+				$prepareThunder = null;
 			$scene->render($viewCamera, $width, $height, $session->time,
 				drawOpaque: !$session->skidMarks->tiles && $session->mode === 'fly' && $session->course->count() === 0 && !$curveSigns->count && !$journeySigns->count && !($events['balloons'] ?? $session->balloons->targets())
 					&& !($events['beachBalls'] ?? $session->balloons->beachBalls->states()) ? null
 					: fn() => $drawOpaque($session,$scene,$sample ? $playback->hiddenGates : $hiddenGates,$events));
+			// render() has now selected and lit this frame's bolts.
+			if(!$session->paused) $thunder->frame($scene->strikes(),$viewCamera,$mistControls,$thunderSound,$session->time);
 			$trails = match($session->mode) { 'jet' => $session->flightTrails, 'car' => $session->tireDust, default => null };
 			if($trails?->active())
 				($trailRenderer ??= new TrailRenderer)->draw($trails,$shotAlpha,$viewCamera,$width,$height,
@@ -787,7 +792,6 @@ $engine->start(
 					$session->atmosphere->uniforms()['nightVisibility'],closeExhaust:true);
 			// Every car on a wet road trails mist, and in fog every lit tail lamp wears a halo: the player's car, a
 			// trial's ghost and the rivals.
-			$mistControls = $session->weather->controls();
 			$mistWet = $session->weather->ground($session->time)[0];
 			$misty = $roadMist?->active() || TerrainSandbox\RoadMist::strength($mistWet,$mistControls) > .01;
 			$airLayers = $mistControls['lampHalos'] > 0 ? $session->atmosphere->layers() : [];

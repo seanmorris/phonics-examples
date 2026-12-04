@@ -243,7 +243,13 @@ test('a moving burst updates the same source and delays the ear opposite its bea
 test('thunder starts at the current audio time for near cracks and distant rumbles', () => {
 	const nodes = [];
 
-	const param = () => ({value: 0});
+	const param = () => ({
+		value: 0
+
+		, setValueAtTime(value) { this.value = value; }
+
+		, linearRampToValueAtTime(value) { this.value = value; }
+	});
 
 	const node = fields => {
 		const result = {
@@ -269,14 +275,14 @@ test('thunder starts at the current audio time for near cracks and distant rumbl
 		, sampleRate: 48000
 		, createBufferSource: () => node({
 
-			start(at) { this.at = at; }
+			start(at, offset) { this.at = at; this.offset = offset; }
 		})
 		, createGain: () => node({gain: param()})
 		, createBiquadFilter: () => node({frequency: param(), Q: param(), gain: param()})
 		, createStereoPanner: () => node({pan: param()})
 	};
 
-	const output = {}, cuts = {strike: {}, roll: {}};
+	const output = {}, cuts = {strike: {duration: 3.45}, roll: {duration: 11.9}};
 
 	const near = playThunder(
 		context
@@ -285,7 +291,10 @@ test('thunder starts at the current audio time for near cracks and distant rumbl
 		, {strike: .8, roll: .8, cutoff: 13000, bass: 4, bearing: 1, share: 1}
 	);
 
-	assert.deepEqual(near.map(source => [source.buffer, source.at]), [[cuts.strike, 10], [cuts.roll, 12.95]]);
+	assert.deepEqual(
+		near.map(source => [source.buffer, source.at])
+		, [[cuts.strike, 10], [cuts.roll, 10 + 2.95 - near[0].offset]]
+	);
 
 	const [, lowpass, shelf, level, pan, , rollLowpass] = nodes;
 	assert.deepEqual([lowpass.type, lowpass.frequency.value], ['lowpass', 13000]);
@@ -299,18 +308,54 @@ test('thunder starts at the current audio time for near cracks and distant rumbl
 	nodes.length = 0;
 
 	context.currentTime = 30;
-	const far = playThunder(
-		context
-		, cuts
-		, output
-		, {strike: 0, roll: .11, cutoff: 250, bass: 4, bearing: -1, share: 0}
-	);
+
+	const far = playThunder(context, cuts, output, {strike: 0, roll: .11, cutoff: 250, bass: 4, bearing: -1, share: 0});
 
 	assert.deepEqual(far.map(source => [source.buffer, source.at]), [[cuts.roll, 30]]);
 	assert.equal(nodes[1].frequency.value, 375);
 	// A distant rumble is placed only loosely.
 	assert.ok(Math.abs(nodes[4].pan.value + .2975) < 1e-9);
 
+	// Check audible samples, not only Web Audio start times. Both recordings have quiet lead-ins.
+	for(const [source, name] of [[near[0], 'strike'], [far[0], 'roll']])
+	{
+		const wav = readFileSync(
+			new URL('../games/terrain-sandbox/assets/car-audio/thunder-' + name + '.wav', import.meta.url)
+		);
+
+		const rate = wav.readUInt32LE(24), samples = Math.round(.025*rate);
+		const start = wav.indexOf('data') + 8 + 2*Math.round(source.offset*rate);
+		let energy = 0;
+
+		for(let i = 0; i < samples; i++) energy += (wav.readInt16LE(start+2*i)/32768)**2;
+		assert.ok(energy/samples > .01, name + ' has a clear attack in its first 25 ms');
+	}
+
+	assert.equal(near[1].offset, 0);
+
 	far[0].onended();
 	assert.ok(nodes.every(each => each.links.length === 0));
+
+	const mixed = playThunder(
+		context
+		, cuts
+		, output
+		, {strike: .02, roll: .42, cutoff: 1300, bass: 4, bearing: 0, share: .1}
+	);
+
+	assert.equal(mixed[1].buffer, cuts.roll);
+	assert.equal(mixed[1].at, context.currentTime);
+	assert.equal(mixed[1].offset, far[0].offset);
+
+	const delayed = playThunder(
+		context
+		, cuts
+		, output
+		, {strike: .8, roll: .8, cutoff: 13000, bass: 4, bearing: 0, share: 1}
+		, .35
+	);
+
+	assert.equal(delayed[0].at, context.currentTime);
+	assert.equal(delayed[0].offset, near[0].offset + .35);
+	assert.ok(Math.abs((delayed[1].at-context.currentTime) - (near[1].at-near[0].at-.35)) < 1e-9);
 });

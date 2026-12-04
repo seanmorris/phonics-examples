@@ -141,7 +141,9 @@ export function audioSetting(name, value)
 	return Object.hasOwn(AUDIO_DEFAULTS, name) && Number.isFinite(value) && value >= 0 && value <= 100;
 }
 
-/** Seconds between the strike and the start of its echoes in the recording the two cuts were taken from. */
+// Seconds into each file, just before the first strong crack or roll. Keep the original overlap for the echo.
+const THUNDER_CRACK_ONSET = .425, THUNDER_ROLL_ONSET = .495;
+/** Start of the untrimmed echo track relative to the original strike track. */
 const THUNDER_ROLL_AFTER = 2.95;
 
 /**
@@ -153,15 +155,21 @@ const THUNDER_ROLL_AFTER = 2.95;
  * @param {{strike: number, roll: number, cutoff: number, bass: number, bearing: number, share: number}} shaped
  * Levels of the two cuts, the frequency above which the air has taken the sound, the bass lift in decibels, the
  * direction from -1 at the left ear to 1 at the right, and how much of the strike is left from 0 to 1.
+ * @param {number} elapsed Seconds since the flash if the audio device or buffers were still waking.
  * @returns {AudioBufferSourceNode[]} The sources started.
  */
-export function playThunder(context, cuts, output, {strike, roll, cutoff, bass, bearing, share})
+export function playThunder(context, cuts, output, {strike, roll, cutoff, bass, bearing, share}, elapsed = 0)
 {
 	// Low sound seems to come from everywhere, so a far strike is placed less sharply than a near one.
 	const pan = .85*bearing*(.35 + .65*share), sources = [];
 
-	const voice = (buffer, start, level, top) => {
-		if(level <= .002) return;
+	const now = context.currentTime;
+
+	const voice = (buffer, delay, cue, level, top) => {
+		const start = now + Math.max(0, delay - elapsed);
+		const offset = cue + Math.max(0, elapsed - delay);
+
+		if(level <= .002 || offset >= buffer.duration) return;
 
 		const source = context.createBufferSource(), lowpass = context.createBiquadFilter();
 		const shelf = context.createBiquadFilter(), gain = context.createGain(), stereo = context.createStereoPanner();
@@ -175,19 +183,28 @@ export function playThunder(context, cuts, output, {strike, roll, cutoff, bass, 
 		shelf.frequency.value = 120;
 		shelf.gain.value = bass;
 		gain.gain.value = level;
+
+		if(offset > 0)
+		{
+			gain.gain.setValueAtTime(0, start);
+			gain.gain.linearRampToValueAtTime(level, start + .002);
+		}
+
 		stereo.pan.value = pan;
 		source.connect(lowpass).connect(shelf).connect(gain).connect(stereo).connect(output);
 
 		source.onended = () => { for(const node of nodes) node.disconnect(); };
 
-		source.start(start);
+		source.start(start, offset);
 		sources.push(source);
 	};
 
-	const at = context.currentTime;
-	voice(cuts.strike, at, strike, cutoff);
-	// The echoes follow the strike as they do in the recording, or come alone when it is too far to hear.
-	voice(cuts.roll, at + (strike > .002 ? THUNDER_ROLL_AFTER : 0), roll, Math.min(1.5*cutoff, 9000));
+	voice(cuts.strike, 0, THUNDER_CRACK_ONSET, strike, cutoff);
+	const echo = strike > .002 ? roll*share : 0;
+	const rollCutoff = Math.min(1.5*cutoff, 9000);
+	// As the crack fades with distance, more of the rumble becomes the sound of the flash itself.
+	voice(cuts.roll, 0, THUNDER_ROLL_ONSET, roll - echo, rollCutoff);
+	voice(cuts.roll, THUNDER_ROLL_AFTER - THUNDER_CRACK_ONSET, 0, echo, rollCutoff);
 
 	return sources;
 }
@@ -300,7 +317,11 @@ export function activate({module, canvas, archive, signal})
 		const now = page.performance.now();
 
 		for(const {flash, ...shaped} of thunders.splice(0))
-		if(now - flash <= 2000) playThunder(context, thunderBuffers, buses.thunder, shaped);
+		{
+			const elapsed = (now - flash)/1000;
+
+			if(elapsed <= 2) playThunder(context, thunderBuffers, buses.thunder, shaped, elapsed);
+		}
 	}
 
 	function stopBurst(event)
@@ -406,6 +427,27 @@ export function activate({module, canvas, archive, signal})
 		update();
 	}
 
+	/** Decode once when clouds arrive so the first flash can use the same audio path as later flashes. */
+	function prepareThunder()
+	{
+		if(thunderLoading) return true;
+
+		if(!Context || closed || pageHidden || doc.hidden || contextLost) return false;
+
+		if(!context) unlock();
+
+		thunderBuffers = {};
+
+		// The archive belongs to PHP. Start both reads after the current render callback has returned.
+		thunderLoading = Promise.resolve().then(() => Promise.all(
+			[['strike', 'thunder-strike.wav'], ['roll', 'thunder-roll.wav']].map(
+				([cut, file]) => loadSound(file, buffer => { thunderBuffers[cut] = buffer; })
+			)
+		)).catch(error => { if(!closed) console.error('Thunder could not load', error); });
+
+		return true;
+	}
+
 	function stopTire()
 	{
 		if(!tire) return;
@@ -447,14 +489,7 @@ export function activate({module, canvas, archive, signal})
 
 		if(context?.state !== 'running') return;
 
-		if(thunderDue() && !thunderLoading)
-		{
-			thunderBuffers = {};
-
-			thunderLoading = Promise.all([['strike', 'thunder-strike.wav'], ['roll', 'thunder-roll.wav']].map(
-				([cut, file]) => loadSound(file, buffer => { thunderBuffers[cut] = buffer; flushThunder(); })
-			)).catch(error => { if(!closed) console.error('Thunder could not load', error); });
-		}
+		if(thunderDue()) prepareThunder();
 
 		flushThunder();
 
@@ -551,7 +586,10 @@ export function activate({module, canvas, archive, signal})
 	function gesture(event)
 	{
 		if(tone.cycle || effectsActive || thunderDue() || event.code === 'KeyC' || event.code === 'KeyJ'
-			|| event.target?.closest?.('[data-action="car"],[data-action="jet"],[data-action="delivery"]')
+			|| thunderLoading && !parked && context?.state === 'suspended'
+			|| event.target?.closest?.(
+				'[data-action="car"],[data-action="jet"],[data-action="delivery"],[data-weather-strike]'
+			)
 		)
 		unlock();
 	}
@@ -607,6 +645,8 @@ export function activate({module, canvas, archive, signal})
 
 		return true;
 	};
+
+	module.terrainThunderPrepare = prepareThunder;
 
 	/**
 	 * The game calls this on the first lit frame of each bolt with distance-shaped levels, filtering and panning.
@@ -679,6 +719,7 @@ export function activate({module, canvas, archive, signal})
 		page.clearTimeout(thunderTimer);
 		thunders.length = 0;
 
+		delete module.terrainThunderPrepare;
 		delete module.terrainThunderSound;
 		delete module.terrainBurstMode;
 		delete module.terrainBurstSound;

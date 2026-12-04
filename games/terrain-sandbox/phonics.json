@@ -224,7 +224,7 @@
   },
   "integrity": {
     "LICENSE": "sha256-vs3gOjyLmy49WMe2XKf/2eGOmBYjlsw3QFKYPB+qpHw=",
-    "application.php": "sha256-CDg03hir7Vp/pclRagOzvlkgcCji79IF/Q/Tcjs+wz4=",
+    "application.php": "sha256-IGxvX7oX/ZAjakJKuUAWV4H9fwXzUYTGer0mlcMjZyU=",
     "assets/balloon/license.txt": "sha256-ob++2jsdjl/L1b12yi+FN1gI07TOsaCfqxkXGCWoox8=",
     "assets/balloon/mesh.bin.gz": "sha256-uznxgVVl2Wu+cWyCZUJaAZw1kFLmykiPAjkngfIgJSM=",
     "assets/beach-ball/license.txt": "sha256-xErfEyveHKWdOKptS69x0YrDQ6awp7GVrpClLwkY2n0=",
@@ -307,7 +307,7 @@
     "assets/vehicles/model.frag": "sha256-DLhAIHrIrEAkAB4L0rMbfv+iygVy2f4sbgjORbCoQBA=",
     "assets/vehicles/model.vert": "sha256-izlf7WOu+xsmJqEk/jyVmK7fcDom80lhA7OZTTZCcCc=",
     "autoload.php": "sha256-PniKSq1posI89wy+V+5wVK6GJL6x290N4sTpz3FxlJ4=",
-    "browser/car-audio.mjs": "sha256-JCyRySHukWBV6b0mnnVta7XvN9MPz5vDhaC8cPX0BoM=",
+    "browser/car-audio.mjs": "sha256-YTeaGGsJY9PXeUYrPqkqEeaJePqK/QWNpqMUSQD5Vk4=",
     "browser/circuit-climate.mjs": "sha256-9PKGe2vUPo/OpowPt/jVFEmC7loylQkYClCtl2EFPVk=",
     "browser/climate-fields.mjs": "sha256-gWDAh2UC3KryUL1bAg4nFw2Q+ibgGbKQDPV1yRdy2Co=",
     "browser/cockpit.mjs": "sha256-l8GwcCFsZVebsFsZSTNNCuo3vq03oCtLmtS7yc+GBEs=",
