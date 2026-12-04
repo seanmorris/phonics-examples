@@ -146,7 +146,7 @@ $carSound = vrzno_env('terrainCarSound');
 $acoustics = new TerrainSandbox\BurstAcoustics;
 $burstMode = vrzno_env('terrainBurstMode');
 $burstSound = vrzno_env('terrainBurstSound');
-// Each lightning strike is followed by its thunder, later the farther off it is.
+// Sound each lightning strike as it flashes.
 $thunder = new TerrainSandbox\ThunderAcoustics;
 $thunderSound = vrzno_env('terrainThunderSound');
 // The pause menu reads and sets audio in the page, and asks it to open the Landscape Lab or leave.

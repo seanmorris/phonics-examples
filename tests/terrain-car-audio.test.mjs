@@ -240,7 +240,7 @@ test('a moving burst updates the same source and delays the ear opposite its bea
 	assert.ok(nodes.every(node => node.links.length === 0));
 });
 
-test('a near strike plays the strike and then its echoes, and a far one only the echoes', () => {
+test('thunder starts at the current audio time for near cracks and distant rumbles', () => {
 	const nodes = [];
 
 	const param = () => ({value: 0});
@@ -265,7 +265,8 @@ test('a near strike plays the strike and then its echoes, and a far one only the
 	};
 
 	const context = {
-		sampleRate: 48000
+		currentTime: 10
+		, sampleRate: 48000
 		, createBufferSource: () => node({
 
 			start(at) { this.at = at; }
@@ -281,7 +282,6 @@ test('a near strike plays the strike and then its echoes, and a far one only the
 		context
 		, cuts
 		, output
-		, 10
 		, {strike: .8, roll: .8, cutoff: 13000, bass: 4, bearing: 1, share: 1}
 	);
 
@@ -298,11 +298,11 @@ test('a near strike plays the strike and then its echoes, and a far one only the
 
 	nodes.length = 0;
 
+	context.currentTime = 30;
 	const far = playThunder(
 		context
 		, cuts
 		, output
-		, 30
 		, {strike: 0, roll: .11, cutoff: 250, bass: 4, bearing: -1, share: 0}
 	);
 

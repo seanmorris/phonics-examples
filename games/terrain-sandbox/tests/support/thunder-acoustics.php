@@ -20,20 +20,21 @@ use TerrainSandbox\ThunderAcoustics;
 	$thunder=new ThunderAcoustics;
 	$heard=[];
 	$play=static function(...$sound) use (&$heard) { $heard[]=$sound; return true; };
-	// A bolt 3,430 meters to the right: ten seconds away by sound.
+	// Check the first lit frame separately from subsequent frames of the same bolt.
 	$right=$ear->basis()[1];
 	$at=static fn(float $meters): array => [$right[0]*$meters,2.,$right[2]*$meters];
 	$strikes=[['3430:0:5',$at(3430.),$at(3430.)]];
-	for($i=0;$i<30;$i++) $thunder->frame($strikes,$ear,$controls,$play,5.+$i/60);
+	$thunder->frame($strikes,$ear,$controls,$play,5.);
+	expect(count($heard)===1 && $heard[0][4]>.999,'A distant bolt sounds on its first frame, from the right.');
+	for($i=1;$i<30;$i++) $thunder->frame($strikes,$ear,$controls,$play,5.+$i/60);
 	expect(count($heard)===1,'A strike lit for many frames sounds once.');
-	expect(abs($heard[0][0]-10.)<.001 && $heard[0][5]>.999,'Its thunder arrives ten seconds later, from the right.');
-	expect($heard[0][1]===0. && $heard[0][2]>0. && $heard[0][4]===4.,'It is past the strike\'s reach, so only the echoes play.');
+	expect($heard[0][0]===0. && $heard[0][1]>0. && $heard[0][3]===4.,'It is past the strike\'s reach, so only the echoes play.');
 	$thunder->frame([['-200:0:6',$at(-200.),$at(-200.)]],$ear,$controls,$play,6.);
-	expect(count($heard)===2 && $heard[1][0]<1. && $heard[1][1]>.5 && $heard[1][5]<-.999 && $heard[1][6]===1.,
-		'A close strike on the left arrives within a second with the strike whole.');
-	// A tall bolt is heard from its nearest part: here the point level with the ear, 686 meters off, two seconds away.
+	expect(count($heard)===2 && $heard[1][0]>.5 && $heard[1][4]<-.999 && $heard[1][5]===1.,
+		'A close bolt sounds on its first frame with the full crack on the left.');
+	// The nearest part of this tall bolt is level with the ear, 686 meters off.
 	$thunder->frame([['686:0:6',[686.*$right[0],-500.,686.*$right[2]],[686.*$right[0],2500.,686.*$right[2]]]],$ear,$controls,$play,6.5);
-	expect(count($heard)===3 && abs($heard[2][0]-2.)<.001,'A tall bolt is timed from its nearest part.');
+	expect(count($heard)===3 && abs($heard[2][0]-ThunderAcoustics::shape(686.,$controls)[0])<1.e-9,'A tall bolt is heard at the level of its nearest part.');
 	array_pop($heard);
 	$thunder->frame($strikes,$ear,['thunder'=>0]+$controls,$play,7.);
 	$thunder->frame([['9:9:7',$at(500.),$at(500.)]],$ear,['thunder'=>0]+$controls,$play,7.);

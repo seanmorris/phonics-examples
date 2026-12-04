@@ -150,13 +150,12 @@ const THUNDER_ROLL_AFTER = 2.95;
  * @param {BaseAudioContext} context Audio context.
  * @param {{strike: AudioBuffer, roll: AudioBuffer}} cuts The strike and the echoes that follow it.
  * @param {AudioNode} output Where the thunder goes.
- * @param {number} at Context time the sound arrives.
  * @param {{strike: number, roll: number, cutoff: number, bass: number, bearing: number, share: number}} shaped
  * Levels of the two cuts, the frequency above which the air has taken the sound, the bass lift in decibels, the
  * direction from -1 at the left ear to 1 at the right, and how much of the strike is left from 0 to 1.
  * @returns {AudioBufferSourceNode[]} The sources started.
  */
-export function playThunder(context, cuts, output, at, {strike, roll, cutoff, bass, bearing, share})
+export function playThunder(context, cuts, output, {strike, roll, cutoff, bass, bearing, share})
 {
 	// Low sound seems to come from everywhere, so a far strike is placed less sharply than a near one.
 	const pan = .85*bearing*(.35 + .65*share), sources = [];
@@ -185,6 +184,7 @@ export function playThunder(context, cuts, output, at, {strike, roll, cutoff, ba
 		sources.push(source);
 	};
 
+	const at = context.currentTime;
 	voice(cuts.strike, at, strike, cutoff);
 	// The echoes follow the strike as they do in the recording, or come alone when it is too far to hear.
 	voice(cuts.roll, at + (strike > .002 ? THUNDER_ROLL_AFTER : 0), roll, Math.min(1.5*cutoff, 9000));
@@ -284,8 +284,7 @@ export function activate({module, canvas, archive, signal})
 	const mix = {...AUDIO_DEFAULTS};
 	let effectsActive = false, burstBuffer, burstLoading;
 	const bursts = new Map();
-	// Thunder waiting to arrive, the two cuts of the recording, and the clock time until which thunder may be
-	// sounding. The context stays awake until then even with no engine running.
+	// Queue flashes while the samples load. Keep the context awake through the last rolling echo.
 	let thunderBuffers, thunderLoading, thunderUntil = 0, thunderTimer;
 	const thunders = [];
 
@@ -300,15 +299,8 @@ export function activate({module, canvas, archive, signal})
 
 		const now = page.performance.now();
 
-		for(const {due, ...shaped} of thunders.splice(0))
-		if(now - due <= 2000)
-		playThunder(
-			context
-			, thunderBuffers
-			, buses.thunder
-			, context.currentTime + Math.max(0, (due - now)/1000)
-			, shaped
-		);
+		for(const {flash, ...shaped} of thunders.splice(0))
+		if(now - flash <= 2000) playThunder(context, thunderBuffers, buses.thunder, shaped);
 	}
 
 	function stopBurst(event)
@@ -617,19 +609,19 @@ export function activate({module, canvas, archive, signal})
 	};
 
 	/**
-	 * The game calls this once for each lightning strike: when its thunder arrives and how distance has shaped it.
+	 * The game calls this on the first lit frame of each bolt with distance-shaped levels, filtering and panning.
 	 * It plays through its own level and the master, in any mode, once the visitor has touched the page.
 	 */
-	module.terrainThunderSound = (delay, strike, roll, cutoff, bass, bearing, share) => {
+	module.terrainThunderSound = (strike, roll, cutoff, bass, bearing, share) => {
 		if(closed || pageHidden || doc.hidden || contextLost || !mix.master || !mix.thunder) return false;
 
-		const due = page.performance.now() + 1000*delay;
+		const flash = page.performance.now();
 
 		if(thunders.length >= 12) thunders.shift();
 
-		thunders.push({due, strike, roll, cutoff, bass, bearing, share});
+		thunders.push({flash, strike, roll, cutoff, bass, bearing, share});
 		// The echoes roll on for about fifteen seconds after they arrive.
-		thunderUntil = Math.max(thunderUntil, due + 16000);
+		thunderUntil = flash + 16000;
 		page.clearTimeout(thunderTimer);
 		thunderTimer = page.setTimeout(update, thunderUntil - page.performance.now() + 60);
 		update();
