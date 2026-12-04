@@ -3007,17 +3007,23 @@ final class Scene
 		if($this->weatherRenderer)
 		$this->scalar($this->skyProgram, 'uSkyDim', .7 * (1. - $this->weatherRenderer->air()));
 
+		$starVisibility = $this->atmosphere->starVisibility();
+		$bisector = $starVisibility > 0. ? $this->atmosphere->celestialBisector() : null;
+
+		if($galaxy > 0.) $this->vector($this->skyProgram, 'uCelestialBisector', $bisector);
+
 		$this->skyOptics?->bind($this->skyProgram, $ice, $galaxy);
 
 		glBindVertexArray($this->vao[0]);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 		$stars = $this->atmosphere->stars;
-		$starVisibility = $this->atmosphere->starVisibility();
 		$meteor = $environment['nightVisibility'] > 0. ? $stars->meteor($time) : null;
 
 		if($starVisibility > 0. || $meteor !== null)
 		{
 			$this->starsProgram->use();
+
+			if($bisector !== null) $this->vector($this->starsProgram, 'uCelestialBisector', $bisector);
 
 			glUniformMatrix4fv(
 				$this->starsProgram->location('uViewProjection')

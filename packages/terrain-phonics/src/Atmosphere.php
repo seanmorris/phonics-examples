@@ -553,6 +553,49 @@ final class Atmosphere
 	}
 
 	/**
+	 * Local solar hour on the sky's daily orbit, with east at sunrise and south at noon.
+	 * Projecting the sun onto the celestial equator also gives a time for a hand-placed sun.
+	 * At a celestial pole there is no hour angle. Use midnight there.
+	 */
+	public function solarHour(): float
+	{
+		[$east, $up, $south] = $this->parameters['sunDirection'];
+		$noon = $up * cos(self::POLE_ELEVATION) + $south * sin(self::POLE_ELEVATION);
+
+		if(abs($east) + abs($noon) < 1e-12) return 0.;
+
+		return fmod(24. + atan2($east, -$noon) * 12. / M_PI, 24.);
+	}
+
+	/**
+	 * Sun angles on an equinox day at the same latitude as the moon and stars.
+	 * @return array{azimuth:float,elevation:float} Lab angles in degrees, with east at azimuth 90.
+	 */
+	public static function sunAtHour(float $hour): array
+	{
+		$phase = $hour * M_PI / 12.;
+		$meridian = -cos($phase);
+
+		return [
+			'azimuth' => fmod(360. + rad2deg(atan2(sin($phase), $meridian * sin(self::POLE_ELEVATION))), 360.)
+			, 'elevation' => rad2deg(asin($meridian * cos(self::POLE_ELEVATION)))
+		];
+	}
+
+	/**
+	 * Two reflections rotate the sky about its northern pole. The first normal points east at midnight.
+	 * The second turns through half the daily angle, keeping the stars and the galaxy in the same frame.
+	 * @return array{float,float,float} Second unit normal in world coordinates.
+	 */
+	public function celestialBisector(): array
+	{
+		$half = $this->solarHour() * M_PI / 24.;
+		$sine = sin($half);
+
+		return [cos($half), $sine * cos(self::POLE_ELEVATION), $sine * sin(self::POLE_ELEVATION)];
+	}
+
+	/**
 	 * Repaint the last frame of a meteor as well as each visible animated frame.
 	 *
 	 * @param float $time Simulation time in seconds.

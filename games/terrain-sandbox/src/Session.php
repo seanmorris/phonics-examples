@@ -33,6 +33,8 @@ final class Session
 {
 	/** Downward acceleration in m/s² for driving and riding. */
 	public const DRIVING_GRAVITY = 9.81;
+	/** Seconds per solar day with Animate the sun enabled. */
+	private const SOLAR_DAY_SECONDS = 750.;
 	private const OPTIONAL_NUMBERS = ['circuitStartHeight','circuitMinLap','circuitMinArea'];
 	/** Current authoritative landscape; replaced by generation or loading. */
 	public Landscape $landscape;
@@ -909,7 +911,13 @@ final class Session
 			foreach($input['values'] ?? [] as $name => $value)
 			{
 				// load() passes every saved name to setting(). Taking these names here keeps them out of reach of files.
-				if($name === 'selectionInterval') $this->setSelectionInterval($value);
+				if($name === 'solarMinute') {
+					if(!is_numeric($value) || !is_finite((float)$value) || $value < 0 || $value >= 1440)
+						throw new \InvalidArgumentException('Solar time must be within one day');
+					$this->setSolarHour((float)$value / 60.);
+					$this->dirty = true;
+				}
+				elseif($name === 'selectionInterval') $this->setSelectionInterval($value);
 				elseif($name === 'selectionSliceMs') $this->setSelectionSliceMs($value);
 				elseif($name === 'jetView' && in_array($value,['chase','cockpit'],true)) { $this->jetView = $value; $this->dirty = true; }
 				elseif($name === 'cpuDifficulty' && !$this->duel && is_string($value) && isset(CircuitDriver::PACE[$value]))
@@ -1208,11 +1216,7 @@ final class Session
 		}
 		if(!$this->lapWeather?->ambient()) $this->sampleClimate();
 		if(!$this->climate && !$this->lapWeather?->ambient() && $this->settings['clock'])
-		{
-			$this->settings['azimuth'] = fmod($this->settings['azimuth'] + $seconds * .2, 360);
-			$this->settings['elevation'] = sin($this->time / 120) * 55 + 8;
-			$this->sun();
-		}
+			$this->advanceSun($seconds);
 		// Waves only need a frame once rendering has terrain/water coverage. The application
 		// compares simulation time then; sun and craft motion affect the visible sky/camera now.
 		$this->dirty = $this->dirty || $this->mode === 'craft' || $this->settings['clock'];
@@ -1653,11 +1657,8 @@ final class Session
 		$this->skidMarks->step($this->car->skidContacts,$after['x'],$after['z']);
 		$this->time = $trial->tick / CircuitTrial::HZ;
 		$this->water->update($this->time);
-		if(!$this->lapWeather?->ambient() && $this->settings['clock']) {
-			$this->settings['azimuth'] = fmod($this->settings['azimuth'] + $seconds*.2,360);
-			$this->settings['elevation'] = sin($this->time/120)*55+8;
-			$this->sun();
-		}
+		if(!$this->lapWeather?->ambient() && $this->settings['clock'])
+			$this->advanceSun($seconds);
 		$this->chase->look = $this->lookAngle();
 		$this->chase->advance($this->camera,$before,$after,$this->landscape,$seconds);
 		$this->lamps->step($seconds,$after['braking'],$after['reversing'],$this->headlightsLit());
@@ -2988,6 +2989,20 @@ final class Session
 	private static function gateName(array $gate): string
 	{
 		return $gate['role'] === 'checkpoint' ? 'checkpoint ' . $gate['number'] : 'the ' . $gate['role'] . ' gate';
+	}
+
+	/** Set a local solar time using the same two angles stored by landscapes, weather boundaries, and demos. */
+	private function setSolarHour(float $hour): void
+	{
+		$angles = Atmosphere::sunAtHour($hour);
+		$this->settings['azimuth'] = $angles['azimuth'];
+		$this->settings['elevation'] = $angles['elevation'];
+		$this->sun();
+	}
+
+	private function advanceSun(float $seconds): void
+	{
+		$this->setSolarHour($this->atmosphere->solarHour() + $seconds * 24. / self::SOLAR_DAY_SECONDS);
 	}
 
 	/**
@@ -4362,6 +4377,7 @@ final class Session
 			}
 		}
 		$settings = $this->settings;
+		$settings['solarMinute'] = (int)round($this->atmosphere->solarHour() * 60.) % 1440;
 		// A preset transition can change the visible aurora while keeping the author's departure value.
 		if($settings['aurora'] != $this->atmosphere->aurora()) $settings['aurora'] = $this->atmosphere->aurora();
 		return ['circuitWeatherLocked'=>$this->trial !== null,'journeyBraking'=>$this->mode === 'car' && $this->journeyClock?->holdingControls($this->time),

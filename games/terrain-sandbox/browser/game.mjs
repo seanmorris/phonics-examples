@@ -532,6 +532,28 @@ export function activate({module, canvas, session, services})
 
 	for(const field of fields) listen(field);
 
+	const solarScrub = frame.querySelector('[data-solar-scrub]');
+	const solarTime = frame.querySelector('[data-solar-time]');
+
+	function displaySolarTime(minute)
+	{
+		const text = [Math.floor(minute / 60), minute % 60].map(n => String(n).padStart(2, '0')).join(':');
+		solarScrub.value = String(minute);
+		solarScrub.setAttribute('aria-valuetext', text);
+
+		if(document.activeElement !== solarTime) solarTime.value = text;
+	}
+
+	solarScrub.addEventListener('input', () => {
+		values.solarMinute = solarScrub.valueAsNumber;
+		displaySolarTime(values.solarMinute);
+	}, {signal});
+
+	solarTime.addEventListener('change', () => {
+		if(Number.isFinite(solarTime.valueAsNumber)) values.solarMinute = solarTime.valueAsNumber / 60000;
+	}, {signal});
+
+
 	// Tabs: a click or the arrow, Home and End keys select one, and the page remembers the last for next time.
 	const tabs = [...frame.querySelectorAll('[role="tab"]')];
 	const tablist = frame.querySelector('[role="tablist"]');
@@ -2074,6 +2096,18 @@ export function activate({module, canvas, session, services})
 
 		if(tab === 'sky')
 		{
+			if(!solarScrub.matches(':active')) displaySolarTime(values.solarMinute ?? state.settings.solarMinute);
+
+			for(const name of ['azimuth', 'elevation'])
+			{
+				const field = controls.get(name);
+
+				if(field.matches(':active') || name in values) continue;
+
+				setFieldValue(field, state.settings[name]);
+				frame.querySelector(`[data-output="${name}"]`).textContent = readout(field.value, field.step);
+			}
+
 			air.show(state);
 		}
 
@@ -4098,7 +4132,8 @@ function markup(journeyMarkup, grassMarkup)
 	.terrain-panel .terrain-field{display:grid;align-items:end;gap:0;color:#e8f0e7;font-size:13px;font-weight:550;line-height:1.3}
 	.terrain-panel .terrain-field>*{margin-top:6px}
 	.terrain-control{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:0 8px;font-size:13px;line-height:1.3}
-	.terrain-control>span{grid-row:1;grid-column:1;font-weight:550;color:#e8f0e7}
+	.terrain-control>:is(span,label[for]){grid-row:1;grid-column:1;font-weight:550;color:#e8f0e7}
+	.terrain-control>[data-solar-time]{grid-row:1;grid-column:2;max-width:9em}
 	.terrain-control>output{grid-row:1;grid-column:2;font-variant-numeric:tabular-nums;color:#eed194}
 	.terrain-control>input[type=range]{grid-row:2;grid-column:1/-1;align-self:center;margin:6px 0 2px}
 	.terrain-control>:is(select,input[type=color]){grid-row:2;grid-column:1/-1;margin-top:6px}
@@ -4407,6 +4442,10 @@ function markup(journeyMarkup, grassMarkup)
 	</section>
 	<section class="terrain-section" role="tabpanel" id="terrain-section-sky" aria-labelledby="terrain-tab-sky" data-tab-panel="sky" hidden>
 	<h2>Sun &amp; Moon</h2>
+	<div class="terrain-control terrain-wide"><label for="${hintPrefix}-solar-time">Time of day</label>
+	<input id="${hintPrefix}-solar-time" data-solar-scrub type="range" min="0" max="1439" step="1">
+	<input data-solar-time type="time" step="60" aria-label="Set exact solar time"></div>
+	<p class="terrain-note">Local solar time. Sunrise is 06:00 in the east and sunset is 18:00 in the west. Animate the sun follows this path. Use the angles below for a custom sky.</p>
 	${range('Sun azimuth', 'azimuth', 0, 360, .1, 125)}
 	${range('Sun elevation', 'elevation', -90, 88, .1, 35)}
 	<label class="terrain-check"><input data-value="clock" type="checkbox">Animate the sun</label>

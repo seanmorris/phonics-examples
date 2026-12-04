@@ -117,7 +117,9 @@ A projectile follows the balloon selected at launch if you have a lock. Otherwis
 
 ## Watch the atmosphere
 
-**Sun azimuth** moves the sun around the horizon. **Sun elevation** raises or lowers it. **Haze** adjusts aerosol scattering throughout the atmosphere, and **Exposure** adjusts display brightness. Enable **Animate the sun** to watch the light move.
+In **Sky → Sun & Moon**, drag **Time of day** or enter an exact local time. Sunrise is 06:00 in the east, noon is due south, sunset is 18:00 in the west, and midnight is due north below the horizon. **Animate the sun** advances from the displayed time, completing a day in 12½ minutes. The stars and Milky Way turn together about the northern sky pole. Landscape saves and demos retain the sun position.
+
+**Sun azimuth** and **Sun elevation** let you place the sun by hand. Enabling animation uses the equinox path for the displayed time. **Haze** adjusts aerosol scattering throughout the atmosphere, and **Exposure** adjusts display brightness.
 
 **Sky light** sets how strongly the sky lights ground the sun misses. The light comes from the sky itself, so it is blue at midday and dimmer and warmer near sunset. **Sky color** picks the blue of the sky overhead with the sun 35° up. A deeper blue also keeps distant land clearer. A paler blue thickens the air and deepens the sunset. The sandbox keeps the sky's colors physically plausible, so an unusual choice lands on the nearest sky it can make. **Haze color** tints the haze. Its effect shows most in the glow around the sun and along the horizon. Each landform starts with its own sky. Mountain Ridges, Canyon, Arctic Meltwater and Tidal Lagoon have deeper blues. Basalt Fjords has a paler northern sky. Canyon and Amber Dunes have dusty haze.
 

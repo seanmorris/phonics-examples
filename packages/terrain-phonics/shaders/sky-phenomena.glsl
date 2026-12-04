@@ -8,6 +8,7 @@ uniform sampler2D uSkyTable;
 uniform vec3 uIce;
 // The galaxy's light by longitude and latitude, drawn once (galaxy.frag) and stored as square roots.
 uniform sampler2D uGalaxyMap;
+uniform vec3 uCelestialBisector;
 uniform float uGalaxy; // its brightness: zero by day, 1 for a typical dark night
 
 // The halo's light by angle from the sun, from 0 to 50 degrees: none inside about 22 degrees, most at just that
@@ -61,12 +62,15 @@ vec3 terrainGalaxy(vec3 ray)
 	// The galaxy's pole, the direction of its core, and the third axis square to both.
 	const vec3 pole = vec3(.42057, .55074, -.72097), core = vec3(.72110, .27934, .63402);
 	const vec3 side = vec3(.55058, -.78654, -.27966);
-	float latitude = asin(clamp(dot(ray, pole), -1., 1.));
+	// Undo the stars' rotation to look up this world ray in the same celestial frame.
+	vec3 catalog = reflect(ray, uCelestialBisector);
+	catalog.x = -catalog.x;
+	float latitude = asin(clamp(dot(catalog, pole), -1., 1.));
 
 	// The picture ends 69 degrees either side of the band, where nothing is left of it.
 	if(abs(latitude) > 1.2) return vec3(0.);
 
-	float longitude = atan(dot(ray, side), dot(ray, core));
+	float longitude = atan(dot(catalog, side), dot(catalog, core));
 	vec3 root = textureLod(uGalaxyMap, vec2(longitude / 6.2831853 + .5, latitude / 2.4 + .5), 0.).rgb;
 	// Far from the band the galaxy's light is only the ordinary starry sky, so just what exceeds that counts, and
 	// it thins to nothing well before the picture's edge, which would otherwise show as a line across the sky.

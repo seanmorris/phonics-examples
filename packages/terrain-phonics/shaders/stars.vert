@@ -2,6 +2,7 @@
 precision highp float;
 precision highp int;
 uniform mat4 uViewProjection;
+uniform vec3 uCelestialBisector;
 // ATMOSPHERE
 uniform float uPixelScale, uStarVisibility, uStarAltitude;
 uniform float uStarGain, uTwinkle, uStarTime, uMeteorAge;
@@ -17,7 +18,7 @@ out vec2 vTrail;
 out vec3 vColor;
 out float vOpacity;
 
-// Each ID is a permanent direction on the celestial hemisphere. Uniform height gives equal solid angle.
+// Each point represents two stars on opposite sides of the celestial sphere. Only one can be above the horizon.
 float randomUnit(uint value)
 {
 	value ^= value >> 16u;
@@ -70,6 +71,10 @@ void main()
 	float height = randomUnit(id + 1u);
 	float radius = sqrt(1.0 - height * height);
 	vec3 ray = vec3(radius * cos(azimuth), height, radius * sin(azimuth));
+	// Rotate the pair into world space. Its setting member fades at the horizon as the other rises.
+	ray = reflect(vec3(-ray.x, ray.y, ray.z), uCelestialBisector);
+	if(ray.y < 0.) { ray = -ray; id += 2400u * 4u; }
+	height = ray.y;
 	vec4 clip = uViewProjection * vec4(ray, 0.0);
 	gl_Position = vec4(clip.xy, clip.w, clip.w);
 
