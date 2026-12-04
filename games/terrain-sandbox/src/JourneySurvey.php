@@ -328,7 +328,8 @@ final class JourneySurvey
 	}
 
 	/** Flood in eight directions so a valley can double back around the end of a wall. */
-	private function crossing(array $guide,bool $freeStart,?float $divider,bool $sharedApproach,bool $mountain=false): \Generator
+	private function crossing(array $guide,bool $freeStart,?float $divider,bool $sharedApproach,
+		bool $canyonEntrance,bool $mountain=false): \Generator
 	{
 		[$from,$z0]=$guide[0]; [$to,$z1]=$guide[array_key_last($guide)];
 		// A low-relief square needs fewer probes; keep the broad search for cliffs and ridges.
@@ -348,6 +349,9 @@ final class JourneySurvey
 		for($i=0;$i<=$n;$i++) {
 			$x=$i===$n ? $to : $from+$i*$dx;
 			$c=$z0+($z1-$z0)*$i/$n;
+			// A flat connector can make it cheap to skirt the canyon for miles. Favor a nearer mouth,
+			// then give the road its full freedom to follow the valley, including hairpins.
+			$approachWeight=$canyonEntrance ? 6.*max(0.,min(1.,2.-$x/(JoinedTerrain::GAP*.5))) : 0.;
 			$side=$z1<0 ? -1 : 1;
 			if($divider!==null) {
 				$limit=self::branchLimit($x,$from,$divider,$side,$this->span);
@@ -373,6 +377,7 @@ final class JourneySurvey
 					$depth=max(0.,$this->sea+5.-min($h,$old,$mid));
 					$cost=$run*(1.+.001*max(0.,min($h,$mid,$old)-$this->sea))+self::climb($h-$mid,$run*.5)+self::climb($mid-$old,$run*.5)
 						+$run*(.20*$depth+($divider!==null ? .012*$depth*$depth : 0.));
+					if($approachWeight>0.) $cost+=$approachWeight*abs($z-$b);
 					if($this->coasts) $cost+=.5*$run*($nodes[$id][3]+$nodes[$j][3]);
 					$edges[$id][$j]=$edges[$j][$id]=$cost;
 				}
@@ -385,7 +390,7 @@ final class JourneySurvey
 		if($sharedApproach && !$mountain && $this->excessiveEarthworks($nodes,$back,$end)) {
 			unset($edges,$nodes,$forward,$back);
 			$this->mountainPass=true;
-			return yield from $this->crossing($guide,$freeStart,$divider,true,true);
+			return yield from $this->crossing($guide,$freeStart,$divider,true,$canyonEntrance,true);
 		}
 		[$reverse,$onward,$down]=yield from $this->flood($edges,[$end=>0.],$mountain ? $nodes : []);
 		$best=INF; $view=null;
@@ -679,13 +684,14 @@ final class JourneySurvey
 	}
 
 	/** Retain the scenic waypoint as a fixed tie while looking for gentler climbs. */
-	public function route(array $guide,bool $freeStart=false,bool $scenic=false,?float $divider=null,?array &$view=null,bool $sharedApproach=false): \Generator
+	public function route(array $guide,bool $freeStart=false,bool $scenic=false,?float $divider=null,
+		?array &$view=null,bool $sharedApproach=false,bool $canyonEntrance=false): \Generator
 	{
 		$this->mountainPass=false;
 		[$from]=$guide[0]; [$to,$endZ]=$guide[array_key_last($guide)];
 		$overlook=$view=null;
 		if($scenic) {
-			[$west,$east]=yield from $this->crossing($guide,$freeStart,$divider,$sharedApproach);
+			[$west,$east]=yield from $this->crossing($guide,$freeStart,$divider,$sharedApproach,$canyonEntrance);
 			$path=yield from $this->refine($west);
 			$overlook=array_key_last($path); $view=$path[$overlook];
 			$tail=yield from $this->refine($east);

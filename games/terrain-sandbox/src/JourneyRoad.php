@@ -243,21 +243,24 @@ final class JourneyRoad
 			$side=$i===0 ? -1 : 1;
 			$tailZ=$tail[0][1];
 			if($report) $report('Finding an overlook and a road through '.($split ? ($side<0 ? 'the northern' : 'the southern') : 'the').' destination…',($i+2)/$phases);
+			// Only the shared pavement fixes the shape. Survey each arm continuously from its
+			// first independent station all the way to the destination landing.
+			$lead=[[$forkX,$forkZ]];
+			$start=[$forkX+96.,$forkZ];
 			if($split) {
-				// Only the shared pavement fixes the shape. Survey a single continuous
-				// alignment from the diverging lanes all the way to each destination.
-				$x=$forkX+self::SPLIT_RUN; $z=$forkZ+$side*self::SPLIT_OFFSET;
-				$onward=yield from $survey->route([[$x,$z],[$tailX,$tailZ]],scenic:true,divider:$forkZ,view:$armView,sharedApproach:isset($sharedSlots[$i]));
-				$path=[[$forkX,$forkZ],[$forkX+40.,$forkZ+$side*4.],
-					[$forkX+80.,$forkZ+$side*16.],[$forkX+120.,$forkZ+$side*34.],...$onward];
+				$lead[]=[$forkX+40.,$forkZ+$side*4.];
+				$lead[]=[$forkX+80.,$forkZ+$side*16.];
+				$lead[]=[$forkX+120.,$forkZ+$side*34.];
+				$start=[$forkX+self::SPLIT_RUN,$forkZ+$side*self::SPLIT_OFFSET];
 				$forks[]=count($paths);
-			} else {
-				$onward=yield from $survey->route([[$forkX+96.,$forkZ],[$tailX,$tailZ]],scenic:true,view:$armView,sharedApproach:isset($sharedSlots[$i]));
-				$path=[[$forkX,$forkZ],...$onward];
 			}
+			$onward=yield from $survey->route(
+				[$start,[$tailX,$tailZ]],scenic:true,divider:$split ? $forkZ : null,view:$armView,
+				sharedApproach:isset($sharedSlots[$i]),canyonEntrance:$r['join']['destinations'][$i]['preset']==='canyon'
+			);
 			$squares[count($paths)]=$origins[$i+1];
 			$armViews[]=$armView;
-			$paths[]=$path;
+			$paths[]=[...$lead,...$onward];
 			$tails[]=count($paths);
 			$paths[]=$tail;
 		}

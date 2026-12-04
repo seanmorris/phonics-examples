@@ -362,3 +362,26 @@ foreach([false,true] as $south) {
 		'Both fork arms use accessible passes without climbing and descending the intervening mountain.');
 }
 $land->close();
+
+// Follow the finished southern fork. Its nearby dry mouth leads into the winding canyon floor.
+$network=new JourneyNetwork("A coast -> B,C\nB rolling-prairie -> E,F\nC canyon -> F,G\nE black-sand-coast\nF arctic-meltwater\nG amber-dunes");
+$span=16384;
+$land=new Landscape($network->recipe('A',$span));
+$bare=new JoinedTerrain($land->recipe());
+foreach(JourneyRoad::build($land) as $_) {}
+[$forkX,$forkZ]=JourneyRoad::entrances($land)['junction'];
+[$cx,$cz]=JoinedTerrain::origins($span,2)[2];
+$distance=$interiorFloor=$maxCut=0.; $entry=null; $last=null;
+foreach(throughRoute($land->roads(),$land->recipe()['worldSize']/2,true) as [$x,$z,,$deck]) {
+	if($last===null && ($x!==$forkX || $z!==$forkZ)) continue;
+	$step=$last===null ? 0. : hypot($x-$last[0],$z-$last[1]);
+	$distance+=$step; $last=[$x,$z];
+	if($x<$cx-$span/2) continue;
+	$entry??=$distance;
+	$natural=$bare->height($x,$z);
+	$maxCut=max($maxCut,abs($deck-$natural));
+	if(max(abs($x-$cx),abs($z-$cz))<$span/4 && $natural>0. && $natural<200.) $interiorFloor+=$step;
+}
+expectJourney($entry!==null && $entry<6000.,'Take the dry canyon mouth near the Coast fork.');
+expectJourney($interiorFloor>8000. && $maxCut<25.,'Follow the natural floor through the interior of the Canyon square.');
+$land->close();
