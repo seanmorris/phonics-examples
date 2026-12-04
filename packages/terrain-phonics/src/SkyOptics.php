@@ -141,8 +141,11 @@ final class SkyOptics
 
 		if($up <= 0. || $behind < -.4) return;
 
+		// Light drizzle fades to dry, and the last gaps close as cover approaches complete overcast.
+		$rain = (.35 + .65 * $c['intensity'] / 100.) * self::ramp(0., 8., $c['intensity']);
+		$gaps = 1. - self::ramp(90., 98., $c['coverage']);
 		$this->bow = [
-			.55 * $c['rainbow'] / 100. * (.35 + .65 * $c['intensity'] / 100.) * $up
+			.55 * $c['rainbow'] / 100. * $rain * $up * $gaps
 			, $c['rainbowSecond'] / 100.
 			, self::tint($sun[1], $deck[3])
 		];
@@ -177,7 +180,8 @@ final class SkyOptics
 		$x = ($right[0] * $sun[0] + $right[1] * $sun[1] + $right[2] * $sun[2]) / ($ahead * $tangent * $aspect);
 		$y = ($up[0] * $sun[0] + $up[1] * $sun[1] + $up[2] * $sun[2]) / ($ahead * $tangent);
 		// They fade out as the sun leaves the screen, and in again as it rises.
-		$shown = (1. - self::ramp(1.2, 2., max(abs($x), abs($y)))) * self::ramp(-.035, .03, $sun[1]);
+		$shown = (1. - self::ramp(1.2, 2., max(abs($x), abs($y)))) * self::ramp(-.035, .03, $sun[1])
+			* self::ramp(5., 10., $c['coverage']) * (1. - self::ramp(90., 97., $c['coverage']));
 
 		if($shown <= 0.) return;
 
@@ -188,14 +192,16 @@ final class SkyOptics
 		foreach([[0, 0], [1, 0], [0, 1], [1, 1]] as [$cx, $cy])
 		$far = max($far, hypot(($cx - $at[0]) * $aspect, $cy - $at[1]));
 
-		$strength = 1.2 * $c['sunRays'] / 100. * $shown;
+		$level = $c['sunRays'] / 100.;
+		$strength = 1.2 * $level * $shown;
+		$shadow = 2. * $c['rayShadow'] / 100. * $shown * min(1., $level);
 		$tint = self::tint($sun[1], $deck[3]);
 
 		$this->rays = [
 			$at
 			, min($far, 4.)
 			, $c['raySpread'] / 100.
-			, [$tint[0] * $strength, $tint[1] * $strength, $tint[2] * $strength, 2. * $c['rayShadow'] / 100. * $shown]
+			, [$tint[0] * $strength, $tint[1] * $strength, $tint[2] * $strength, $shadow]
 		];
 	}
 
