@@ -26,6 +26,13 @@ final class CircuitDuel
 	private CarContact $contact;
 	private float $nextComparison = 0.;
 	private int $place = 1;
+	/** The segment this rival was nearest when its place was last compared, or -1 before that. */
+	private int $stationHint = -1;
+	/**
+	 * The player's place on the track is the same for every rival in a race, so the first rival to compare in a
+	 * frame keeps it for the rest: the player's race, where the player was, the answer and the nearest segment.
+	 */
+	private static array $playerStation = [null, NAN, NAN, 0., -1];
 
 	/**
 	 * @param self|null $template A rival already in this race. The new one drives its planned line instead of
@@ -225,6 +232,36 @@ final class CircuitDuel
 		return $split['role'] === 'start' ? [$split['lap']+1,0] : [$split['lap'],$split['number']];
 	}
 
+	/**
+	 * Find a position's station, looking first at the few segments round the one it was nearest last time.
+	 * Between comparisons a car moves under a segment's length, so the nearest segment is nearly always among
+	 * them. When the nearest found lies at the edge of that stretch, or more than 20 meters off, or nothing is known
+	 * yet, every segment is searched. Where two parts of the track pass close together this follows the part the
+	 * car has been driving on, as a search of the whole track would not.
+	 * @param array $pose The car's state.
+	 * @param int $hint The segment it was nearest last time, or -1; updated to the nearest now.
+	 * @return float Segment index plus the fraction along it.
+	 */
+	private function stationNear(array $pose, int &$hint): float
+	{
+		$count = count($this->segments);
+		if($hint >= 0 && $hint < $count && $count > 16) {
+			$best = INF; $at = 0.; $nearest = -1; $offset = 0;
+			for($k = -4; $k <= 4; $k++) {
+				$i = ($hint + $k + $count) % $count;
+				[$ax,$az,$dx,$dz,$inverseLengthSquared] = $this->segments[$i];
+				$x = $pose['x']-$ax; $z = $pose['z']-$az;
+				$t = max(0.,min(1.,($x*$dx+$z*$dz)*$inverseLengthSquared));
+				$error = ($x-$t*$dx)**2+($z-$t*$dz)**2;
+				if($error < $best) { $best = $error; $at = $i+$t; $nearest = $i; $offset = $k; }
+			}
+			if($best < 400. && abs($offset) < 4) { $hint = $nearest; return $at; }
+		}
+		$at = $this->station($pose);
+		$hint = ((int)floor($at)) % max(1,$count);
+		return $at;
+	}
+
 	/** On a directed polyline, segment index plus fraction orders positions without computing arc lengths. */
 	private function station(array $pose): float
 	{
@@ -257,7 +294,12 @@ final class CircuitDuel
 					$yaw = $this->driver->course->start()['yaw'];
 					$ahead = ($pose['x']-$this->now['x'])*sin($yaw) + ($pose['z']-$this->now['z'])*cos($yaw);
 				} else {
-					$ahead = $this->station($pose)-$this->station($this->now);
+					[$race,$x,$z,$player,$hint] = self::$playerStation;
+					if($race !== $human || $x !== $pose['x'] || $z !== $pose['z']) {
+						$player = $this->stationNear($pose,$hint);
+						self::$playerStation = [$human,$pose['x'],$pose['z'],$player,$hint];
+					}
+					$ahead = $player-$this->stationNear($this->now,$this->stationHint);
 				}
 			}
 			$this->place = $ahead < -1e-6 ? 2 : 1;

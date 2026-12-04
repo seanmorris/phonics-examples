@@ -83,6 +83,7 @@
       "src/MenuLevels.php",
       "src/MenuModels.php",
       "src/MenuRelief.php",
+      "src/ModelLight.php",
       "src/NavigationArrow.php",
       "src/PickupCover.php",
       "src/PickupSearch.php",
@@ -223,7 +224,7 @@
   },
   "integrity": {
     "LICENSE": "sha256-vs3gOjyLmy49WMe2XKf/2eGOmBYjlsw3QFKYPB+qpHw=",
-    "application.php": "sha256-1MA2RtLyeWv+0rJoILBeU3WpURdNa3k0kA/FGsdvlEI=",
+    "application.php": "sha256-ckg09v9KWm51N0cF3dZSOe/eHmN7ErDYnrNpO0tKlv0=",
     "assets/balloon/license.txt": "sha256-ob++2jsdjl/L1b12yi+FN1gI07TOsaCfqxkXGCWoox8=",
     "assets/balloon/mesh.bin.gz": "sha256-uznxgVVl2Wu+cWyCZUJaAZw1kFLmykiPAjkngfIgJSM=",
     "assets/beach-ball/license.txt": "sha256-xErfEyveHKWdOKptS69x0YrDQ6awp7GVrpClLwkY2n0=",
@@ -328,7 +329,7 @@
     "src/BeachBalls.php": "sha256-nRBqQ2NBqRx4pjiiQJRKcBrgvxDMfsgGFbPWUM/rWZA=",
     "src/BlastRenderer.php": "sha256-ZPju9XyJ9KJQc4cuwPNjAPz/guGE8mr9nXOyTl1JBy4=",
     "src/BurstAcoustics.php": "sha256-1sHfD9l1aVhUFfGMwVsBLYxuSWH9PM/kHbJaqERShws=",
-    "src/Car.php": "sha256-MklYg9op782nEfkoOqxvMydex7PtoZ4hzGTpEtL3+n4=",
+    "src/Car.php": "sha256-4xeTJiAFJ8jFNvoumFIisE824j8I8TsjuoMXvipPTlY=",
     "src/CarChase.php": "sha256-CRbXlPLS+girRnrrBOKzWCpar0PPWQI0tF90dUTqUb4=",
     "src/CarContact.php": "sha256-QKCJOjKRwU4wRol/zH4Z5eeQUBzhyJJAgBrvdkw73wE=",
     "src/CarEngineSound.php": "sha256-C8zAvaeV4jqNcnK395Gmc3SIa2h6vpi/wtycTEQFwIc=",
@@ -341,9 +342,9 @@
     "src/CircuitClimate.php": "sha256-kkikUJILrVeHByIbrxIPAXrLq1EA8MZ374f9+sq2gQs=",
     "src/CircuitCurves.php": "sha256-PAazTnY5AOmzAecshTxQhmr9Jd7ntXK88qYOhZ4pV1s=",
     "src/CircuitDriver.php": "sha256-1GsvGBzGA9K7R6BKC+rNa+ChX7xeAcYT6nq2q60xKnY=",
-    "src/CircuitDuel.php": "sha256-sJmevYOs0xtmjGlqUTZZ9XkCI/TYj7LbH2Q2Ifvmi2M=",
+    "src/CircuitDuel.php": "sha256-+mTC5SXtJOQRwdYGSb3+fvUmJNDBgr3iO8lhmvd+ZjA=",
     "src/CircuitFinder.php": "sha256-PV9ylBPy6v6NDyMJYV99C5lVP5B3baPOrhjtZwY2M+M=",
-    "src/CircuitOnline.php": "sha256-ws797EM+v46/PA4ejZ2WVDiJZc2gOsOfXFIgQh/J9xg=",
+    "src/CircuitOnline.php": "sha256-OQL0hnjoyCZrpghJKQPbVLCkZFlVchMNaW7XDJuLvTg=",
     "src/CircuitRoad.php": "sha256-0x1JHfWU7a1vtaJNqsbEaZMUze7WWUDWbqZ47Z80IWk=",
     "src/CircuitTrial.php": "sha256-u95bGMDGGK4CoJLCcs1JLkR7eA6HCDZszBzE/ELYQ2E=",
     "src/ControlHints.php": "sha256-1fU+QZO9ZaT1MB3wQdqrIU/p9aKxomrZmkmDs08NCBs=",
@@ -387,6 +388,7 @@
     "src/MenuLevels.php": "sha256-1d3V/w1tnuHLMe6Dq/FcaXmIwvsD9i9PD5w4j+EqL4Y=",
     "src/MenuModels.php": "sha256-jLHwX8YcxXkkTm6GDJj4xTrDffwxGwHTz5TXLTtWpFY=",
     "src/MenuRelief.php": "sha256-OeMEJFGd6g/xprJeHN5itlpqOAKOrMDMCB5MzZdQwfg=",
+    "src/ModelLight.php": "sha256-7AlzIQdGYtOouXizaH73Aq347lpbAGHtIWqkR84JCk4=",
     "src/NavigationArrow.php": "sha256-kwCBazcOvzewnjH8ROsrRbGOTEZ4JyjQJXcN1nOeelY=",
     "src/PickupCover.php": "sha256-8iw53D3rRjY4YOlGs2yqyBQYvpp0dbuLBZYHVEL7dnU=",
     "src/PickupSearch.php": "sha256-67Nktlp86mPBLAG4HPpbtQ6CnknWvwhQWHAz3XuvnKE=",
@@ -396,7 +398,7 @@
     "src/RacingLine.php": "sha256-6yc9eCmiVx/CM3mrEs5YX9h9PYmn3cmiHfSil+Hn/yk=",
     "src/RoadEditor.php": "sha256-EtWmlelB13xbm9Mz5x1cisBFuhw5vJhA+mjfB9Yb6EE=",
     "src/RoadGrading.php": "sha256-epFaCkRQ+TN3teNoQdAtuhO+Fq6MC2MRu+nibpIgF7A=",
-    "src/RoadMist.php": "sha256-Hognl+ygTLLEIzStPRis0vMJGLEOs0tb6EJjOvhpTDE=",
+    "src/RoadMist.php": "sha256-Vi6JVIHsrpZb3SWQ0JwUpBGvlgongG9RduW3LHOz5v4=",
     "src/RoadRecovery.php": "sha256-2j7WdFNj2Jep4dciWynWrqmMDpeX1icwG5CzVuZ0ahw=",
     "src/RoadSerpentine.php": "sha256-BvT5MWtl4aQVyu+X1HPF6MNvdT8ozRvECKjhQBTOFN0=",
     "src/RoadWarnings.php": "sha256-qfja3dcXR0leAA4mcFWup9jr4HAXBKIVCaOwmdQ2rIY=",
@@ -413,6 +415,6 @@
     "src/TireDust.php": "sha256-UlsXN2zY98Odn1UAxcMfXI1Kg/T7+TJxqGLJ33bi4BY=",
     "src/TracerBatch.php": "sha256-Zrq0Y4693qBmRRpWuc4QICiByrh8TdYkX/ua7OLmWr8=",
     "src/TrailRenderer.php": "sha256-/6NYC/Q+uLhkx4WPThf0W/hyq+9dinz7L23y6aH7NK4=",
-    "src/VehicleModel.php": "sha256-PRkH+KCImecrNVFhxpNdyCrKzadR31ds6TB4p4SRizg="
+    "src/VehicleModel.php": "sha256-bUvO7eyMgzgWFGmM2uhC/W/vSE2LiBV+HYeSYBG50JI="
   }
 }

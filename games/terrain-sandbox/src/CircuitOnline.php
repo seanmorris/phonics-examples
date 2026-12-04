@@ -10,6 +10,16 @@ final class CircuitOnline
 		'713db238b92dfdea08896e72d1b3947dbeee17ea84445dee46a6968aef41f995' => 'dc59f6012ec355d6eebe32fe0f75daaec42362db9d8cd1d9b5ef52585e0edb67',
 	];
 
+	/**
+	 * Builds whose race physics match an earlier build's exactly: a change elsewhere in a fingerprinted file altered
+	 * the fingerprint. Each entry was checked by replaying the same tape on both builds: same finish tick, splits and
+	 * final car state. The earlier build's own compatibility then applies as well.
+	 */
+	public const SAME_PHYSICS = [
+		// Tire marks and dust remember whether each wheel is on pavement until it moves far enough to change.
+		'51d5a7739c399e0baad9139f52894730e7afc6345166a4eb759895b92969d26a' => 'a7def766be178e8316de0b6a89a5a3690ec749dcf32ba4be53673a4f1606eabb',
+	];
+
 	/** The preceding simulator used the same field and physics for ordinary, unreflected terrain. */
 	public const BEFORE_ORIENTATION = [
 		'a7def766be178e8316de0b6a89a5a3690ec749dcf32ba4be53673a4f1606eabb' => '713db238b92dfdea08896e72d1b3947dbeee17ea84445dee46a6968aef41f995',
@@ -18,6 +28,8 @@ final class CircuitOnline
 	public static function supportsEarlierSimulator(string $current,mixed $published,mixed $world): bool
 	{
 		if(!is_string($published) || !is_array($world)) return false;
+		$current=self::SAME_PHYSICS[$current] ?? $current;
+		if($published===$current) return true;
 		$recipe=$world['landscape']['recipe'] ?? [];
 		if(!is_array($recipe) || !is_array($recipe['join']['destinations'] ?? [])) return false;
 		foreach([$recipe,...($recipe['join']['destinations'] ?? [])] as $form)

@@ -97,6 +97,8 @@ final class RoadMist
 	private array $pairs = [];
 	/** For each car, the seconds until it leaves its next pair and where it was a frame ago. */
 	private array $due = [], $last = [];
+	/** For each car: where it last asked about pavement, the answer, the squared distance it holds for, and the land's revision. */
+	private array $paved = [];
 	private float $clock = 0.;
 	private int $count = 0, $serial = 0;
 	private bool $stale = false;
@@ -166,13 +168,25 @@ final class RoadMist
 			{
 				$wait = $interval;
 
-				if(Car::onPavement($land, $pose['x'], $pose['z'])) $this->leave($pose, $speed, $strength, $controls['mistSeconds']);
+				// Asking the landscape is slow, so each car keeps its answer until it has moved as far as it holds for.
+				$known = $this->paved[$name] ?? null;
+
+				if($known === null || $known[4] !== $land->revision()
+					|| ($pose['x'] - $known[0]) ** 2 + ($pose['z'] - $known[1]) ** 2 >= $known[3]
+				)
+				{
+					[$on, $reach] = Car::pavementAt($land, $pose['x'], $pose['z']);
+					$this->paved[$name] = $known = [$pose['x'], $pose['z'], $on, $reach * $reach, $land->revision()];
+				}
+
+				if($known[2]) $this->leave($pose, $speed, $strength, $controls['mistSeconds']);
 			}
 
 			$this->due[$name] = $wait;
 		}
 
 		$this->due = array_intersect_key($this->due, $this->last);
+		$this->paved = array_intersect_key($this->paved, $this->last);
 	}
 
 	/** Leave one pair of puffs behind a car's rear wheels. */

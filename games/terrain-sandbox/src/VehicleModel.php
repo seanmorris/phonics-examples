@@ -122,16 +122,27 @@ final class VehicleModel
 	 * @return void Leaves the program in use.
 	 */
 	public static function light(Program $p, Camera $camera, Atmosphere $sky, Water $water, int $width, int $height,
-		float $altitude): void
+		float $altitude, ?ModelLight $shared = null): void
 	{
-		$environment = $sky->uniforms();
+		// Several models drawn in one frame can share the lighting they have in common. One drawn alone works it out.
+		if($shared === null)
+		{
+			$environment = $sky->uniforms();
+			$transmission = $sky->transmittance($altitude, $environment['sunDirection'][1], 8);
+			$view = $camera->viewProjection($width, $height);
+		}
+		else
+		{
+			$environment = $shared->environment;
+			$transmission = $shared->sunlight($altitude);
+			$view = $shared->viewProjection($camera, $width, $height);
+		}
 		$sun = $environment['sunDirection'];
-		$transmission = $sky->transmittance($altitude, $sun[1], 8);
 		$intensity = $environment['sunIntensity'] / M_PI;
 		$p->use();
 		$water->appearance->bind($p);
 		glUniform2f($p->location('uEyeAndWaterHeight'), $camera->position[1], $water->level());
-		glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $camera->viewProjection($width, $height));
+		glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $view);
 		glUniform3f($p->location('uSunDirection'), ...$sun);
 		glUniform3f($p->location('uSunlight'), $transmission[0]*$intensity, $transmission[1]*$intensity, $transmission[2]*$intensity);
 		glUniform1f($p->location('uDaylight'), min(1.0, max(0.0, ($sun[1] + .10)/.15)) * $environment['sunIntensity']/20);
@@ -335,11 +346,12 @@ final class VehicleModel
 		};
 	}
 
-	public function draw(array $pose, Camera $camera, Atmosphere $sky, Water $water, int $width, int $height): void
+	public function draw(array $pose, Camera $camera, Atmosphere $sky, Water $water, int $width, int $height,
+		?ModelLight $shared = null): void
 	{
 		$basis = $pose['basis'] ?? self::basis($pose);
 		$p = $this->program;
-		self::light($p, $camera, $sky, $water, $width, $height, $pose['y']);
+		self::light($p, $camera, $sky, $water, $width, $height, $pose['y'], $shared);
 		if(isset($pose['power']) && $this->controls)
 			glUniform1f($p->location('uEngineThrust'), Jet::thrustLevel($pose['power']));
 		if(isset($pose['wheelSpin']))

@@ -50,7 +50,18 @@ $verify=static function(array $tape) use ($remote,$spec) {
 };
 $result=$verify($run);
 check($run['ticks']===$result['ticks'] && $run['splits']===$result['splits'],'Two drivers reproduce the same race.');
-$previous=CircuitOnline::BEFORE_ORIENTATION[$spec['simulator']] ?? $spec['simulator'];
+$physics=CircuitOnline::SAME_PHYSICS[$spec['simulator']] ?? $spec['simulator'];
+if($physics!==$spec['simulator']) {
+	$older=$spec;
+	$older['simulator']=$physics;
+	check(CircuitTrial::document($older)===$older['world'],'A race published by a build with the same physics is accepted.');
+	$job=$remote->prepareTrial($older)->verify($run);
+	foreach($job as $_) {}
+	check($job->getReturn()===$result,'A race published by a build with the same physics replays identically.');
+	$older['world']['landscape']['recipe']['flipNorthSouth']=true;
+	check(CircuitTrial::document($older)===$older['world'],'Same physics holds on reflected terrain too.');
+}
+$previous=CircuitOnline::BEFORE_ORIENTATION[$physics] ?? $physics;
 if($previous!==$spec['simulator']) {
 	$older=$spec;
 	$older['simulator']=$previous;

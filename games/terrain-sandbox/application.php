@@ -89,6 +89,8 @@ $blastRenderer = null;
 $roadMist = null;
 // The glow fog spreads round lit tail lamps. It is made the first time a lit lamp stands in fog.
 $lampHalos = null;
+// Lighting shared by everything drawn in one frame. It is made when the frame first needs it.
+$frameLight = null;
 $flightLights = null; $lightSources=[];
 $beacon = $arrow = null;
 $arrowBearing = null;
@@ -463,7 +465,7 @@ $shadow = null;
 $skidRenderer = null;
 $grass = null;
 $traffic=[];
-$drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates, array $events) use ($carModels, &$carModel, &$paints, &$paintColors, &$glass, &$levelRivals, &$traffic, &$lightSources, $gates, $curveSigns, $journeySigns, &$spotLights, &$models, &$tracers, &$shotAlpha, &$shadow, &$skidRenderer, &$width, &$height, &$viewCamera, &$vehiclePose, &$beacon, &$visibleSites, &$grass, &$reducedMotion): void {
+$drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates, array $events) use ($carModels, &$carModel, &$paints, &$paintColors, &$glass, &$levelRivals, &$frameLight, &$traffic, &$lightSources, $gates, $curveSigns, $journeySigns, &$spotLights, &$models, &$tracers, &$shotAlpha, &$shadow, &$skidRenderer, &$width, &$height, &$viewCamera, &$vehiclePose, &$beacon, &$visibleSites, &$grass, &$reducedMotion): void {
 	// Grass multiplies the ground the terrain pass drew, so it comes first: signs, shadows and vehicles then cover it.
 	$grassQuality = (int)round($session->settings['grass']);
 	if($grassQuality > 0 && array_filter($styles = $session->grassStyles()))
@@ -496,9 +498,11 @@ $drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates
 		$model->paint = $paints[$name] ?? null;
 		$model->glass = $glass[$name] ?? null;
 		$model->draw($vehiclePose,
-			$viewCamera, $session->atmosphere, $session->water, $width, $height);
+			$viewCamera, $session->atmosphere, $session->water, $width, $height,
+			$frameLight ??= new TerrainSandbox\ModelLight($session->atmosphere));
 	}
 	$rivals = [];
+	$viewPlanes = null;
 	if($session->trial !== null && $session->rivalPose !== null)
 		$rivals[] = ['testarossa', $session->rivalPose, []];
 	// A recorded drive holds its one rival. A live race may have several.
@@ -514,10 +518,15 @@ $drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates
 		// color wherever its model is drawn.
 		$traffic[] = ['car', $pose['x'], $pose['z'], $look['paint'] ?? $paintColors[$name] ?? null];
 		if(!Car::visibleDuringRecovery($pose['roadHold'] ?? 0., $reducedMotion)) continue;
+		// A rival outside the view is not drawn. The box allows for its body, the glow of its lamps and a tilt.
+		$viewPlanes ??= $viewCamera->clipPlanes($width, $height);
+		if(!\TerrainPhonics\Camera::inView($viewPlanes, $viewCamera->position,
+			['x' => $pose['x'] - 4., 'z' => $pose['z'] - 4., 'size' => 8.], $pose['y'] - 2., $pose['y'] + 3.)) continue;
 		$model = $models[$name] ??= new VehicleModel(__DIR__ . '/assets/' . $name . '/mesh.bin.gz');
 		$model->paint = isset($look['paint']) ? VehicleModel::paint($carModels[$name], $look['paint']) : ($paints[$name] ?? null);
 		$model->glass = isset($look['tint']) ? VehicleModel::glass($carModels[$name], $look['tint']) : ($glass[$name] ?? null);
-		$model->draw($pose, $viewCamera, $session->atmosphere, $session->water, $width, $height);
+		$model->draw($pose, $viewCamera, $session->atmosphere, $session->water, $width, $height,
+			$frameLight ??= new TerrainSandbox\ModelLight($session->atmosphere));
 	}
 	$projectiles = [];
 	if($session->mode==='car') {
@@ -588,7 +597,7 @@ $engine->start(
 	static function(Engine $engine, float $alpha) use (
 		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastClimate, &$lastLapWeather, &$lastArrivals, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
-		&$carLamps, &$carModel, &$paintColors, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$roadMist, &$lampHalos, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound, $thunder, $thunderSound,
+		&$carLamps, &$carModel, &$paintColors, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$roadMist, &$lampHalos, &$frameLight, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound, $thunder, $thunderSound,
 		$pauseMenu, $frontMenu, &$displayTerrain, $journeyAtlas, $atlasResult
 	): void {
 		// While the front menu covers the canvas, nothing behind it is drawn. Once a race being set up reaches its
@@ -760,7 +769,7 @@ $engine->start(
 			if($journeyAtlas->needsChart) $journeyAtlas->capture($scene,$session,$width,$height,$atlasResult);
 			if(!$session->skidMarks->tiles && $skidRenderer) { $skidRenderer->close(); $skidRenderer=null; }
 			$engine->device->begin([.15,.25,.35,1]);
-			$traffic=[]; $lightSources=[];
+			$traffic=[]; $lightSources=[]; $frameLight = null;
 			// Projectile blasts: the newest flashes may light the land, and every blast is drawn after the trails.
 			$blastSource = match($session->mode) { 'jet' => $session->flightTrails, 'car' => $session->airPatrol->smoke, default => null };
 			$blasts = $blastSource?->blasts($session->mode === 'car' && $sample ? 1. : $shotAlpha) ?? [];
@@ -794,11 +803,13 @@ $engine->start(
 				if(!$session->paused)
 					$roadMist->step($frameSeconds,$roadCars,$sample ? $playback->terrain : $session->landscape,$mistWet,$mistControls,
 						$viewCamera->position,$scene->quality < 1.);
-				$roadMist->draw($viewCamera,$width,$height,$session->atmosphere->uniforms(),$mistControls,$scene->quality < 1.);
+				$roadMist->draw($viewCamera,$width,$height,
+					($frameLight ??= new TerrainSandbox\ModelLight($session->atmosphere))->environment,$mistControls,$scene->quality < 1.);
 			}
 			if($airLayers && $roadCars) {
 				$halos = TerrainSandbox\LampHalos::lamps($roadCars,$viewCamera->position,$airLayers,
-					$session->atmosphere->uniforms()['nightVisibility'],$mistControls['lampHalos'] / 100);
+					($frameLight ??= new TerrainSandbox\ModelLight($session->atmosphere))->environment['nightVisibility'],
+					$mistControls['lampHalos'] / 100);
 				if($halos !== '') ($lampHalos ??= new TerrainSandbox\LampHalos)->draw($halos,$viewCamera,$width,$height);
 			}
 			if($blasts) {

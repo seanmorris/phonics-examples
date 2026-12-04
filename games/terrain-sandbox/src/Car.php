@@ -37,6 +37,8 @@ final class Car
 	private float $squeal = 0.;
 	/** Dry, loose tire contacts this step: world x/y/z, outward side, emission strength. */
 	public array $dustContacts = [], $skidContacts = [];
+	/** For each wheel: where it last asked about pavement, the answer, the squared distance it holds for, and the land's revision. */
+	private array $pavement = [];
 	/** Angle in radians from the direction of travel to the way the body points, while the tail slides out. */
 	private float $drift = 0;
 	/** Deceleration in meters a second squared from locked rear tires carrying all the rear load. */
@@ -559,7 +561,7 @@ final class Car
 			if($dust < .04) continue;
 			$side = $i % 2 ? 1 : -1;
 			[$x,$z]=self::wheelPoint($i,$this->x,$this->z,$sin,$cos);
-			if(self::onPavement($land,$x,$z))
+			if($this->wheelOnPavement($i,$land,$x,$z))
 			{
 				$mark = $i < 2 ? $frontMark : $rearMark;
 				if($mark >= .5/255.) $this->skidContacts[] = [$i,$x,$height,$z,$mark];
@@ -583,8 +585,32 @@ final class Car
 	/** A road brush paints its whole footprint. A graded spline paints only its pavement width. */
 	public static function onPavement(Landscape $land, float $x, float $z): bool
 	{
-		return $land->material($x,$z,$offset,$mark) === 'road'
+		return self::pavementAt($land,$x,$z)[0];
+	}
+
+	/**
+	 * Whether a point is on pavement, and how far something there can move before that may change.
+	 * On or beside a graded road the pavement's edge is a known distance away, and the answer holds for most of it.
+	 * Anywhere else it is trusted for one meter. Asking the landscape is slow, so callers that follow a moving
+	 * wheel or car keep the answer until it has moved that far.
+	 * @return array{0:bool,1:float} On pavement or not, and the distance in meters the answer holds for.
+	 */
+	public static function pavementAt(Landscape $land, float $x, float $z): array
+	{
+		$on = $land->material($x,$z,$offset,$mark) === 'road'
 			&& ($mark === null ? $offset === null : abs($mark[0]) <= $mark[2]);
+		return [$on, $mark === null ? 1. : max(.1,min(4.,.8*abs($mark[2]-abs($mark[0]))))];
+	}
+
+	/** Whether one wheel stands on pavement, asked of the landscape only when the wheel has moved far enough. */
+	private function wheelOnPavement(int $wheel, Landscape $land, float $x, float $z): bool
+	{
+		$revision = $land->revision();
+		$known = $this->pavement[$wheel] ?? null;
+		if($known !== null && $known[4] === $revision && ($x-$known[0])**2 + ($z-$known[1])**2 < $known[3]) return $known[2];
+		[$on,$reach] = self::pavementAt($land,$x,$z);
+		$this->pavement[$wheel] = [$x,$z,$on,$reach*$reach,$revision];
+		return $on;
 	}
 
 	/** Grounded, drivable locations retained as a fallback if a wreck settles on a cliff. */
