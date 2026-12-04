@@ -26,7 +26,46 @@ const labels = {
 	, heading: 'Wind heading · °'
 	, intensity: 'Precipitation · %'
 	, lightning: 'Lightning · %'
+
+	, iceCloud: 'Thin ice cloud · %'
+	, sunHalo: 'Sun halo · %'
+	, sunDogs: 'Sun dogs · %'
+	, milkyWay: 'Milky Way · %'
+	, sunRays: 'Sun rays · %'
+	, rayShadow: 'Shadows between rays · %'
+	, raySpread: 'Ray length · % of view height'
+	, rainbow: 'Rainbow · %'
+	, rainbowSecond: 'Second rainbow · %'
+
+	, blowSnow: 'Blowing snow · %'
+	, blowSand: 'Blowing sand · %'
+	, blowTurbulence: 'Wind turbulence · %'
+	, blowEddy: 'Width of wind eddies · ft'
+	, blowHeight: 'Height of blowing grains · ft'
+	, sandColor: 'Sand color'
+
+	, fogBanks: 'Unevenness of fog banks · %'
+	, lampHalos: 'Tail lamp halos · %'
+	, mist: 'Tire mist · %'
+	, mistRise: 'Mist rise · ft'
+	, mistSeconds: 'Mist lifetime · s'
+	, mistNear: 'Mist clearance around camera · ft'
+
+	, thunder: 'Thunder · %'
+	, thunderStrike: 'Thunder strike range · ft'
+	, thunderCarry: 'Thunder half-volume distance · ft'
+	, thunderMuffle: 'Thunder muffling distance · ft'
+	, thunderBass: 'Thunder bass lift · dB'
+	, thunderRoll: 'Rolling thunder · %'
 };
+
+const lengthFields = new Set(
+	['blowEddy', 'blowHeight', 'mistRise', 'mistNear', 'thunderStrike', 'thunderCarry', 'thunderMuffle']
+);
+
+const metersPerFoot = .3048;
+
+const display = (key, value) => lengthFields.has(key) ? Number((value / metersPerFoot).toFixed(3)) : value;
 
 function currentConditions({status, schema})
 {
@@ -34,6 +73,8 @@ function currentConditions({status, schema})
 	const state = {kind: weather.kind};
 
 	for(const key of Object.keys(schema.ranges)) state[key] = weather[key] ?? status.settings[key];
+
+	for(const key of schema.colors) state[key] = weather[key];
 
 	return state;
 }
@@ -59,29 +100,44 @@ function mount(root, signal, edit)
 
 		for(const key of Object.keys(schema.presets)) preset.add(new Option(key[0].toUpperCase()+key.slice(1), key));
 
-		for(const [key,[min,max]] of Object.entries(schema.ranges))
+		for(const key of [...Object.keys(schema.ranges), ...schema.colors])
 		{
 			const label = document.createElement('label'), input = document.createElement('input');
 			label.className = 'terrain-field';
 			label.textContent = labels[key];
 
-			input.type = 'number';
-			input.min = min;
-			input.max = max;
-			input.step = 'any';
+			if(schema.colors.includes(key)) input.type = 'color';
+			else
+			{
+				const [min,max] = schema.ranges[key];
+				input.type = 'number';
+				input.min = display(key, min);
+				input.max = display(key, max);
+				input.step = 'any';
+			}
+
 			input.dataset.field = key;
 			label.append(input);
 			el('fields').append(label);
 
 			on(input, 'change', () => {
-				if(!input.reportValidity() || !Number.isFinite(input.valueAsNumber))
+				if(input.type === 'color')
 				{
-					input.value = shown[input.dataset.field];
+					edit({[key]: input.value});
 
 					return;
 				}
 
-				edit({[key]: input.valueAsNumber});
+				if(!input.reportValidity() || !Number.isFinite(input.valueAsNumber))
+				{
+					input.value = display(key, shown[key]);
+
+					return;
+				}
+
+				const [low, high] = schema.ranges[key];
+				const value = lengthFields.has(key) ? input.valueAsNumber * metersPerFoot : input.valueAsNumber;
+				edit({[key]: Math.max(low, Math.min(high, value))});
 			});
 		}
 	}
@@ -97,7 +153,7 @@ function mount(root, signal, edit)
 
 		for(const input of el('fields').querySelectorAll('input'))
 		{
-			input.value = state[input.dataset.field];
+			input.value = display(input.dataset.field, state[input.dataset.field]);
 			input.disabled = disabled;
 		}
 

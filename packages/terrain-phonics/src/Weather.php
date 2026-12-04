@@ -92,7 +92,10 @@ final class Weather
 		, 'fireworkHeight' => [80,500]
 		, 'fireworkX' => [-65536,65536]
 		, 'fireworkZ' => [-65536,65536]
-		, 'iceCloud' => [0,100]
+	] + self::EFFECT_LIMITS;
+	/** Numeric weather effects that can be authored along a journey or between circuit laps. */
+	public const EFFECT_LIMITS = [
+		'iceCloud' => [0,100]
 		, 'sunHalo' => [0,300]
 		, 'sunDogs' => [0,300]
 		, 'milkyWay' => [0,300]

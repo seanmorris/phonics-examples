@@ -2769,23 +2769,18 @@ final class Scene
 			$c = $this->weather->controls();
 
 			if($this->weatherRenderer || $c['coverage'] > 0 || $c['kind'] !== 'none' || $c['fireworks'] > 0
-				|| $c['blowSand'] > 0
+				|| ($c['blowSand'] > 0 && $this->quality >= 1.)
 				|| $this->weather->fired() || $this->weather->finale() || max($this->weather->ground($time)) > 0.
 				|| $this->flashes
 			)
-			($this->weatherRenderer ??= new WeatherRenderer)->prepare(
-				$this->weather
-				, $time
-				, $this->water->level()
-				, $environment['sunDirection'][1]
-				, $this->landscape
-				, $camera->position
-				, $environment['exposure']
-				, $camera->basis()[0]
-				, $this->flashes
-			);
-
-			if($this->weatherRenderer) $this->weatherRenderer->economical = $this->quality < 1.;
+			{
+				$renderer = $this->weatherRenderer ??= new WeatherRenderer;
+				$renderer->economical = $this->quality < 1.;
+				$renderer->prepare(
+					$this->weather, $time, $this->water->level(), $environment['sunDirection'][1],
+					$this->landscape, $camera->position, $environment['exposure'], $camera->basis()[0], $this->flashes
+				);
+			}
 		} else $this->weatherRenderer?->clear();
 
 		$bounds = $this->landscape->bounds();
@@ -3595,6 +3590,20 @@ final class Scene
 	public function showsWater(): bool { return $this->waterDraws > 0; }
 
 	/**
+	 * Check whether the last view contains changing weather, including wind-driven ground effects.
+	 *
+	 * @param float $time Current scene time.
+	 * @param float $previous Scene time of the last rendered frame.
+	 * @return bool Whether advancing time can change this view's weather.
+	 */
+	public function weatherMoving(float $time, float $previous): bool
+	{
+		return $time !== $previous && ($this->weather?->moving($time, $previous)
+			|| $this->weatherRenderer?->blowing()
+			|| ($this->fogBanks[0] > 0. && ($this->weather?->controls() ?? Weather::DEFAULTS)['wind'] > 0));
+	}
+
+	/**
 	 * Give a program that includes moon-sky.glsl the moon's light: its direction, lit share, brightness, size, glow
 	 * and halo. The brightness is zero while the moon is below the horizon.
 	 *
@@ -3675,11 +3684,10 @@ final class Scene
 
 		$this->fogSlab = [$base, $top, $column / ($top - $base)];
 
-		// Air near the ground moves at half the wind that carries the cloud. Heading zero is north, which is -Z.
-		$drifted = .5 * $c['wind'] * .44704 * $time;
-		$heading = deg2rad($c['heading']);
-
-		return [$c['fogBanks'] / 100., $drifted * sin($heading), -$drifted * cos($heading), 0.];
+		// Follow the anchored cloud displacement at half speed so changing the wind leaves the banks in place.
+		// The default weather without a timeline is a due-east wind.
+		[$x, $z] = $this->weather?->offset($time) ?? [fmod($c['wind'] * .44704 * $time, 65536.), 0.];
+		return [$c['fogBanks'] / 100., .5 * $x, .5 * $z, 0.];
 	}
 
 	/**

@@ -405,6 +405,7 @@ final class SkyOptics
 
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 		glActiveTexture(GL_TEXTURE0 + self::RAYS_UNIT);
+		glBindTexture(GL_TEXTURE_2D, $this->spokes['texture']);
 		glGenerateMipmap(GL_TEXTURE_2D);
 
 		$p = $this->ringProgram ??= new Program(
@@ -418,6 +419,7 @@ final class SkyOptics
 		glUniform1i($p->location('uRays'), self::RAYS_UNIT);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 		glActiveTexture(GL_TEXTURE0 + self::RING_UNIT);
+		glBindTexture(GL_TEXTURE_2D, $this->ring['texture']);
 		glGenerateMipmap(GL_TEXTURE_2D);
 	}
 
@@ -435,6 +437,21 @@ final class SkyOptics
 		if(!$this->table) $ice = [0., 0., 0.];
 
 		if(!$this->galaxy) $galaxy = 0.;
+
+		// Live and replay scenes share a GL context. Texture bindings belong to that context.
+		if($ice[0] > 0.)
+		{
+			glActiveTexture(GL_TEXTURE0 + self::TABLE_UNIT);
+			glBindTexture(GL_TEXTURE_2D, $this->table[0]);
+		}
+
+		if($galaxy > 0.)
+		{
+			glActiveTexture(GL_TEXTURE0 + self::GALAXY_UNIT);
+			glBindTexture(GL_TEXTURE_2D, $this->galaxy[0]);
+		}
+
+		if($ice[0] > 0. || $galaxy > 0.) glActiveTexture(GL_TEXTURE0);
 
 		$next = [$ice, $galaxy, (bool)$this->table, (bool)$this->galaxy];
 
@@ -512,6 +529,10 @@ final class SkyOptics
 			glUniform2f($p->location('uSunAt'), ...$at);
 			glUniform3f($p->location('uRayLook'), $aspect, $far, $spread);
 			glUniform4f($p->location('uRayLight'), ...$light);
+			glActiveTexture(GL_TEXTURE0 + self::RAYS_UNIT);
+			glBindTexture(GL_TEXTURE_2D, $this->spokes['texture']);
+			glActiveTexture(GL_TEXTURE0 + self::RING_UNIT);
+			glBindTexture(GL_TEXTURE_2D, $this->ring['texture']);
 			// What is drawn is added, less the brighter the picture already is, and what is there is dimmed by the
 			// shadows.
 			glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_SRC_ALPHA, GL_ZERO, GL_ONE);
@@ -533,6 +554,8 @@ final class SkyOptics
 
 			$p->use();
 			$weather->bind($p);
+			glActiveTexture(GL_TEXTURE0 + self::TABLE_UNIT);
+			glBindTexture(GL_TEXTURE_2D, $this->table[0]);
 
 			if(!isset($this->sent[$p]))
 			{

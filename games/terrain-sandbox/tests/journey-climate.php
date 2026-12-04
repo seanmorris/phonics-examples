@@ -15,6 +15,19 @@ $row=static fn($at,$state)=>['at'=>$at,'state'=>$state];
 $plan=['initial'=>$clear,'stages'=>['A'=>[$row(50,$rain)],'B'=>[$row(80,$snow)],'C'=>[$row(20,$clear)]]];
 $net=new JourneyNetwork("A rolling-prairie -> B,C\nB canyon -> D\nC mountain -> D\nD coast");
 $climate=new JourneyClimate($plan,$net->order);
+$oldConditions = array_diff_key($clear, Weather::EFFECT_LIMITS);
+$oldClimate = new JourneyClimate(['initial'=>$oldConditions,'stages'=>['A'=>[$row(100,$oldConditions)]]],
+	['A'], ['milkyWay'=>187,'sandColor'=>'#BC782A']);
+checkClimate($oldClimate->stages['A'][0]['state']['milkyWay']===187.
+	&& $oldClimate->initial['sandColor']==='#bc782a','Older boundaries inherit the saved landscape effects.');
+$darkSand = ['sandColor'=>'#000000','blowSand'=>0.]+$climate->initial;
+$lightSand = ['sandColor'=>'#ffffff','blowSand'=>100.]+$darkSand;
+$sand = JourneyClimate::transition($darkSand,$lightSand,.5);
+checkClimate($sand['blowSand']===50. && $sand['sandColor']==='#bcbcbc','Windblown sand and its linear-light color fade together.');
+try {
+	JourneyClimate::conditions(['sandColor'=>'blue']+$oldConditions);
+	throw new RuntimeException('Accepted an invalid sand color.');
+} catch(InvalidArgumentException) {}
 $span=16384;
 $r=(new Landscape($net->recipe('A',$span)))->recipe();
 $west=-$r['worldSize']/2;

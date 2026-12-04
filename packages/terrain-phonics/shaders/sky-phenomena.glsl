@@ -47,7 +47,7 @@ vec3 terrainHalo(vec3 ray)
 
 		// A dog's red edge faces the sun and its pale tail points away, as the ring's does.
 		light += terrainHaloTable(21.95 + beside - inner) * exp(-lift * lift / 1.4) * uIce.z * 1.4
-			* smoothstep(1.03, .75, sunHeight);
+			* (1. - smoothstep(.75, 1.03, sunHeight));
 	}
 
 	return light * uIce.x;
@@ -70,7 +70,7 @@ vec3 terrainGalaxy(vec3 ray)
 	vec3 root = textureLod(uGalaxyMap, vec2(longitude / 6.2831853 + .5, latitude / 2.4 + .5), 0.).rgb;
 	// Far from the band the galaxy's light is only the ordinary starry sky, so just what exceeds that counts, and
 	// it thins to nothing well before the picture's edge, which would otherwise show as a line across the sky.
-	vec3 light = pow(max(root * root * 6. - .45, 0.), vec3(.8)) * smoothstep(1.15, .35, abs(latitude));
+	vec3 light = pow(max(root * root * 6. - .45, 0.), vec3(.8)) * (1. - smoothstep(.35, 1.15, abs(latitude)));
 	// Like the stars, it sinks into the thick air near the horizon and into any haze layers.
 	float fade = smoothstep(.012, .19, ray.y);
 

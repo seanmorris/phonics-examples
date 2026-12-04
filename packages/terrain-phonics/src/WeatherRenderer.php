@@ -133,7 +133,8 @@ final class WeatherRenderer
 		$event = $weather->finale();
 		$salute = $ground ? $weather->finaleShells($time) : [];
 
-		$this->blow($weather, $time);
+		if($this->economical) $this->blow = [0., 0., 0., 0.];
+		else $this->blow($weather, $time);
 
 		$this->active = $c['coverage'] > 0 || ($c['kind'] !== 'none' && $c['intensity'] > 0) || max($this->ground) > 0.
 			|| $flying || $salute || $flashes || $this->blow[0] + $this->blow[1] > 0.;
@@ -644,7 +645,7 @@ final class WeatherRenderer
 		glUniform1f($p->location('uCloudLight'), $this->controls['cloudLight'] / 100.);
 		glUniform1f($p->location('uStormDark'), $this->controls['stormDark'] / 100.);
 		$this->shine($p);
-		$blowing = !$this->economical && $this->blow[0] + $this->blow[1] > 0.;
+		$blowing = $this->blowing();
 
 		if($blowing)
 		{
@@ -663,6 +664,16 @@ final class WeatherRenderer
 		glBindTexture(GL_TEXTURE_2D, $this->texture[0]);
 		glUniform1i($p->location('uCloudNoise'), 15);
 		glActiveTexture(GL_TEXTURE0);
+	}
+
+	/**
+	 * Does the current view draw drifting snow or sand?
+	 *
+	 * @return bool Whether the last prepared ground needs animation.
+	 */
+	public function blowing(): bool
+	{
+		return $this->active && !$this->economical && $this->blow[0] + $this->blow[1] > 0.;
 	}
 
 	/**

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace TerrainSandbox;
 
-use TerrainPhonics\{Atmosphere,JoinedTerrain};
+use TerrainPhonics\{Atmosphere,JoinedTerrain,TerrainAppearance,Weather};
 
 /** A spatial weather timeline. Each named square inherits the last conditions on the road actually taken. */
 final class JourneyClimate
@@ -19,7 +19,7 @@ final class JourneyClimate
 		'starTwinkle'=>[0,100], 'shootingStars'=>[0,60]] + self::LIGHT;
 	public const WEATHER = ['coverage'=>[0,100], 'altitude'=>[100,30000], 'shadow'=>[0,100],
 		'cloudLight'=>[0,100], 'stormDark'=>[0,100], 'wind'=>[0,150], 'heading'=>[0,360],
-		'intensity'=>[0,100], 'lightning'=>[0,100]];
+		'intensity'=>[0,100], 'lightning'=>[0,100]] + Weather::EFFECT_LIMITS;
 
 	public readonly array $initial, $stages;
 
@@ -52,8 +52,11 @@ final class JourneyClimate
 	{
 		if(!is_array($state) || !in_array($state['kind'] ?? null,['none','rain','snow'],true))
 			throw new \InvalidArgumentException('Choose a precipitation type.');
-		// Old journey plans carried these controls only in the landscape settings.
-		$state += array_intersect_key($fallback,self::SKY_DEFAULTS) + self::SKY_DEFAULTS;
+		// Older files kept these controls in the landscape instead of each boundary.
+		$defaults = self::SKY_DEFAULTS + array_intersect_key(Weather::DEFAULTS, Weather::EFFECT_LIMITS + ['sandColor'=>true]);
+		$state += array_intersect_key($fallback,$defaults) + $defaults;
+		if(!is_string($state['sandColor']) || !preg_match('/^#[0-9a-f]{6}$/iD',$state['sandColor']))
+			throw new \InvalidArgumentException('Choose a six-digit sand color.');
 		$values=['kind'=>$state['kind']];
 		foreach(self::SKY + self::WEATHER as $k=>[$low,$high]) {
 			$v=$state[$k] ?? null;
@@ -61,6 +64,7 @@ final class JourneyClimate
 				throw new \InvalidArgumentException("Invalid weather value for $k.");
 			$values[$k]=(float)$v;
 		}
+		$values['sandColor'] = strtolower($state['sandColor']);
 		return $values;
 	}
 
@@ -107,7 +111,7 @@ final class JourneyClimate
 		$out=$a;
 		foreach($a as $k=>$v) {
 			if($v===$b[$k] || $k==='kind') continue;
-			$out[$k]=$v+($b[$k]-$v)*$t;
+			$out[$k]=$k==='sandColor' ? self::sandColor($v,$b[$k],$t) : $v+($b[$k]-$v)*$t;
 		}
 		if($a['kind']!==$b['kind']) {
 			$start=$a['kind']==='none' ? 0. : $a['intensity'];
@@ -128,6 +132,20 @@ final class JourneyClimate
 			}
 		}
 		return $out;
+	}
+
+	/** Mix reflected light before encoding the result for the color picker and saved files. */
+	private static function sandColor(string $from, string $to, float $t): string
+	{
+		$a = TerrainAppearance::linear($from);
+		$b = TerrainAppearance::linear($to);
+		$rgb = [];
+		foreach($a as $i=>$start) {
+			$value = $start + ($b[$i] - $start) * $t;
+			$channel = $value <= .0031308 ? 12.92 * $value : 1.055 * $value ** (1 / 2.4) - .055;
+			$rgb[] = (int)round(255 * $channel);
+		}
+		return sprintf('#%02x%02x%02x', ...$rgb);
 	}
 
 	/** Blend two sky and weather settings along the shortest sun, moon and wind arcs. */

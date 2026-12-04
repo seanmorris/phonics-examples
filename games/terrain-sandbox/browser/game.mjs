@@ -361,6 +361,11 @@ export function activate({module, canvas, session, services})
 
 	const weatherFields = [...frame.querySelectorAll('[data-weather]')];
 
+	const weatherPanels = Object.fromEntries(['sky', 'weather'].map(tab => [
+		tab
+		, weatherFields.filter(field => field.closest('[data-tab-panel]').dataset.tabPanel === tab)
+	]));
+
 	for(const field of weatherFields)
 	field.addEventListener('input', () => {
 		const value = field.type === 'range' ? field.valueAsNumber : field.value;
@@ -2072,21 +2077,22 @@ export function activate({module, canvas, session, services})
 			air.show(state);
 		}
 
-		if(tab === 'weather')
+		if(state.weather && weatherPanels[tab])
 		{
-			if(state.weather)
+			for(const field of weatherPanels[tab])
 			{
-				for(const field of weatherFields)
-				{
-					const value = state.weather.controls[field.dataset.weather];
+				if(field.matches(':active')) continue;
 
-					if(field.matches(':active')) continue;
+				const value = String(state.weather.controls[field.dataset.weather]);
 
-					if(field.value !== String(value)) field.value = value;
+				if(field.value !== value) field.value = value;
 
-					if(field.type === 'range') field.nextElementSibling.value = value;
-				}
+				if(field.type === 'range' && field.nextElementSibling.value !== value)
+				field.nextElementSibling.value = value;
+			}
 
+			if(tab === 'weather')
+			{
 				const [wet,snow] = state.weather.ground.map(v => Math.round(v*100));
 				groundReadout.value = `Wetness ${wet}% · Snow cover ${snow}%`;
 
@@ -4478,7 +4484,7 @@ function markup(journeyMarkup, grassMarkup)
 	<h2>Blowing snow and sand</h2>
 	${weatherRange('Blowing snow · %', 'blowSnow', 0, 100, 5, 60)}
 	${weatherRange('Blowing sand · %', 'blowSand', 0, 100, 5, 0)}
-	<p class="terrain-note">The wind drives streamers low across the ground and the road: snow wherever snow lies, sand wherever the ground is bare and dry. Nothing blows below 8 mph, and all of it by 25 mph. Wind speed and heading are set under Cloud.</p>
+	<p class="terrain-note">Wind carries snow across snowy pavement and sand across dry pavement. The effect starts above 8 mph and reaches full strength at 25 mph. Set wind speed and heading under Cloud.</p>
 	<details data-more="blowing"><summary>More blowing settings</summary><div class="terrain-grid">
 	${weatherRange('Turbulence · %', 'blowTurbulence', 0, 250, 5, 100)}
 	${weatherRange('Width of the wind\'s eddies · m', 'blowEddy', 4, 64, 1, 8)}

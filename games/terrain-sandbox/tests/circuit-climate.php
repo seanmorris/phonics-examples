@@ -27,6 +27,10 @@ $rain = ['azimuth'=>350.,'elevation'=>16.,'exposure'=>.75]+Weather::PRESETS['rai
 $snow = ['azimuth'=>10.,'elevation'=>-7.,'exposure'=>1.6]+Weather::PRESETS['snow']+$base;
 $rows = [1=>['regular'=>$rain,'first'=>$snow], 2=>['regular'=>$rain], 35=>['regular'=>$snow]];
 $ambient = fn()=>$base;
+$older = array_diff_key($rain, Weather::EFFECT_LIMITS + ['sandColor'=>true]);
+$legacy = CircuitClimate::read([1=>['regular'=>$older,'first'=>['blowSand'=>75.]+$older]],fallback:['sandColor'=>'#223344','iceCloud'=>73.]);
+check($legacy->plan()[1]['regular']['iceCloud']===73. && $legacy->plan()[1]['first']['sandColor']==='#223344'
+	&& $legacy->plan()[1]['first']['blowSand']===75.,'An older lap inherits the ambient effects and a leader inherits its regular lap defaults.');
 $c = CircuitClimate::read($rows);
 check($c->sample(4,false,0.,$ambient) === null,'Unconfigured laps leave the clock and environment alone.');
 $c->sample(1,false,0.,$ambient);

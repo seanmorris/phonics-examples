@@ -1599,8 +1599,10 @@ final class Session
 	public function prepareTrial(array $spec): CircuitTrial
 	{
 		$world = CircuitTrial::document($spec);
-		if(isset($world['circuitWeather']))
-			$world['circuitWeather'] = CircuitClimate::read($world['circuitWeather'])?->shared($spec['laps']) ?? [];
+		if(isset($world['circuitWeather'])) {
+			$ambient = ($world['weather']['controls'] ?? []) + ($world['settings'] ?? []);
+			$world['circuitWeather'] = CircuitClimate::read($world['circuitWeather'],fallback:$ambient)?->shared($spec['laps']) ?? [];
+		}
 		$this->time = 0.;
 		$this->load(json_encode($world,JSON_THROW_ON_ERROR));
 		return new CircuitTrial($this->landscape,$this->course,$this->water->level(),$this->circuit);
@@ -2440,7 +2442,7 @@ final class Session
 				$network=isset($action['network']) ? new JourneyNetwork($action['network']) : null;
 				$span=$action['span'] ?? 16384;
 				$climate=isset($action['climate'])
-					? new JourneyClimate($action['climate'],self::climateIds($network,count($east)),$this->settings) : null;
+					? new JourneyClimate($action['climate'],self::climateIds($network,count($east)),$this->weather->controls() + $this->settings) : null;
 				$next = new Landscape($network ? $network->recipe($network->start,$span) : JourneyRoad::recipe($west,$east,$span,$action['seeds'] ?? [],$action['flips'] ?? []));
 				$this->buildingClimate=$climate;
 				$this->buildingNetwork=$network;
@@ -2484,7 +2486,7 @@ final class Session
 				break;
 			case 'circuit-weather':
 				if(($action['generation'] ?? null) !== $this->generation) break;
-				$next = CircuitClimate::read($action['laps'] ?? null,$this->lapWeather);
+				$next = CircuitClimate::read($action['laps'] ?? null,$this->lapWeather,$this->weather->controls() + $this->settings);
 				if(!$next) $this->stopLapWeather();
 				$this->lapWeather = $next;
 				$this->dirty = true;
@@ -2493,7 +2495,7 @@ final class Session
 				$r=$this->landscape->recipe();
 				if(($action['generation'] ?? null)!==$this->generation || $this->preparing || (!$this->network && !isset($r['join']))) break;
 				$climate=isset($action['climate']) ? new JourneyClimate($action['climate'],
-					self::climateIds($this->network,count($r['join']['destinations'] ?? [])),$this->settings) : null;
+					self::climateIds($this->network,count($r['join']['destinations'] ?? [])),$this->weather->controls() + $this->settings) : null;
 				$this->installClimate($climate);
 				$this->sampleClimate();
 				$this->message=$climate ? 'Journey weather applied.' : 'Journey weather boundaries disabled.';
@@ -4027,9 +4029,9 @@ final class Session
 			if(isset($data['journeyClimate'])) {
 				$r=$candidate->recipe();
 				if(!$network && !isset($r['join'])) throw new \InvalidArgumentException('Journey weather requires a journey.');
-				$climate=new JourneyClimate($data['journeyClimate'],self::climateIds($network,count($r['join']['destinations'] ?? [])),$settings);
+				$climate=new JourneyClimate($data['journeyClimate'],self::climateIds($network,count($r['join']['destinations'] ?? [])),$weather['controls'] + $settings);
 			}
-			$lapWeather = CircuitClimate::read($data['circuitWeather'] ?? []);
+			$lapWeather = CircuitClimate::read($data['circuitWeather'] ?? [],fallback:$weather['controls'] + $settings);
 			$arrivals=JourneyClimate::checkedArrivals($data['journeyNetwork']['arrivals'] ?? [],$network);
 			$yaw = $data['camera']['yaw'] ?? 0; $pitch = $data['camera']['pitch'] ?? -.25;
 			if(!is_numeric($yaw) || !is_numeric($pitch) || !is_finite((float)$yaw) || !is_finite((float)$pitch))

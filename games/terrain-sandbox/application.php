@@ -173,7 +173,8 @@ $reducedMotion = false;
 (vrzno_env('terrainSurface'))(json_encode(['masks'=>TerrainPhonics\SurfaceLayers::MASKS,'fields'=>TerrainPhonics\SurfaceLayers::FIELDS,
 	'relief'=>TerrainPhonics\SurfaceLayers::RELIEF,'channels'=>TerrainPhonics\SurfaceLayers::CHANNELS,
 	'patterns'=>TerrainPhonics\SurfaceLayers::PATTERNS,'limit'=>TerrainPhonics\SurfaceLayers::LIMIT,
-	'journeyClimate'=>['ranges'=>TerrainSandbox\JourneyClimate::SKY + TerrainSandbox\JourneyClimate::WEATHER,'presets'=>TerrainPhonics\Weather::PRESETS],
+	'journeyClimate'=>['ranges'=>TerrainSandbox\JourneyClimate::SKY + TerrainSandbox\JourneyClimate::WEATHER,
+		'colors'=>['sandColor'],'presets'=>TerrainPhonics\Weather::PRESETS],
 	'air'=>['defaults'=>['top'=>3000 * DisplayUnits::FOOT,'density'=>.3 / DisplayUnits::KM_PER_MILE] + AtmosphereLayers::DEFAULTS,'limit'=>AtmosphereLayers::LIMIT,'maxDensity'=>AtmosphereLayers::MAX_DENSITY,
 		'ceiling'=>$session->atmosphere->uniforms()['atmosphereHeight']],
 	'layerDefaults'=>TerrainPhonics\SurfaceLayers::DEFAULTS,'ranges'=>TerrainPhonics\TerrainAppearance::RANGES
@@ -717,7 +718,7 @@ $engine->start(
 			$session->mode === 'car' ? Car::terrainFocus($vehiclePose) : null);
 		$wavesChanged = $scene->showsWater() && $session->time !== $lastRenderedTime;
 		$statusPending = $statusPending || $work || $wavesChanged || !$session->paused;
-		$dirty = $dirty || $prepared || $session->dirty || $wavesChanged || $session->weather->moving($session->time,$lastRenderedTime)
+		$dirty = $dirty || $prepared || $session->dirty || $wavesChanged || $scene->weatherMoving($session->time,$lastRenderedTime)
 			|| $session->atmosphere->starsMoving($session->time,$lastRenderedTime)
 			|| ($session->time !== $lastRenderedTime && $session->atmosphere->auroraVisibility() > 0.);
 		$editor = $session->roadEditor;

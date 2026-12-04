@@ -19,6 +19,7 @@ $line='coast seed='.json_encode($seed,JSON_THROW_ON_ERROR);
 $plan="A rolling-prairie -> B,C\nB $line -> F\nC $line flip-ns -> F\nF $line flip-ns";
 $state=['kind'=>'rain'];
 foreach(JourneyClimate::SKY + JourneyClimate::WEATHER as $key=>[$low,$high]) $state[$key]=(float)$low;
+$state['sandColor']='#8b7259';
 $weather=['initial'=>$state,'stages'=>['F'=>[['at'=>72.5,'state'=>array_replace($state,['kind'=>'snow','intensity'=>65.])]]]];
 $doc=$header+['layout'=>'network','plan'=>$plan,'stage'=>'F','climate'=>$weather];
 $draft=readJourney($doc);

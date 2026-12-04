@@ -14,7 +14,7 @@ final class CircuitClimate
 	public function ambient(): ?array { return $this->ambient; }
 	public function hasFirst(int $lap): bool { return isset($this->laps[$lap]['first']); }
 
-	public static function read(mixed $plan, ?self $previous = null): ?self
+	public static function read(mixed $plan, ?self $previous = null, array $fallback = []): ?self
 	{
 		if(!is_array($plan)) throw new \InvalidArgumentException('Expected weather settings keyed by lap number.');
 		if(!$plan) return null;
@@ -22,8 +22,8 @@ final class CircuitClimate
 		foreach($plan as $lap=>$row) {
 			if(!is_int($lap) || $lap < 1 || !is_array($row) || !isset($row['regular']))
 				throw new \InvalidArgumentException('Each weather entry needs a positive lap number and regular conditions.');
-			$laps[$lap] = ['regular'=>JourneyClimate::conditions($row['regular'])];
-			if(array_key_exists('first',$row)) $laps[$lap]['first'] = JourneyClimate::conditions($row['first']);
+			$laps[$lap] = ['regular'=>JourneyClimate::conditions($row['regular'],$fallback)];
+			if(array_key_exists('first',$row)) $laps[$lap]['first'] = JourneyClimate::conditions($row['first'],$laps[$lap]['regular']);
 		}
 		ksort($laps,SORT_NUMERIC);
 		if($previous && $previous->laps === $laps) return $previous;
