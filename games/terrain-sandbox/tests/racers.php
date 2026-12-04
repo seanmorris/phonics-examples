@@ -632,6 +632,24 @@ $site = $local->checkedSite($duel->landscape,-5.,$b['x']+8*sin($b['yaw']),$b['z'
 $local->spawn($site,$duel->landscape,-5.);
 for($i=0;$i<360 && abs($local->state()['speed'])<1.;$i++) $duel->step(1/60);
 check(abs($local->state()['speed'])>=1.,'The session resolves contact when the CPU drives into an idle player.');
+$act('cpu-race');
+$duel->input(['values'=>['cpuRivals'=>2],'actions'=>['cpu-race']],1/60,1.);
+$gate = $duel->course->start();
+$dx = sin($gate['yaw']); $dz = cos($gate['yaw']);
+$duel->time += 4.;
+foreach($registry->query(Car::class, Race::class) as $id) {
+	$race = $registry->get($id,Race::class);
+	$race->advance($duel->course,[$gate['x']-$dx,$gate['y'],$gate['z']-$dz],
+		[$gate['x']+$dx,$gate['y'],$gate['z']+$dz],$duel->time,1/60,'car',0);
+	check($race->state==='running','Each car crossed the start.');
+}
+$field = $duel->cpuRace();
+check($field['rivals']===2 && $field['playerTime']===null && $field['winner']===null,
+	'Comparing three cars on the same leg keeps the finish time and winner open.');
+$duel->time += .21;
+$clock = $duel->runningClock();
+check(str_starts_with($clock['standing'],'POS ') && abs($clock['time']-1.21)<1e-6,
+	'The clock still shows elapsed seconds on a standings update.');
 foreach([1=>'st',2=>'nd',3=>'rd',4=>'th',11=>'th',12=>'th',13=>'th',21=>'st'] as $n=>$suffix)
 	check(TerrainSandbox\CheckpointHud::suffix($n)===$suffix,'Ordinal suffix agrees with the place.');
 $duel->close();

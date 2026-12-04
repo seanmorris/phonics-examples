@@ -342,7 +342,7 @@
     "src/CircuitClimate.php": "sha256-kkikUJILrVeHByIbrxIPAXrLq1EA8MZ374f9+sq2gQs=",
     "src/CircuitCurves.php": "sha256-PAazTnY5AOmzAecshTxQhmr9Jd7ntXK88qYOhZ4pV1s=",
     "src/CircuitDriver.php": "sha256-1GsvGBzGA9K7R6BKC+rNa+ChX7xeAcYT6nq2q60xKnY=",
-    "src/CircuitDuel.php": "sha256-+mTC5SXtJOQRwdYGSb3+fvUmJNDBgr3iO8lhmvd+ZjA=",
+    "src/CircuitDuel.php": "sha256-+Ni9GiB5TME+QjIj8+BWN2fW1dmT9Bti9xfoNk5h0nU=",
     "src/CircuitFinder.php": "sha256-PV9ylBPy6v6NDyMJYV99C5lVP5B3baPOrhjtZwY2M+M=",
     "src/CircuitOnline.php": "sha256-OQL0hnjoyCZrpghJKQPbVLCkZFlVchMNaW7XDJuLvTg=",
     "src/CircuitRoad.php": "sha256-0x1JHfWU7a1vtaJNqsbEaZMUze7WWUDWbqZ47Z80IWk=",

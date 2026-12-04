@@ -28,11 +28,8 @@ final class CircuitDuel
 	private int $place = 1;
 	/** The segment this rival was nearest when its place was last compared, or -1 before that. */
 	private int $stationHint = -1;
-	/**
-	 * The player's place on the track is the same for every rival in a race, so the first rival to compare in a
-	 * frame keeps it for the rest: the player's race, where the player was, the answer and the nearest segment.
-	 */
-	private static array $playerStation = [null, NAN, NAN, 0., -1];
+	/** The rivals on one grid share the player's last projection onto their circuit. */
+	private array $playerStation = [];
 
 	/**
 	 * @param self|null $template A rival already in this race. The new one drives its planned line instead of
@@ -45,7 +42,11 @@ final class CircuitDuel
 		$this->motion = new RacerMotion('car');
 		$this->driver = $template ? clone $template->driver : new CircuitDriver($circuit,$course,$land,$difficulty);
 		$this->lamps = new CarLamps;
-		if($template) { $this->segments = $template->segments; return; }
+		if($template) {
+			$this->segments = $template->segments;
+			$this->playerStation =& $template->playerStation;
+			return;
+		}
 		foreach($circuit->points as $i => [$x,$z]) {
 			[$nextX,$nextZ] = $circuit->points[($i+1)%count($circuit->points)];
 			$dx = $nextX-$x; $dz = $nextZ-$z;
@@ -142,6 +143,8 @@ final class CircuitDuel
 		$this->contact = new CarContact;
 		$this->nextComparison = $this->green = $now + 3.;
 		$this->place = 1;
+		$this->stationHint = -1;
+		$this->playerStation = [];
 	}
 
 	public function holding(float $now): bool { return $now + 1e-8 < $this->green; }
@@ -166,7 +169,10 @@ final class CircuitDuel
 		$this->now = $this->car->state();
 		$this->motion->publish($this->before,$this->now,!$ok);
 		$relocated = $this->before['recoveries'] !== $this->now['recoveries'];
-		if($relocated) $this->before = $this->now;
+		if($relocated) {
+			$this->before = $this->now;
+			$this->stationHint = -1;
+		}
 		$this->parked = $this->race->state === 'finished' && abs($this->now['speed']) < .01 && $this->now['motion'] === 'driving';
 		return $this->lamps->step($dt,$this->now['braking'],$this->now['reversing'],$lights) || $relocated || $this->now !== $this->before;
 	}
@@ -275,6 +281,18 @@ final class CircuitDuel
 		return $at;
 	}
 
+	private function playerStation(array $pose): float
+	{
+		$last = $this->playerStation;
+		$continuous = ($last['recoveries'] ?? null) === $pose['recoveries'];
+		if($continuous && $last['x'] === $pose['x'] && $last['z'] === $pose['z']) return $last['station'];
+
+		$hint = $continuous ? $last['hint'] : -1;
+		$station = $this->stationNear($pose,$hint);
+		$this->playerStation = ['x'=>$pose['x'],'z'=>$pose['z'],'recoveries'=>$pose['recoveries'],'station'=>$station,'hint'=>$hint];
+		return $station;
+	}
+
 	public function standing(Race $human, Car $car, float $now): array
 	{
 		$player = $human->state === 'finished' ? $human->lastCrossing('car')['at']-$this->green : null;
@@ -294,12 +312,7 @@ final class CircuitDuel
 					$yaw = $this->driver->course->start()['yaw'];
 					$ahead = ($pose['x']-$this->now['x'])*sin($yaw) + ($pose['z']-$this->now['z'])*cos($yaw);
 				} else {
-					[$race,$x,$z,$player,$hint] = self::$playerStation;
-					if($race !== $human || $x !== $pose['x'] || $z !== $pose['z']) {
-						$player = $this->stationNear($pose,$hint);
-						self::$playerStation = [$human,$pose['x'],$pose['z'],$player,$hint];
-					}
-					$ahead = $player-$this->stationNear($this->now,$this->stationHint);
+					$ahead = $this->playerStation($pose)-$this->stationNear($this->now,$this->stationHint);
 				}
 			}
 			$this->place = $ahead < -1e-6 ? 2 : 1;
