@@ -1,3 +1,30 @@
+const SONG_CROSSFADE = 4;
+
+// A streaming response may have no browser duration yet. The catalog describes the served audio.
+function mediaDuration(track, media)
+{
+	const duration = media?.duration;
+
+	if(Number.isFinite(duration) && duration > 0) return duration;
+
+	const catalog = track.duration;
+
+	return Number.isFinite(catalog) && catalog > 0 ? catalog : Infinity;
+}
+
+function secondsLeft(entry)
+{
+	const media = entry.voice.media;
+
+	return Math.max(0, mediaDuration(entry.track, media) - media.currentTime) / (media.playbackRate || 1);
+}
+
+// On a short song, leave room for both its entrance and its exit.
+function songOverlap(track, media)
+{
+	return Math.min(SONG_CROSSFADE, mediaDuration(track, media)/(2*(media?.playbackRate || 1)));
+}
+
 /** A playlist at the bottom of a last-in, first-out stack. Media clocks retain the position of each paused cue. */
 export class BackgroundMusic
 {
@@ -31,12 +58,12 @@ export class BackgroundMusic
 		const saved = this.storage?.get(key);
 		this.index = Math.max(0, tracks.findIndex(track => track.id === saved));
 		this.failed.clear();
-		this.base = tracks.length ? this.entry(tracks[this.index]) : null;
+		this.base = tracks.length ? this.song(this.index) : null;
 		this.stack = this.base ? [this.base] : [];
 		this.sync();
 	}
 
-	entry(track, loop = false) { return {track,loop,started: false}; }
+	song(index, step = 1) { return {track: this.tracks[index], playlist: true, step, started: false}; }
 
 	get current() { return this.stack.at(-1)?.track ?? null; }
 
@@ -47,7 +74,7 @@ export class BackgroundMusic
 		if(this.closed || !track?.src) return;
 
 		this.releaseQueued(true);
-		this.stack.push(this.entry(track, loop));
+		this.stack.push({track, loop, started: false});
 		this.sync();
 	}
 
@@ -104,8 +131,7 @@ export class BackgroundMusic
 		if(index >= 0)
 		{
 			this.index = index;
-			this.base = this.entry(this.tracks[index]);
-			this.base.step = step;
+			this.base = this.song(index, step);
 			this.stack.unshift(this.base);
 		}
 
@@ -225,7 +251,7 @@ export class BackgroundMusic
 		else this.pop();
 	}
 
-	// Use the media clock to prepare the next song or crossfade back before a jingle runs out.
+	// Wake at the preload point, then again at the start of the overlap. Seeks and stalls rearm this timer.
 	tail(entry)
 	{
 		this.clearTimer(entry, 'tail');
@@ -233,20 +259,38 @@ export class BackgroundMusic
 		if(this.focus !== entry || this.wanted !== entry || entry.loop) return;
 
 		const media = entry.voice.media;
-
-		const duration = Number.isFinite(media.duration) && media.duration > 0 ? media.duration : entry.track.duration;
-		if(media.paused || media.seeking || !Number.isFinite(duration) || duration <= 0) return;
+		const duration = mediaDuration(entry.track, media);
+		if(media.paused || media.seeking || !Number.isFinite(duration)) return;
 
 		const rate = media.playbackRate ?? 1;
 		if(rate <= 0) return;
-		const left = Math.max(0, duration-media.currentTime)/rate;
+		const left = secondsLeft(entry);
 		const song = entry === this.base;
-		if(song && (!this.lookAhead || this.tracks.length < 2 || this.queued || entry.triedPreload)) return;
+		if(song && this.tracks.length < 2) return;
 		if(!song && this.stack.length < 2) return;
-		const lead = Math.min(song ? this.lookAhead : this.fade, duration/(3*rate));
-		if(left > lead+.012) entry.tail = this.clock.setTimeout(() => this.tail(entry), 1000*(left-lead));
-		else if(song) this.prepareNext(entry);
-		else this.pop(Math.min(left, lead));
+		let overlap = Math.min(this.fade, duration/(3*rate));
+		if(song)
+		{
+			const successor = this.tracks[(this.index+1)%this.tracks.length];
+			overlap = Math.min(duration/(2*rate), songOverlap(successor, this.queued?.voice.media));
+		}
+		if(left <= overlap+.012)
+		{
+			if(song) this.advance();
+			else this.pop(Math.min(left, overlap));
+
+			return;
+		}
+
+		let lead = overlap;
+		if(song && this.lookAhead > 0 && !this.queued && !entry.triedPreload)
+		{
+			const preload = Math.min(this.lookAhead, duration/(3*rate));
+			if(left <= preload+.012) this.prepareNext(entry);
+			else lead = Math.max(lead, preload);
+		}
+
+		entry.tail = this.clock.setTimeout(() => this.tail(entry), 1000*(left-lead));
 	}
 
 	sync(seconds = this.fade)
@@ -299,9 +343,17 @@ export class BackgroundMusic
 				return;
 			}
 
-			const duration = next.voice.media.duration;
-			const fade = Number.isFinite(duration) && duration > 0 ? Math.min(seconds, duration/3) : seconds;
+			const duration = mediaDuration(next.track, next.voice.media);
+			let fade = Math.min(seconds, duration/3);
+			if(next.playlist && this.focus?.playlist && this.focus !== next)
+			{
+				const previous = this.focus.voice.media;
+				// A late stream can only overlap the audio that is still playing when play() succeeds.
+				fade = previous.ended || previous.paused ? 0 : Math.min(secondsLeft(this.focus), songOverlap(next.track, next.voice.media));
+			}
+
 			this.focus = next;
+			const retireAt = (this.clock.performance ?? globalThis.performance).now() + fade*1000;
 
 			for(const entry of this.live)
 			{
@@ -309,12 +361,15 @@ export class BackgroundMusic
 
 				this.clearTimer(entry, 'tail');
 
-				if(entry.retire !== undefined) continue;
+				// A jingle also ducks the outgoing side of an in-progress song crossfade.
+				if(entry.retire !== undefined && entry.retireAt <= retireAt) continue;
+				this.clearTimer(entry, 'retire');
 
 				if(entry.voice.media.paused || !fade) this.park(entry);
 				else
 				{
 					entry.voice.gain(0, fade);
+					entry.retireAt = retireAt;
 					entry.retire = this.clock.setTimeout(() => this.park(entry), fade*1000);
 				}
 			}

@@ -162,7 +162,7 @@ test('streamed songs show their ID3 credits, clear the minimap, and remember the
 	expect(errors).toEqual([]);
 });
 
-test('the browser buffers one song ahead and skips MP3 padding at both ends', async({page}) => {
+test('the browser buffers one song ahead, crossfades over four seconds and skips MP3 padding', async({page}) => {
 	await page.setViewportSize({width:480,height:320});
 	await page.addInitScript(() => {
 		const create = AudioContext.prototype.createMediaElementSource;
@@ -173,7 +173,7 @@ test('the browser buffers one song ahead and skips MP3 padding at both ends', as
 			{
 				const play = media.play.bind(media);
 				media.play = () => {
-					window.handoffTime = previous.currentTime;
+					window.handoff = {time: previous.currentTime, rate: previous.playbackRate, playing: !previous.paused};
 					return play();
 				};
 			}
@@ -199,8 +199,10 @@ test('the browser buffers one song ahead and skips MP3 padding at both ends', as
 	await expect(title).toHaveText(catalog[1].title, {timeout:slow(35_000)});
 	expect(await page.evaluate(() => window.streams.length === 2 && !window.streams[1].paused)).toBe(true);
 	expect(requests.size).toBe(2);
-	const handoff = await page.evaluate(() => window.handoffTime);
-	expect(Math.abs(handoff-catalog[0].duration)).toBeLessThan(.15);
+	const handoff = await page.evaluate(() => window.handoff);
+	expect(handoff.playing).toBe(true);
+	expect((catalog[0].duration-handoff.time)/handoff.rate).toBeCloseTo(4, 0);
+	await expect.poll(() => page.evaluate(() => window.streams[0].paused && !window.streams[1].paused)).toBe(true);
 
 	const intro = catalog.find(track => track.sourceTrim?.start > 0);
 	if(!intro) return;

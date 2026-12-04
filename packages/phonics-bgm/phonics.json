@@ -20,7 +20,7 @@
     ]
   },
   "integrity": {
-    "browser/BackgroundMusic.mjs": "sha256-A+FO7ysZQJd+z/5vk0tF0QRQDSvraqDnCQGFBuKZDAk=",
+    "browser/BackgroundMusic.mjs": "sha256-1uJW5GTqckoLQdeOz8Xa/MNJV9wZYweLayaeyargbg8=",
     "src/BackgroundMusic.php": "sha256-9szoO9VQN6KKVFHjSW8N2Vl3nIbYBUdj+w2haA1Ta4g="
   }
 }

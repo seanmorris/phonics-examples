@@ -27,10 +27,8 @@ function player(storage = new Map(), errors = new Map())
 	let now = 0, sequence = 0;
 	const timers = new Map(), voices = [], credits = [];
 	const clock = {
-
-		setTimeout(fn, ms) { const id = ++sequence; timers.set(id, {fn,at: now+ms}); return id; }
-
-
+		performance: {now: () => now}
+		, setTimeout(fn, ms) { const id = ++sequence; timers.set(id, {fn,at: now+ms}); return id; }
 		, clearTimeout(id) { timers.delete(id); }
 	};
 
@@ -121,7 +119,7 @@ test('rotation remembers the next song only once playback succeeds and wraps at 
 	assert.equal(storage.get('rotation'), 'a');
 });
 
-test('only the immediate successor buffers near the end and playback claims that same stream', async() => {
+test('the buffered successor overlaps the last four seconds and advances the rotation once', async() => {
 	const {music,advance,voices,credits,storage,timers} = player();
 	music.hold('gesture', false);
 	await tick();
@@ -133,13 +131,117 @@ test('only the immediate successor buffers near the end and playback claims that
 	assert.ok(voices[1].media.paused);
 	assert.deepEqual(credits, ['a']);
 	assert.equal(storage.get('rotation'), 'b');
-	voices[0].media.onended();
-	await tick();
+	await advance(15_999);
+	assert.ok(voices[1].media.paused);
+	await advance(1);
 	assert.deepEqual(credits, ['a','b']);
 	assert.equal(voices.length, 2);
-	assert.ok(!voices[1].media.paused);
+	const [outgoing,incoming] = voices;
+	assert.ok(!outgoing.media.paused && !incoming.media.paused);
+	assert.deepEqual(outgoing.ramps.at(-1), [0,4]);
+	assert.deepEqual(incoming.ramps.at(-1), [1,4]);
+	assert.equal(storage.get('rotation'), 'c');
+	await advance(3999);
+	assert.equal(incoming.media.currentTime, 3.999);
+	assert.ok(!outgoing.media.paused);
+	outgoing.media.onended();
+	await advance(1);
+	assert.ok(outgoing.closed && outgoing.media.paused);
+	assert.equal(incoming.media.currentTime, 4);
+	assert.equal(music.current.id, 'b');
 	music.close();
 	assert.equal(timers.size, 0);
+});
+
+test('a slow successor keeps the outgoing song at full gain until playback starts', async() => {
+	const {music,advance,voices,credits} = player();
+	music.hold('gesture', false);
+	await tick();
+	await advance(160_000);
+	const [outgoing,incoming] = voices;
+	let ready;
+	const play = incoming.media.play.bind(incoming.media);
+	incoming.media.play = () => new Promise(resolve => { ready = () => resolve(play()); });
+	await advance(18_000);
+	assert.equal(typeof ready, 'function');
+	assert.deepEqual(credits, ['a']);
+	assert.deepEqual(outgoing.ramps.at(-1), [1,.65]);
+	ready();
+	await tick();
+	assert.deepEqual(outgoing.ramps.at(-1), [0,2]);
+	assert.deepEqual(incoming.ramps.at(-1), [1,2]);
+	await advance(2000);
+	assert.ok(outgoing.closed);
+	assert.deepEqual(credits, ['a','b']);
+	music.close();
+});
+
+test('a short playlist song fits between two overlaps while the previous song plays to its end', async() => {
+	const {music,advance,voices} = player();
+	music.playlist([tracks[0], {...tracks[1], duration: 2}, tracks[2]], 'rotation');
+	music.hold('gesture', false);
+	await tick();
+	await advance(178_999);
+	assert.ok(voices[1].media.paused);
+	await advance(1);
+	assert.deepEqual(voices[0].ramps.at(-1), [0,1]);
+	assert.deepEqual(voices[1].ramps.at(-1), [1,1]);
+	await advance(1000);
+	assert.ok(voices[0].closed);
+	assert.deepEqual(voices[1].ramps.at(-1), [0,1]);
+	assert.deepEqual(voices[2].ramps.at(-1), [1,1]);
+	await advance(1000);
+	assert.equal(voices[1].media.currentTime, 2);
+	assert.ok(voices[1].closed);
+	music.close();
+});
+
+test('next, previous and direct selection each crossfade for four seconds', async() => {
+	const {music,advance,voices,credits} = player();
+	music.hold('gesture', false);
+	await tick();
+	for(const change of [() => music.next(), () => music.previous(), () => music.select('c'), () => music.next()])
+	{
+		const outgoing = voices.at(-1);
+		change();
+		await tick();
+		assert.deepEqual(outgoing.ramps.at(-1), [0,4]);
+		assert.deepEqual(voices.at(-1).ramps.at(-1), [1,4]);
+		await advance(4000);
+		assert.ok(outgoing.closed);
+	}
+	assert.deepEqual(credits, ['a','b','a','c','a']);
+	music.close();
+});
+
+test('a finish jingle ducks both overlapping songs, then resumes the incoming song at its playhead', async() => {
+	const {music,advance,voices,credits,storage} = player();
+	music.hold('gesture', false);
+	await tick();
+	await advance(177_000);
+	music.push({id: 'finish', src: 'finish.wav', duration: 3, credit: false});
+	await tick();
+	const [outgoing,incoming,jingle] = voices;
+	assert.deepEqual(outgoing.ramps.at(-1), [0,.65]);
+	assert.deepEqual(incoming.ramps.at(-1), [0,.65]);
+	assert.deepEqual(jingle.ramps.at(-1), [1,.65]);
+	await advance(650);
+	assert.ok(outgoing.closed && incoming.media.paused);
+	const parked = incoming.media.currentTime;
+	assert.equal(parked, 1.65);
+	await advance(1700);
+	assert.equal(incoming.media.currentTime, parked);
+	assert.ok(!incoming.media.paused && !jingle.media.paused);
+	const returnFade = jingle.ramps.at(-1)[1];
+	assert.ok(Math.abs(returnFade - .65) < 1e-9);
+	assert.deepEqual(incoming.ramps.at(-1), [1,returnFade]);
+	assert.deepEqual(jingle.ramps.at(-1), [0,returnFade]);
+	await advance(650);
+	assert.ok(jingle.closed);
+	assert.equal(music.current.id, 'b');
+	assert.deepEqual(credits, ['a','b']);
+	assert.equal(storage.get('rotation'), 'c');
+	music.close();
 });
 
 test('previous wraps, discards the wrong preload and keeps the saved rotation moving forward', async() => {
