@@ -5901,10 +5901,20 @@ test('a landscape journey boards the car on the western road and offers signed b
 	expect(west.car.x).toBeLessThan(-west.recipe.worldSize / 2 + 55);
 	await expect(page.locator('[data-map-status]')).toHaveText('Current highway', {timeout: slow(60000)});
 
+	await expect(control(page, 'journey-build')).toBeHidden();
+
+	await page.locator('[data-edit-flight]').click();
+	await expect.poll(async() => (await status(page)).mode).toBe('fly');
+	await labPage(page, 'Drive');
+	await labPage(page, 'Journey');
+	await expect(control(page, 'journey-build')).toHaveText('Rebuild and drive');
+	await expect(control(page, 'journey-drive')).toBeVisible();
+
 	await control(page, 'journey-fork').click();
 	await expect.poll(async() => (await status(page)).journeyForkAhead).toBe(true);
-	await expect(page.getByText('Left · River Valley & Floodplain / Right · Coast', {exact: true})).toBeVisible();
+	expect((await status(page)).generation).toBe(west.generation);
 	await page.locator('.terrain-panel > summary').click();
+	await expect(page.getByText('Left · River Valley & Floodplain / Right · Coast', {exact: true})).toBeVisible();
 	await view.focus();
 	await page.keyboard.down('w');
 
@@ -6002,6 +6012,8 @@ test('a Journey layer plots its own square and jumps to its surveyed checkpoints
 	}
 
 	await page.locator('[data-stage-picker]').selectOption('B');
+	await expect(control(page, 'journey-drive')).toBeVisible();
+	await expect(control(page, 'journey-fork')).toBeHidden();
 
 	await expect(picker.locator('option')).toContainText(
 		['¼ checkpoint','½ checkpoint','¾ checkpoint','Finish']

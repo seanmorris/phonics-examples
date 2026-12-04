@@ -78,11 +78,16 @@ function markup(options)
 	<option value="network">Multi-stage network</option><option value="direct">One destination</option><option value="divide">Two destinations</option></select></label>
 	<label class="terrain-field">Landscape width<select data-journey="span"><option value="16384">10.2 mi</option>
 	<option value="32768">20.4 mi</option><option value="65536">40.7 mi</option></select></label></div>
+	<div class="journey-stage-picker" data-network-only hidden><label class="terrain-field">Inspect stage<select data-stage-picker></select></label>
+	<button type="button" data-stage-back aria-label="Previous stage">‹</button><button type="button" data-stage-next aria-label="Next stage">›</button></div>
+	<div data-journey-jumps role="group" aria-label="Jump within the built journey" hidden><div class="journey-actions">
+	<button type="button" data-action="journey-drive">Drive from west edge</button>
+	<button type="button" data-action="journey-fork" hidden>Drive from fork</button></div>
+	<div class="journey-checkpoints" data-checkpoint-controls hidden><label class="terrain-field">Checkpoint<select data-journey-checkpoint></select></label>
+	<button type="button" data-action="journey-checkpoint">Jump to checkpoint</button></div></div>
 	<details data-network-only data-journey-outline hidden open><summary data-outline-title>Journey layers</summary>
 	<div class="journey-outline" data-outline></div><div class="journey-actions">
 	<button type="button" data-add-layer>Add layer</button><button type="button" data-undo-edit disabled>Undo route edit</button></div></details>
-	<div class="journey-stage-picker" data-network-only hidden><label class="terrain-field">Inspect stage<select data-stage-picker></select></label>
-	<button type="button" data-stage-back aria-label="Previous stage">‹</button><button type="button" data-stage-next aria-label="Next stage">›</button></div>
 	<div class="journey-sheet"><div class="journey-map-grid"><div class="journey-map">
 	<canvas width="384" height="384" data-journey-map role="img" aria-label="North-up journey terrain map"></canvas>
 	<span class="journey-north" aria-hidden="true">↑ N</span><span class="journey-scale" data-map-width></span><div data-pins></div></div>
@@ -121,11 +126,7 @@ function markup(options)
 	<p class="terrain-note">Enter a stage name, its preset ID, an optional quoted seed, <code>flip-ns</code> to mirror the terrain north/south, and up to two exits. For example, <code>A canyon seed="first-light-227" -&gt; B</code>. The first stage starts the drive.</p></div></details>
 	<div class="journey-footer"><div class="journey-actions"><button type="button" data-action="journey-build">Build and drive</button>
 	<button type="button" data-edit-flight hidden>Return to free flight</button>
-	<button type="button" data-action="journey-drive" hidden>Drive from west edge</button>
-	<button type="button" data-action="journey-fork" hidden>Drive from fork</button>
 	<button type="button" data-action="journey-cpu" hidden>Watch journey driver</button></div>
-	<div class="journey-checkpoints" data-checkpoint-controls hidden><label class="terrain-field">Checkpoint<select data-journey-checkpoint></select></label>
-	<button type="button" data-action="journey-checkpoint">Jump to checkpoint</button></div>
 	<progress data-journey-meter aria-label="Journey build progress" hidden></progress>
 	<p class="terrain-note" data-journey-progress role="status"></p></div></div>`;
 }
@@ -1126,14 +1127,16 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send, file
 
 	function driveButtons()
 	{
-		for(const [key,fork] of [['journey-drive',false],['journey-fork',true]])
-		{
-			const button = el('[data-action=' + key + ']');
-			button.hidden = !driveSelection(fork);
-		}
+		const built = Boolean(driveSelection(false));
+		el('[data-journey-jumps]').hidden = !built;
+		el('[data-action=journey-fork]').hidden = !driveSelection(true);
+
+		const build = el('[data-action=journey-build]');
+		build.hidden = built && state.mode !== 'fly';
+		build.textContent = busy ? 'Building journey…' : built ? 'Rebuild and drive' : 'Build and drive';
 
 		const cpu = el('[data-action=journey-cpu]');
-		cpu.hidden = !state?.journeyDriver && !(state?.canWatchJourney && driveSelection(false));
+		cpu.hidden = !state?.journeyDriver && !(state?.canWatchJourney && built);
 		cpu.textContent = state?.journeyDriver ? 'Take the wheel' : 'Watch journey driver';
 	}
 
@@ -1360,8 +1363,8 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send, file
 
 		lastRoadMap = roads;
 
-		if(panel.open && !tab.hidden && (wasBusy!==busy || previous?.preparing!==next.preparing
-			|| previous?.picking!==next.picking
+		if(panel.open && !tab.hidden && (wasBusy!==busy || previous?.mode!==next.mode
+			|| previous?.preparing!==next.preparing || previous?.picking!==next.picking
 			|| previous?.canWatchJourney!==next.canWatchJourney
 				|| Boolean(previous?.journeyDriver)!==Boolean(next.journeyDriver)
 		))

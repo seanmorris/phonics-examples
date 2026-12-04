@@ -2195,8 +2195,6 @@ export function activate({module, canvas, session, services})
 
 			if(journeyProgress.textContent !== progress) journeyProgress.textContent = progress;
 
-			button('journey-build').textContent = journeyRequest ? 'Building journey…' : 'Build and drive';
-
 			button(
 				'journey-build'
 			).disabled = !editable || Boolean(journeyRequest) || (junction.value === 'network' && !preview?.nodes);
