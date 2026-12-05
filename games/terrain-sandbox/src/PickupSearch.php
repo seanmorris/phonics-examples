@@ -18,7 +18,7 @@ final class PickupSearch
 	private array $recent = [];
 	private array $observer = [], $sightLines = [];
 
-	public function __construct(private Landscape $land, private float $water, private array $depot)
+	public function __construct(private Landscape $land, public readonly float $water, private array $depot)
 	{
 		$r = $land->recipe();
 		$half = $r['worldSize']/2-6;
@@ -178,23 +178,71 @@ final class PickupSearch
 			$a=[$car['x'],$car['z'],$this->land->height($car['x'],$car['z'])];
 			$b=[$goal['x'],$goal['z'],$goal['y']];
 			$home=$this->lastPath[0]; $away=$this->lastPath[array_key_last($this->lastPath)];
-			if(hypot($away[0]-$a[0],$away[1]-$a[1])<24. && hypot($home[0]-$b[0],$home[1]-$b[1])<16.
-				&& (yield from $this->lastRegion->driveEdge($a,$away)) && (yield from $this->lastRegion->driveEdge($home,$b)))
-				return [$a,...array_reverse($this->lastPath),$b];
+			if(hypot($away[0]-$a[0],$away[1]-$a[1])<320. && hypot($home[0]-$b[0],$home[1]-$b[1])<16.
+				&& (yield from $this->lastRegion->driveEdge($a,$away)) && (yield from $this->lastRegion->driveEdge($home,$b))) {
+				$path=[$a,...array_reverse($this->lastPath),$b];
+				yield from $path;
+				return $path;
+			}
 		}
 		foreach($this->regions as $region) {
 			$path = yield from $region->drivingPath($car,$goal,true);
 			if($path !== null) { $this->lastRegion=$region; return $this->lastPath=$path; }
 		}
-		$tried = [];
-		foreach([192.,96.,48.,16.] as $cap) {
-			$region = $this->region($cap); $key = spl_object_id($region);
-			if(isset($tried[$key])) continue;
-			$tried[$key] = true;
-			$path = yield from $region->drivingPath($car,$goal,false);
-			if($path !== null) { $this->lastRegion=$region; return $this->lastPath=$path; }
+		// A moving takeover may have no cached connection. Follow a short checked stretch
+		// toward the destination while the coarse search connects its far end.
+		$from=[$car['x'],$car['z'],$this->land->height($car['x'],$car['z'])];
+		$dx=$goal['x']-$car['x']; $dz=$goal['z']-$car['z']; $range=hypot($dx,$dz);
+		$starts=[$car];
+		if($range>240. && ($dx*sin($car['yaw'])+$dz*cos($car['yaw']))>.65*$range) {
+			$x=$from[0]+96.*$dx/$range; $z=$from[1]+96.*$dz/$range;
+			$lead=[$x,$z,$this->land->height($x,$z)];
+			if(yield from $this->region(96.)->driveEdge($from,$lead)) {
+				yield $from; yield $lead;
+				array_unshift($starts,['x'=>$x,'z'=>$z,'y'=>$lead[2]]);
+			}
+		}
+		foreach($starts as $start) {
+			$tried = [];
+			foreach([192.,96.,48.,16.] as $cap) {
+				$region = $this->region($cap); $key = spl_object_id($region);
+				if(isset($tried[$key])) continue;
+				$tried[$key] = true;
+				$path = yield from $region->drivingPath($start,$goal,false);
+				if($path !== null) {
+					$this->lastRegion=$region;
+					return $this->lastPath=$start===$car ? $path : [$from,...$path];
+				}
+			}
 		}
 		return null;
+	}
+
+	/** Continue through the scoring site as far as the same tire-width grade and water checks permit. */
+	public function drivingLine(array $car, array $goal): \Generator
+	{
+		$path=yield from $this->drivingPath($car,$goal);
+		if(!$path) return false;
+		$end=$path[array_key_last($path)];
+		for($i=count($path)-2;$i>=0;$i--) {
+			$dx=$end[0]-$path[$i][0]; $dz=$end[1]-$path[$i][1]; $length=hypot($dx,$dz);
+			if($length>1.) break;
+		}
+		if($i<0) return true;
+		$dx/=$length; $dz/=$length;
+		$bound=$this->land->recipe()['worldSize']/2-6.;
+		// A return leg turns back from the pickup. A depot can lead straight on to the next box.
+		$reach=$goal['kind']==='pickup' ? 180. : 288.;
+		$from=$end;
+		for($distance=12.;$distance<=$reach;$distance+=12.) {
+			$x=$end[0]+$distance*$dx; $z=$end[1]+$distance*$dz;
+			if(max(abs($x),abs($z))>$bound) break;
+			$next=[$x,$z,$this->land->height($x,$z)];
+			if(!(yield from $this->lastRegion->driveEdge($from,$next))) break;
+			yield $next;
+			$from=$next;
+		}
+		return true;
 	}
 
 	/** Check a low-speed U-turn on both sides before steering a returning car away from its known track. */

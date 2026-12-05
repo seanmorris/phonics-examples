@@ -91,9 +91,20 @@ final class DriveRegion
 		return yield from $this->driveEdge($node,[$x,$z,$this->land->height($x,$z)]);
 	}
 
-	/** Join the two actual positions to their verified branches, stopping at the first common ancestor. */
+	/** Yield verified waypoints in driving order, with null yields for intermediate search work. */
 	public function drivingPath(array $start, array $end, bool $knownOnly): \Generator
 	{
+		if($this->level) {
+			$points=[];
+			foreach([$start,$end] as $p) {
+				$x=$p['x']; $z=$p['z']; $height=$this->land->height($x,$z);
+				if(max(abs($x),abs($z))>$this->limit || $height<=$this->water+.12) return null;
+				$points[]=[$x,$z,$height];
+			}
+			// The dry, level world is convex. A detour via the depot lattice would add false turns.
+			yield from $points;
+			return $points;
+		}
 		$a = $this->nearest($start['x'],$start['z']); $b = $this->nearest($end['x'],$end['z']);
 		if($a === null || $b === null || ($knownOnly && !isset($this->connected[$a],$this->connected[$b]))) return null;
 		foreach([$start,$end] as $p)
@@ -119,13 +130,30 @@ final class DriveRegion
 			if($n>=2) {
 				[$ax,$az]=$bends[$n-2]; [$bx,$bz]=$bends[$n-1];
 				$dx=$bx-$ax; $dz=$bz-$az; $nx=$point[0]-$bx; $nz=$point[1]-$bz;
-				if($dx*$nz===$dz*$nx && $dx*$nx+$dz*$nz>0.) array_pop($bends);
+				if($dx*$nz===$dz*$nx) {
+					array_pop($bends);
+					if($point===$bends[$n-2]) continue;
+				}
 			}
 			$bends[]=$point;
 		}
+		// Release a short piece of the first proven edge before testing distant shortcuts.
+		// Keep the optimizer free to cut the rest of the corner from the end of this stretch.
+		$line=[$bends[0]];
+		yield $bends[0];
+		if(count($bends)>2) {
+			[$x,$z]=$bends[0]; $dx=$bends[1][0]-$x; $dz=$bends[1][1]-$z;
+			$length=hypot($dx,$dz);
+			if($length>80. && $dx*($end['x']-$x)+$dz*($end['z']-$z)>0.) {
+				$px=$x+$dx*72./$length; $pz=$z+$dz*72./$length;
+				$bends[0]=[$px,$pz,$this->land->height($px,$pz)];
+				$line[]=$bends[0];
+				yield $bends[0];
+			}
+		}
 		$points=$bends;
 		// Pull the grid's stair steps straight only across dry ground verified at tire resolution.
-		$last = count($points)-1; $line = [$points[0]];
+		$last = count($points)-1;
 		for($i=0; $i<$last; $i=$best) {
 			$best = $i+1;
 			for($j=min($last,$i+8); $j>$i+1; $j--) {
@@ -133,8 +161,10 @@ final class DriveRegion
 					&& (yield from $this->coarseEdge($points[$i],$points[$j]))
 					&& (yield from $this->driveEdge($points[$i],$points[$j]))) { $best=$j; break; }
 			}
-			if($points[$i] !== $points[$best]) $line[] = $points[$best];
-			yield;
+			if($points[$i] !== $points[$best]) {
+				$line[] = $points[$best];
+				yield $points[$best];
+			}
 		}
 		return $line;
 	}

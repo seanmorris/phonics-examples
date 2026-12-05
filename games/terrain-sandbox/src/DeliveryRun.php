@@ -38,12 +38,12 @@ final class DeliveryRun
 	public function target(): ?array { return $this->carrying ? $this->depot : $this->pickup; }
 
 	/** Human and CPU share one package run, including pickups collected before a handover. */
-	public function driverControls(Landscape $land, float $water, array $car): ?array
+	public function driverControls(Landscape $land, float $water, array $car, float $dt=1/60): ?array
 	{
 		if($this->driver === null) return null;
 		if($this->depot === null || $this->depot['y'] < $water+.12) return [0.,0.,true,false];
 		$this->planner ??= new PickupSearch($land,$water,$this->depot);
-		return $this->driver->controls($this->planner,$land,$car,$this->target());
+		return $this->driver->controls($this->planner,$land,$car,$this->target(),$dt);
 	}
 
 	public function searchPending(): bool { return $this->search !== null; }

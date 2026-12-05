@@ -344,17 +344,62 @@ $crestRun = static function(float $rise): array {
 check($gentleSpeed>100.*Car::MPS_PER_MPH && $sharpSpeed<.8*$gentleSpeed && max($gentleOffset,$sharpOffset)<2.
 	&& $cliffOffset>85.,'The preview of the slope and landing determines whether to carry speed, slow down or go around.');
 
+// Near cruising speed, the only reason to spend nitrous here is to catch a slide in the exit direction.
+$flat=new Landscape(['worldSize'=>8192,'heightScale'=>0,'detailAmplitude'=>0]);
+$home=['x'=>0.,'z'=>0.,'y'=>0.,'kind'=>'drop'];
+$goal=['x'=>0.,'z'=>3000.,'y'=>0.,'kind'=>'pickup'];
+$map=new PickupSearch($flat,-10.,$home);
+$car=new Car;
+$car->spawn($car->checkedSite($flat,-10.,0.,0.,0.,[]),$flat,-10.);
+$rolling=new Car;
+$rolling->resume(['speed'=>20.] + $car->state(),$car->motion(),$flat,-10.);
+$takeover=new DeliveryDriver;
+$closedDistance=false;
+for($tick=0;$tick<1000;$tick++) {
+	[$pedal,$steer,$brake,$boost]=$takeover->controls($map,$flat,$rolling->state(),$goal);
+	if($takeover->status!=='Planning off-road route') break;
+	$rolling->step(1/60,$pedal,$steer,$flat,-10.,$brake,nitrousHeld:$boost);
+	if($rolling->state()['z']>1. && $pedal>0.) { $closedDistance=true; break; }
+}
+check($closedDistance,'On a rolling takeover the driver accelerates toward the box while surveying the remaining ground.');
+$pose=['speed'=>53.] + $car->state();
+$driver=new DeliveryDriver;
+for($tick=0;$tick<3000;$tick++) {
+	$driver->controls($map,$flat,$pose,$goal);
+	if($driver->status==='Driving to pickup') break;
+}
+check($driver->status==='Driving to pickup','The test car has a fully surveyed straight.');
+check(!$driver->controls($map,$flat,$pose,$goal)[3], 'Cruising near the limit preserves the bottle.');
+foreach([-.23,.23] as $slip) {
+	$skid=['drift'=>$slip]+$pose;
+	$corrected=new Car; $coasting=new Car;
+	$corrected->resume($skid,$car->motion(),$flat,-10.);
+	$coasting->resume($skid,$car->motion(),$flat,-10.);
+	[$pedal,$steer,$brake,$boost]=$driver->controls($map,$flat,$skid,$goal);
+	check($boost && !$brake && $pedal===0. && $steer===0.,'A sliding car pointing along the exit gets a stabilization pulse.');
+	$corrected->step(1/60,$pedal,$steer,$flat,-10.,$brake,nitrousHeld:$boost);
+	$coasting->step(1/60,$pedal,$steer,$flat,-10.,$brake);
+	check(abs($corrected->state()['drift'])<abs($coasting->state()['drift']), 'The pulse reduces actual sideslip in either direction.');
+	foreach([['yaw'=>$slip],['wheelContacts'=>2],['nitrous'=>0.],['motion'=>'airborne'],['speed'=>-4.]] as $condition)
+		check(!$driver->controls($map,$flat,$condition+$skid,$goal)[3], 'Recovery boost needs alignment, tire contact, charge and forward motion.');
+}
+$flat->close();
+
 // Start from the real Lab action. Seed the pickup bearing so this exercise always has a mesa in the way.
 $cpu=new Session;
 $cpu->input(['actions'=>[['type'=>'generate','preset'=>'canyon','seed'=>'first-light'],'delivery-cpu']],1/60,16/9);
 while($cpu->findingCarSite()) $cpu->input([],1/60,16/9);
 $run=$cpu->delivery;
 (new ReflectionProperty(DeliveryRun::class,'phase'))->setValue($run,1.4);
+$crossings=[]; $usedNitrous=false;
 $peak=0.; $box=null; $tookWheel=false; $inAir=false; $lateral=0.;
 for($tick=0; $tick<36000 && !$run->delivered; $tick++) {
+	$site=$run->target();
 	$cpu->step(1/60);
 	$p=$cpu->car->state(); $peak=max($peak,$p['speed']);
 	$inAir=$inAir || $p['motion']==='airborne';
+	$usedNitrous=$usedNitrous || $p['nitrous']<.98;
+	if($site!==null && $site!==$run->target()) $crossings[$site['kind']]=$p['speed'];
 	check(!in_array($p['motion'],['overturned','tumbling'],true) && !$p['recoveries'],'The courier keeps control on both legs.');
 	if(!$run->carrying && $run->target()!==null) {
 		$box=$run->target(); $home=$run->depot;
@@ -370,6 +415,13 @@ for($tick=0; $tick<36000 && !$run->delivered; $tick++) {
 }
 check($run->delivered===1 && $tookWheel && $inAir && $peak>90.*Car::MPS_PER_MPH && $lateral>200.,
 	'The CPU takes a fast route around the mesa, clears crests and returns the box through the ordinary scoring system.');
+check($usedNitrous, 'The courier spends real nitrous over the Canyon route.');
+check(count($crossings)===2 && min($crossings)>45.*Car::MPS_PER_MPH, 'On open exits the car scores both the box and the depot at speed.');
+$scored=$cpu->car->state();
+for($i=0;$i<30;$i++) $cpu->step(1/60);
+$p=$cpu->car->state();
+check(hypot($p['x']-$scored['x'],$p['z']-$scored['z'])>10. && $p['speed']>.85*$scored['speed'],
+	'The driver carries its speed past the depot while the next box is being selected.');
 $driver=$run->driver;
 $level=$cpu->water->level();
 $run->refit($cpu->landscape,$run->depot['y']+2.);

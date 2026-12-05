@@ -1074,7 +1074,7 @@ final class Session
 			if($finishHold) {
 				$this->car->finishBrake($seconds,$this->journeyClock->brakingTime($this->time));
 				[$pedal,$steer,$handbrake,$boost] = [0.,0.,true,false];
-			} else [$pedal,$steer,$handbrake,$boost] = $this->delivery?->driverControls($this->landscape,$this->water->level(),$before)
+			} else [$pedal,$steer,$handbrake,$boost] = $this->delivery?->driverControls($this->landscape,$this->water->level(),$before,$seconds)
 				?? $this->journeyDriver?->controls($before,$seconds)
 				?? $this->driver?->controls($before,$seconds,$this->race->state === 'finished') ?? [
 				$this->blend('KeyS', 'KeyW', $this->pad['rt'] - $this->pad['lt']),
