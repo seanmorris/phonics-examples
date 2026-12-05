@@ -23,6 +23,7 @@ final class DeliveryRun
 	public ?array $depot = null;
 	private ?array $pickup = null;
 	private array $collectedSmoke = [];
+	public ?DeliveryDriver $driver = null;
 	private ?PickupSearch $planner = null;
 	private ?\Generator $search = null;
 	private bool $parked = true;
@@ -35,6 +36,15 @@ final class DeliveryRun
 	}
 
 	public function target(): ?array { return $this->carrying ? $this->depot : $this->pickup; }
+
+	/** Human and CPU share one package run, including pickups collected before a handover. */
+	public function driverControls(Landscape $land, float $water, array $car): ?array
+	{
+		if($this->driver === null) return null;
+		if($this->depot === null || $this->depot['y'] < $water+.12) return [0.,0.,true,false];
+		$this->planner ??= new PickupSearch($land,$water,$this->depot);
+		return $this->driver->controls($this->planner,$land,$car,$this->target());
+	}
 
 	public function searchPending(): bool { return $this->search !== null; }
 
@@ -85,6 +95,7 @@ final class DeliveryRun
 		$this->pickup = null;
 		$this->waitingAt = null;
 		if($this->depot === null) return null;
+		if($this->driver !== null) $this->driver = new DeliveryDriver;
 		$this->depot['y'] = $land->height($this->depot['x'],$this->depot['z']);
 		$this->planner = $this->planner?->refitted($land,$water,$this->depot);
 		if($this->depot['y'] < $water+.12) return 'The depot is flooded. Lower the water to resume deliveries.';

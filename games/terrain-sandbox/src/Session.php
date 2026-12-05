@@ -1074,7 +1074,8 @@ final class Session
 			if($finishHold) {
 				$this->car->finishBrake($seconds,$this->journeyClock->brakingTime($this->time));
 				[$pedal,$steer,$handbrake,$boost] = [0.,0.,true,false];
-			} else [$pedal,$steer,$handbrake,$boost] = $this->journeyDriver?->controls($before,$seconds)
+			} else [$pedal,$steer,$handbrake,$boost] = $this->delivery?->driverControls($this->landscape,$this->water->level(),$before)
+				?? $this->journeyDriver?->controls($before,$seconds)
 				?? $this->driver?->controls($before,$seconds,$this->race->state === 'finished') ?? [
 				$this->blend('KeyS', 'KeyW', $this->pad['rt'] - $this->pad['lt']),
 				$this->blend('KeyA', 'KeyD', $this->pad['x']),
@@ -1088,7 +1089,7 @@ final class Session
 				if($this->message === 'Race CPU. Get ready!') $this->message = 'Go!';
 			}
 			$drivable = $holdingGrid || $this->car->step($seconds,$pedal,$steer,$this->landscape,$this->water->level(),
-				$handbrake,$this->course->posts(),$boost,($finishHold || $this->driver || $this->journeyDriver) ? 0. : $this->pad['x']);
+				$handbrake,$this->course->posts(),$boost,($finishHold || $this->driver || $this->journeyDriver || $this->delivery?->driver) ? 0. : $this->pad['x']);
 			$raceActive = $this->race->state === 'running' || ($this->race->state === 'idle' && ($this->duel || $this->driver));
 			$routeActive = !$this->delivery && ($raceActive || (!$racing
 				&& isset($this->landscape->recipe()['join']) && ($this->journeyClock?->split['label'] ?? null) !== 'Journey finish'));
@@ -2662,8 +2663,16 @@ final class Session
 				if($this->preparing || $this->draft !== null) throw new \RuntimeException('Wait for the terrain edit before saving.');
 				$this->download = $this->save(); break;
 			case 'load': $this->load((string)($action['json'] ?? ''), upgradeJourney:true); break;
+			case 'delivery-cpu':
 			case 'delivery':
 				if($this->duel || $this->watchingDriver() || $this->journeyDriver) break;
+				$cpu = $type === 'delivery-cpu';
+				if($cpu && $this->delivery !== null) {
+					$this->delivery->driver = $this->delivery->driver === null ? new DeliveryDriver : null;
+					$this->paused = false; $this->dirty = true;
+					$this->message = $this->delivery->driver ? 'CPU driving the package run.' : 'You have the wheel.';
+					break;
+				}
 				if($this->delivery !== null)
 				{
 					$this->delivery = null;
@@ -2671,8 +2680,9 @@ final class Session
 					$this->message = 'Package run ended.';
 					break;
 				}
-				if($this->race->state === 'running') break;
+				if($this->race->state === 'running' || ($cpu && !in_array($this->mode,['fly','car'],true))) break;
 				$this->delivery = new DeliveryRun;
+				if($cpu) $this->delivery->driver = new DeliveryDriver;
 				$this->message = 'Finding a package site…';
 				$this->paused = false;
 				if($this->mode === 'car')
@@ -4434,7 +4444,7 @@ final class Session
 			'jet' => $this->mode === 'jet' ? $this->jet->state() : null,
 			'car' => $this->mode === 'car' ? $this->car->state() : null,
 			'delivery' => $this->delivery === null ? null : ['carrying'=>$this->delivery->carrying,
-				'delivered'=>$this->delivery->delivered, 'target'=>$this->delivery->target(), 'depot'=>$this->delivery->depot],
+				'delivered'=>$this->delivery->delivered, 'driver'=>$this->delivery->driver?->status, 'target'=>$this->delivery->target(), 'depot'=>$this->delivery->depot],
 			'lamps' => $this->mode === 'car' ? $this->lamps->view(1.0) : null,
 			'craft' => $this->mode === 'craft' ? $this->craft->state() : null,'surface' => $this->landscape->stats(),
 			'course' => $this->courseStatus(),'gateSizes' => $this->gateSizes(),'circuit' => $this->circuitStatus(),

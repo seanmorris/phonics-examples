@@ -42,7 +42,7 @@ final class DriveRegion
 		$this->side = 2*$this->radius+1;
 		$this->origin = $this->radius*($this->side+1);
 		$this->nodes[$this->origin] = [$start['x'],$start['z'],$start['y']];
-		$this->connected[$this->origin] = true;
+		$this->connected[$this->origin] = $this->origin;
 		$this->depotQueue[] = $this->origin;
 		$this->edits = $land->heightEditIndex();
 		$bounds = $land->bounds();
@@ -91,6 +91,54 @@ final class DriveRegion
 		return yield from $this->driveEdge($node,[$x,$z,$this->land->height($x,$z)]);
 	}
 
+	/** Join the two actual positions to their verified branches, stopping at the first common ancestor. */
+	public function drivingPath(array $start, array $end, bool $knownOnly): \Generator
+	{
+		$a = $this->nearest($start['x'],$start['z']); $b = $this->nearest($end['x'],$end['z']);
+		if($a === null || $b === null || ($knownOnly && !isset($this->connected[$a],$this->connected[$b]))) return null;
+		foreach([$start,$end] as $p)
+			if(!(yield from $this->containsPosition($p['x'],$p['z']))) return null;
+
+		$parents = [$a=>true];
+		while($a !== $this->origin) { $a = $this->connected[$a]; $parents[$a] = true; }
+		$tail = [];
+		while(!isset($parents[$b])) { $tail[] = $b; $b = $this->connected[$b]; }
+		$points = [[$start['x'],$start['z'],$this->land->height($start['x'],$start['z'])]];
+		foreach($parents as $id=>$_) {
+			$points[] = $this->point($id);
+			if($id === $b) break;
+		}
+		foreach(array_reverse($tail) as $id) $points[] = $this->point($id);
+		$points[] = [$end['x'],$end['z'],$this->land->height($end['x'],$end['z'])];
+
+		// Long runs of collinear, verified edges need no new terrain probes.
+		$bends = [];
+		foreach($points as $point) {
+			$n=count($bends);
+			if($n && $point===$bends[$n-1]) continue;
+			if($n>=2) {
+				[$ax,$az]=$bends[$n-2]; [$bx,$bz]=$bends[$n-1];
+				$dx=$bx-$ax; $dz=$bz-$az; $nx=$point[0]-$bx; $nz=$point[1]-$bz;
+				if($dx*$nz===$dz*$nx && $dx*$nx+$dz*$nz>0.) array_pop($bends);
+			}
+			$bends[]=$point;
+		}
+		$points=$bends;
+		// Pull the grid's stair steps straight only across dry ground verified at tire resolution.
+		$last = count($points)-1; $line = [$points[0]];
+		for($i=0; $i<$last; $i=$best) {
+			$best = $i+1;
+			for($j=min($last,$i+8); $j>$i+1; $j--) {
+				if(hypot($points[$i][0]-$points[$j][0],$points[$i][1]-$points[$j][1])<=1200.
+					&& (yield from $this->coarseEdge($points[$i],$points[$j]))
+					&& (yield from $this->driveEdge($points[$i],$points[$j]))) { $best=$j; break; }
+			}
+			if($points[$i] !== $points[$best]) $line[] = $points[$best];
+			yield;
+		}
+		return $line;
+	}
+
 	/** A coarse flood proposes a route. Check each new span before extending the depot component. */
 	public function connect(int $goal, bool $quick = false): \Generator
 	{
@@ -99,7 +147,7 @@ final class DriveRegion
 		if($this->level)
 		{
 			if($this->start['y'] <= $this->water+.12) return false;
-			$this->connected[$goal] = true;
+			$this->connected[$goal] = $this->origin;
 			$this->depotQueue[] = $goal;
 			return true;
 		}
@@ -181,7 +229,7 @@ final class DriveRegion
 			$this->edges[$key] = false;
 			return false;
 		}
-		$this->connected[$to] = true;
+		$this->connected[$to] = $from;
 		$this->depotQueue[] = $to;
 		return true;
 	}
@@ -321,7 +369,7 @@ final class DriveRegion
 	}
 
 	/** Check both tire tracks and the center at driving resolution wherever relief could exceed a driving limit. */
-	private function driveEdge(array $a, array $b): \Generator
+	public function driveEdge(array $a, array $b): \Generator
 	{
 		$dx = $b[0]-$a[0]; $dz = $b[1]-$a[1]; $length = hypot($dx,$dz);
 		if(min($a[2],$b[2]) <= $this->water+.12 || abs($b[2]-$a[2]) > self::GRADE*$length) return false;

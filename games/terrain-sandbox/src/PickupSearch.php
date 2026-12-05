@@ -9,6 +9,8 @@ use TerrainPhonics\Recipe;
 final class PickupSearch
 {
 	private array $regions = [];
+	private array $lastPath = [];
+	private ?DriveRegion $lastRegion = null;
 	private ?\Closure $floor;
 	private float $range;
 	private float $plateauRise;
@@ -165,6 +167,58 @@ final class PickupSearch
 		foreach($alternates as [$score,$site,$region,$id])
 			if($id === null || (yield from $region->connect($id))) return $site;
 		return null;
+	}
+
+	/** Try the placement search's existing paths before exploring new ground for a mid-leg takeover. */
+	public function drivingPath(array $car, array $goal): \Generator
+	{
+		// Reuse the surveyed way home. The pickup radius lets the driver turn around
+		// off the exact endpoint, so verify both short connections on the actual ground.
+		if(count($this->lastPath)>=2) {
+			$a=[$car['x'],$car['z'],$this->land->height($car['x'],$car['z'])];
+			$b=[$goal['x'],$goal['z'],$goal['y']];
+			$home=$this->lastPath[0]; $away=$this->lastPath[array_key_last($this->lastPath)];
+			if(hypot($away[0]-$a[0],$away[1]-$a[1])<24. && hypot($home[0]-$b[0],$home[1]-$b[1])<16.
+				&& (yield from $this->lastRegion->driveEdge($a,$away)) && (yield from $this->lastRegion->driveEdge($home,$b)))
+				return [$a,...array_reverse($this->lastPath),$b];
+		}
+		foreach($this->regions as $region) {
+			$path = yield from $region->drivingPath($car,$goal,true);
+			if($path !== null) { $this->lastRegion=$region; return $this->lastPath=$path; }
+		}
+		$tried = [];
+		foreach([192.,96.,48.,16.] as $cap) {
+			$region = $this->region($cap); $key = spl_object_id($region);
+			if(isset($tried[$key])) continue;
+			$tried[$key] = true;
+			$path = yield from $region->drivingPath($car,$goal,false);
+			if($path !== null) { $this->lastRegion=$region; return $this->lastPath=$path; }
+		}
+		return null;
+	}
+
+	/** Check a low-speed U-turn on both sides before steering a returning car away from its known track. */
+	public function turnaround(array $car, int $preferred): \Generator
+	{
+		$region=$this->region(96.);
+		$x=$car['x']; $z=$car['z']; $sin=sin($car['yaw']); $cos=cos($car['yaw']);
+		$radius=Car::WHEELBASE/tan(Car::steeringLimit(4.));
+		$bound=$this->land->recipe()['worldSize']/2-3.;
+		foreach([$preferred,-$preferred] as $side) {
+			$from=[$x,$z,$this->land->height($x,$z)];
+			for($i=1;$i<=8;$i++) {
+				yield;
+				$angle=$i*M_PI/8.;
+				$forward=$radius*sin($angle); $offset=$side*$radius*(1.-cos($angle));
+				$px=$x+$forward*$sin+$offset*$cos; $pz=$z+$forward*$cos-$offset*$sin;
+				if(max(abs($px),abs($pz))>$bound) continue 2;
+				$to=[$px,$pz,$this->land->height($px,$pz)];
+				if(!(yield from $region->driveEdge($from,$to))) continue 2;
+				$from=$to;
+			}
+			return $side;
+		}
+		return 0;
 	}
 
 	private function region(float $cap): DriveRegion

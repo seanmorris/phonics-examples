@@ -6,6 +6,8 @@ require_once dirname(__DIR__).'/autoload.php';
 
 use TerrainPhonics\Landscape;
 use TerrainPhonics\Recipe;
+use TerrainSandbox\Car;
+use TerrainSandbox\DeliveryDriver;
 use TerrainSandbox\DeliveryRun;
 use TerrainSandbox\DriveRegion;
 use TerrainSandbox\Session;
@@ -297,9 +299,84 @@ for($i=0; $i<5000 && $run->target() === null; $i++)
 $box = $run->target();
 check($box !== null && $box['x']>=DeliveryRun::MIN_LEG && abs($box['z'])<6, 'The search finds the screened end of the mile-long causeway');
 check(!$run->searchPending() && !$run->advanceSearch(5.), 'A published pickup needs no timer work');
+$car=new Car;
+$car->spawn($car->checkedSite($island,1.,0.,0.,M_PI/2,[]),$island,1.);
+$run->driver=new DeliveryDriver;
+$backedOut=false;
+for($tick=0;$tick<24000 && !$run->delivered;$tick++) {
+	$before=$car->state();
+	[$pedal,$steer,$handbrake,$boost]=$run->driverControls($island,1.,$before);
+	check($car->step(1/60,$pedal,$steer,$island,1.,$handbrake,nitrousHeld:$boost),'The courier stays on dry ground.');
+	$after=$car->state();
+	$backedOut=$backedOut || ($run->carrying && $after['speed'] < -3.);
+	$run->step($island,1.,$before,$after,$tick/60);
+}
+check($backedOut && $run->delivered===1,'A road too narrow for a U-turn still supports a complete delivery.');
 $run->refit($island,1.);
 $run->step($island,1.,$start,$start,0.);
 $run->refit($island,12.);
 check(!$run->advanceSearch(5.) && !$run->searchPending(), 'Flooding cancels outstanding search work');
 $island->close();
+// The same approach should cross a mild crest fast, slow for a sharper one and bypass a steep face.
+$crestRun = static function(float $rise): array {
+	$land=new Landscape(['worldSize'=>4096,'spacing'=>2,'heightScale'=>0,'detailAmplitude'=>0]);
+	$land->queue(['type'=>'raise','x'=>0,'z'=>0,'radius'=>85,'amount'=>$rise]); $land->commit();
+	$depot=['x'=>0.,'z'=>-384.,'y'=>0.,'kind'=>'drop']; $goal=['x'=>0.,'z'=>384.,'y'=>0.,'kind'=>'pickup'];
+	$car=new Car; $car->spawn($car->checkedSite($land,-6.,0.,-384.,0.,[]),$land,-6.);
+	$driver=new DeliveryDriver; $map=new PickupSearch($land,-6.,$depot);
+	$apexSpeed=0.; $side=0.;
+	for($i=0;$i<9000;$i++) {
+		$p=$car->state();
+		check($p['motion']!=='tumbling' && !$p['recoveries'],'The driver crosses the test terrain under control.');
+		if($p['z']>381.) break;
+		if(abs($p['z'])<5.) $apexSpeed=max($apexSpeed,$p['speed']);
+		$side=max($side,abs($p['x']));
+		[$pedal,$steer,$brake,$boost]=$driver->controls($map,$land,$p,$goal);
+		$car->step(1/60,$pedal,$steer,$land,-6.,$brake,nitrousHeld:$boost);
+	}
+	check($p['z']>381.,'The driver reaches the far side.');
+	$land->close();
+	return [$apexSpeed,$side];
+};
+[$gentleSpeed,$gentleOffset]=$crestRun(3.);
+[$sharpSpeed,$sharpOffset]=$crestRun(8.);
+[, $cliffOffset]=$crestRun(14.);
+check($gentleSpeed>100.*Car::MPS_PER_MPH && $sharpSpeed<.8*$gentleSpeed && max($gentleOffset,$sharpOffset)<2.
+	&& $cliffOffset>85.,'The preview of the slope and landing determines whether to carry speed, slow down or go around.');
+
+// Start from the real Lab action. Seed the pickup bearing so this exercise always has a mesa in the way.
+$cpu=new Session;
+$cpu->input(['actions'=>[['type'=>'generate','preset'=>'canyon','seed'=>'first-light'],'delivery-cpu']],1/60,16/9);
+while($cpu->findingCarSite()) $cpu->input([],1/60,16/9);
+$run=$cpu->delivery;
+(new ReflectionProperty(DeliveryRun::class,'phase'))->setValue($run,1.4);
+$peak=0.; $box=null; $tookWheel=false; $inAir=false; $lateral=0.;
+for($tick=0; $tick<36000 && !$run->delivered; $tick++) {
+	$cpu->step(1/60);
+	$p=$cpu->car->state(); $peak=max($peak,$p['speed']);
+	$inAir=$inAir || $p['motion']==='airborne';
+	check(!in_array($p['motion'],['overturned','tumbling'],true) && !$p['recoveries'],'The courier keeps control on both legs.');
+	if(!$run->carrying && $run->target()!==null) {
+		$box=$run->target(); $home=$run->depot;
+		$dx=$box['x']-$home['x']; $dz=$box['z']-$home['z'];
+		$lateral=max($lateral,abs(($p['x']-$home['x'])*$dz-($p['z']-$home['z'])*$dx)/hypot($dx,$dz));
+	}
+	if($run->carrying && !$tookWheel) {
+		$tookWheel=true;
+		$cpu->input(['actions'=>['delivery-cpu']],1/60,16/9);
+		check($run->driver===null && $cpu->delivery===$run && $run->target()===$run->depot,'Taking the wheel keeps the cargo and depot.');
+		$cpu->input(['actions'=>['delivery-cpu']],1/60,16/9);
+	}
+}
+check($run->delivered===1 && $tookWheel && $inAir && $peak>90.*Car::MPS_PER_MPH && $lateral>200.,
+	'The CPU takes a fast route around the mesa, clears crests and returns the box through the ordinary scoring system.');
+$driver=$run->driver;
+$level=$cpu->water->level();
+$run->refit($cpu->landscape,$run->depot['y']+2.);
+check($run->driver!==$driver && $run->driverControls($cpu->landscape,$run->depot['y']+2.,$cpu->car->state())===[0.,0.,true,false],
+	'Flooding the depot drops the old driving plan and holds the car.');
+$run->refit($cpu->landscape,$level);
+$cpu->input(['actions'=>['delivery']],1/60,16/9);
+check($cpu->delivery===null && $cpu->mode==='car','Ending the CPU run gives the same car back to the player.');
+$cpu->close();
 echo "Delivery legs, crossings and shared checkpoint navigation passed.\n";

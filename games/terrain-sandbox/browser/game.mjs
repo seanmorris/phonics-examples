@@ -2085,6 +2085,9 @@ export function activate({module, canvas, session, services})
 
 			button('delivery').disabled = hasDriver || state.findingCarSite || state.race.state === 'running';
 
+			button('delivery-cpu').disabled = playing || button('delivery').disabled
+				|| !['fly', 'car'].includes(state.mode);
+			button('delivery-cpu').textContent = state.delivery?.driver ? 'Take the wheel' : 'Watch delivery driver';
 			button('delivery').textContent = state.delivery ? 'End package run' : 'Package run';
 			button('fly').hidden = state.mode === 'fly' && !state.findingCarSite;
 		}
@@ -2670,7 +2673,7 @@ function updateRace(line, state, showFinish = false)
 			? ' · ' + rangeYards(Math.hypot(delivery.target.x-state.car.x, delivery.target.z-state.car.z))
 			: '';
 
-		line.textContent = leg + distance + ' · Delivered ' + delivery.delivered;
+		line.textContent = (delivery.driver ? delivery.driver + ' · ' : '') + leg + distance + ' · Delivered ' + delivery.delivered;
 
 		return;
 	}
@@ -4551,7 +4554,8 @@ function markup(journeyMarkup, grassMarkup)
 	<p class="terrain-note">The F5's launch, Vulcan, balloon and view buttons show at the top left of the view for the controller or keyboard you are using.</p></div>
 	<div class="terrain-row"><button data-action="pause">Pause · P</button></div>
 	<h2>Activities</h2>
-	<div class="terrain-row"><button data-action="delivery">Package run</button><button data-action="beach-ball-spawn">Spawn beach ball</button></div>
+	<div class="terrain-row"><button data-action="delivery">Package run</button><button data-action="delivery-cpu">Watch delivery driver</button></div>
+	<div class="terrain-row"><button data-action="beach-ball-spawn">Spawn beach ball</button></div>
 	<label class="terrain-check"><input data-value="airPatrolEnabled" type="checkbox" aria-describedby="terrain-patrol-hint">F5 air patrol above 60 mph</label>
 	<p id="terrain-patrol-hint" class="terrain-note">Once the seeker is behind your rear bumper, drift to shake it. Time your drift as the F5 crosses back in front of you to turn the seeker on the plane. Stay below 55 mph for 45 seconds to lose the patrol.</p>
 	<h2>Balloons</h2>
