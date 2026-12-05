@@ -171,7 +171,7 @@ final class PickupSearch
 	}
 
 	/** Try the placement search's existing paths before exploring new ground for a mid-leg takeover. */
-	public function drivingPath(array $car, array $goal, ?\Closure $needsGround=null): \Generator
+	public function drivingPath(array $car, array $goal, ?\Closure $needsGround=null, ?\Closure $routeFound=null): \Generator
 	{
 		// Reuse the surveyed way home. The pickup radius lets the driver turn around
 		// off the exact endpoint, so verify both short connections on the actual ground.
@@ -182,13 +182,14 @@ final class PickupSearch
 			if(hypot($away[0]-$a[0],$away[1]-$a[1])<320. && hypot($home[0]-$b[0],$home[1]-$b[1])<16.
 				&& (yield from $this->lastRegion->driveEdge($a,$away)) && (yield from $this->lastRegion->driveEdge($home,$b))) {
 				$path=[$a,...array_reverse($this->lastPath),$b];
+				$routeFound?->__invoke();
 				yield from $path;
 				return $path;
 			}
 		}
 		foreach($this->regions as $region) {
-			$path = yield from $region->drivingPath($car,$goal,true,$needsGround);
-			if($path !== null) { $this->lastRegion=$region; return $this->lastPath=$path; }
+			$path=yield from $this->regionalPath($region,$car,$goal,[],true,$needsGround,$routeFound);
+			if($path!==null) return $path;
 		}
 		// A mid-leg takeover can start away from the cached route. Try the ground toward the box first.
 		$from=[$car['x'],$car['z'],$this->land->height($car['x'],$car['z'])];
@@ -209,6 +210,7 @@ final class PickupSearch
 				$tip=$lead; $start=['x'=>$x,'z'=>$z,'y'=>$lead[2]];
 				if($t===1.) {
 					$this->lastRegion=$region;
+					$routeFound?->__invoke();
 					return $this->lastPath=[$from,$lead];
 				}
 				// A clear distant preview lets us keep extending the verified strip.
@@ -219,29 +221,40 @@ final class PickupSearch
 		foreach($tip!==$from ? [$start,$car] : [$car] as $anchor) {
 			// If the leading tip cannot be connected, retrace the verified lead to
 			// the original anchor. The rounded path must never bridge untested ground.
-			if($anchor===$car && $tip!==$from) yield $from;
+			$prefix=[];
+			if($tip!==$from) {
+				$prefix=[$from];
+				if($anchor===$car) { $prefix[]=$tip; yield $from; }
+			}
 			$tried = [];
 			foreach([192.,96.,48.,16.] as $cap) {
 				$region = $this->region($cap); $key = spl_object_id($region);
 				if(isset($tried[$key])) continue;
 				$tried[$key] = true;
-				$path = yield from $region->drivingPath($anchor,$goal,false,$needsGround);
-				if($path !== null) {
-					$this->lastRegion=$region;
-					if($tip!==$from) {
-						$path=$anchor===$car ? [$from,$tip,...$path] : [$from,...$path];
-					}
-					return $this->lastPath=$path;
-				}
+				$path=yield from $this->regionalPath($region,$anchor,$goal,$prefix,false,$needsGround,$routeFound);
+				if($path!==null) return $path;
 			}
 		}
 		return null;
 	}
 
-	/** Start each straight immediately, reserving just its end until the outgoing direction is known. */
-	private function roundedPath(array $car, array $goal, ?\Closure $needsGround=null): \Generator
+	/** Keep a complete way home even if the refined outbound line is interrupted by a handover. */
+	private function regionalPath(DriveRegion $region, array $start, array $goal, array $prefix,
+		bool $knownOnly, ?\Closure $needsGround, ?\Closure $routeFound): \Generator
 	{
-		$route=$this->drivingPath($car,$goal,$needsGround);
+		$remember=function(array $verified) use ($region,$prefix,$routeFound): void {
+			$this->lastRegion=$region;
+			$this->lastPath=[...$prefix,...$verified];
+			$routeFound?->__invoke();
+		};
+		$path=yield from $region->drivingPath($start,$goal,$knownOnly,$needsGround,$remember);
+		if($path===null) return null;
+		return $this->lastPath=[...$prefix,...$path];
+	}
+
+	/** Start each straight immediately, reserving just its end until the outgoing direction is known. */
+	private function roundedPath(\Generator $route): \Generator
+	{
 		$a=$b=null;
 		foreach($route as $c) {
 			if($c===null) { yield; continue; }
@@ -294,9 +307,9 @@ final class PickupSearch
 	}
 
 	/** Continue through the scoring site as far as the same tire-width grade and water checks permit. */
-	public function drivingLine(array $car, array $goal, ?\Closure $needsGround=null): \Generator
+	public function drivingLine(array $car, array $goal, ?\Closure $needsGround=null, ?\Closure $routeFound=null): \Generator
 	{
-		$path=yield from $this->roundedPath($car,$goal,$needsGround);
+		$path=yield from $this->roundedPath($this->drivingPath($car,$goal,$needsGround,$routeFound));
 		if(!$path) return false;
 		$end=$path[array_key_last($path)];
 		for($i=count($path)-2;$i>=0;$i--) {

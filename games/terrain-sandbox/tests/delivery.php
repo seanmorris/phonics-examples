@@ -134,6 +134,38 @@ check($probe->getReturn() && $gentle->stats()['generated']-$before < 100,
 	'An unedited dry link uses sparse probes even when there are edits elsewhere on the map');
 $gentle->close();
 
+// The long diagonal looks clear at coarse spacing, but a short trench cuts across it.
+$cut=new Landscape(['worldSize'=>4096,'spacing'=>1,'heightScale'=>0,'detailAmplitude'=>0]);
+$cut->queue(['type'=>'lower','x'=>564.,'z'=>564.,'radius'=>9.,'amount'=>6.]);
+$cut->commit();
+$home=['x'=>0.,'z'=>0.,'y'=>0.]; $away=['x'=>768.,'z'=>768.,'y'=>0.];
+$grid=new DriveRegion($cut,-1.,$home);
+$connected=$grid->connect($grid->nearest($away['x'],$away['z'])); iterator_count($connected);
+check($connected->getReturn(),'There is a verified detour around the trench.');
+$endpoints=[[0.,0.,0.],[768.,768.,0.]];
+$coarse=$grid->coarseEdge(...$endpoints); iterator_count($coarse);
+$fine=$grid->driveEdge(...$endpoints); iterator_count($fine);
+check($coarse->getReturn() && !$fine->getReturn(),'Only the tire-width check detects the trench.');
+$backbone=null; $published=[];
+$path=$grid->drivingPath($home,$away,true,fn()=>true,static function(array $points) use (&$backbone): void {
+	$backbone=$points;
+});
+foreach($path as $point) {
+	if($point===null) continue;
+	check($backbone!==null,'The complete detour is available before the car sets off.');
+	$published[]=$point;
+}
+check($published[1][0]>20. && abs($published[1][0]-$published[1][1])<.01,
+	'The driver can start toward the box while the far side is being checked.');
+foreach([$backbone,$published,$path->getReturn()] as $waypoints) {
+	check($waypoints[0]===$endpoints[0] && end($waypoints)===$endpoints[1],'Both the live and cached path reach the box.');
+	for($i=1;$i<count($waypoints);$i++) {
+		$leg=$grid->driveEdge($waypoints[$i-1],$waypoints[$i]); iterator_count($leg);
+		check($leg->getReturn(),'Rejoining the known route leaves no unchecked link across the trench.');
+	}
+}
+$cut->close();
+
 // The old 64-meter grade average accepted this level eight-meter-high shelf with a narrow vertical lip.
 $relief = new Landscape(['worldSize'=>1164,'spacing'=>1,'heightScale'=>0,'detailAmplitude'=>0,'surround'=>'none']);
 $relief->queue(['type'=>'road','points'=>[[176,8,0],[208,8,0]],'width'=>28,'shoulder'=>1,'crown'=>0]);
@@ -529,5 +561,28 @@ check($run->carrying && $distance<1.08*$range && $peak>160.*Car::MPS_PER_MPH,
 	'The Coast courier takes the open diagonal and uses the full car on the straights.');
 check($departure!==null && $last400!==null && $tick-$departure<115*60 && $tick-$last400<11*60,
 	'The driver collects the Coast box at speed on its first approach.');
+$coast->close();
+// This eastern Coast pickup has a clear diagonal. Following the first depot-tree edge instead
+// gains only 64 meters in the first 200 driven and sends the car straight up the inland slope.
+$coast=new Session;
+$coast->input(['actions'=>[['type'=>'generate','preset'=>'coast','seed'=>'first-light'],'delivery-cpu']],1/60,16/9);
+while($coast->findingCarSite()) $coast->input([],1/60,16/9);
+$run=$coast->delivery;
+$run->driver=new DeliveryDriver(4);
+(new ReflectionProperty(DeliveryRun::class,'phase'))->setValue($run,3.8);
+$travel=0.; $departure=$ready=$initialRange=null; $firstGain=null;
+for($tick=0;$tick<18000 && !$run->delivered;$tick++) {
+	$target=$run->target(); $before=$coast->car->state();
+	$coast->step(1/60); $after=$coast->car->state();
+	check(!$after['recoveries'] && $after['motion']!=='tumbling','The eastern Coast route stays driveable in both directions.');
+	if(($target['kind']??null)!=='pickup') continue;
+	$departure ??= $tick;
+	$initialRange ??= hypot($target['x']-$before['x'],$target['z']-$before['z']);
+	if($run->driver->status==='Driving to pickup') $ready ??= $tick;
+	$travel+=hypot($after['x']-$before['x'],$after['z']-$before['z']);
+	if($travel>=200. && $firstGain===null) $firstGain=$initialRange-hypot($target['x']-$after['x'],$target['z']-$after['z']);
+}
+check($ready!==null && $ready-$departure<120 && $firstGain>180. && $run->delivered===1,
+	'The connected Coast route is ready within two seconds and starts directly toward the package.');
 $coast->close();
 echo "Delivery legs, crossings and shared checkpoint navigation passed.\n";

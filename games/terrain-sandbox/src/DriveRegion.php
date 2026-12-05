@@ -92,7 +92,7 @@ final class DriveRegion
 	}
 
 	/** Yield verified waypoints in driving order, with null yields for intermediate search work. */
-	public function drivingPath(array $start, array $end, bool $knownOnly, ?\Closure $needsGround=null): \Generator
+	public function drivingPath(array $start, array $end, bool $knownOnly, ?\Closure $needsGround=null, ?\Closure $routeFound=null): \Generator
 	{
 		if($this->level) {
 			$points=[];
@@ -102,6 +102,7 @@ final class DriveRegion
 				$points[]=[$x,$z,$height];
 			}
 			// The dry, level world is convex. A detour via the depot lattice would add false turns.
+			$routeFound?->__invoke($points);
 			yield from $points;
 			return $points;
 		}
@@ -137,6 +138,11 @@ final class DriveRegion
 			}
 			$bends[]=$point;
 		}
+		$routeFound?->__invoke($bends);
+		if(count($bends)<=2) {
+			yield from $bends;
+			return $bends;
+		}
 		$line=[$bends[0]];
 		yield $bends[0];
 		// A long verified valley can open onto the box halfway down one of its grid edges.
@@ -153,11 +159,20 @@ final class DriveRegion
 			$points[]=$bends[$j];
 		}
 		$last=count($points)-1;
-		for($i=0;$i<$last;$i=$best) {
+		$i=0;
+		$tip=yield from $this->directLead($points[0],$points[$last],$needsGround);
+		if($tip===$points[$last]) return [$points[0],$tip];
+		if($tip!==$points[0]) {
+			$line[]=$tip;
+			$i=yield from $this->rejoin($tip,$points);
+			$line[]=$points[$i];
+			yield $points[$i];
+		}
+		for(;$i<$last;$i=$best) {
 			$best=$i+1;
 			// Try the exact scoring site first, regardless of grid distance. A wall or water
 			// rejects it in the coarse pass before we spend time checking the tire tracks.
-			$j=$last; $work=0;
+			$j=$i===0 ? min($last-1,$i+8) : $last; $work=0;
 			while($j>$i+1) {
 				$probe=$this->shortcut($points[$i],$points[$j]);
 				foreach($probe as $_) {
@@ -175,6 +190,54 @@ final class DriveRegion
 			}
 		}
 		return $line;
+	}
+
+	/** Check a plausible diagonal from both ends. Only publish contiguous, tire-tested ground from the car. */
+	private function directLead(array $from, array $goal, ?\Closure $needsGround): \Generator
+	{
+		if(!(yield from $this->coarseEdge($from,$goal))) return $from;
+		$dx=$goal[0]-$from[0]; $dz=$goal[1]-$from[1]; $length=hypot($dx,$dz);
+		$near=0.; $far=$length;
+		$tip=$from; $tail=$goal;
+		while($near<$far) {
+			if($near===0. || ($needsGround && $needsGround())) {
+				$d=min($far,$near+72.);
+				$next=$d===$far ? $tail : $this->along($from,$dx,$dz,$d/$length);
+				if(!(yield from $this->driveEdge($tip,$next))) return $tip;
+				yield $next;
+				$near=$d; $tip=$next;
+			}
+			if($near===$far) break;
+			// Spend more of the survey on the far side, where finding an obstacle
+			// early can save the driver from following a long dead end.
+			$d=max($near,$far-216.);
+			$next=$d===$near ? $tip : $this->along($from,$dx,$dz,$d/$length);
+			if(!(yield from $this->driveEdge($next,$tail))) return $tip;
+			$far=$d; $tail=$next;
+		}
+		if($tip!==$goal) yield $goal;
+		return $goal;
+	}
+
+	/** Reconnect a blocked lead to a nearby verified waypoint, or retrace it to its origin. */
+	private function rejoin(array $tip, array $points): \Generator
+	{
+		$reach=hypot($points[0][0]-$tip[0],$points[0][1]-$tip[1])+$this->cell;
+		$candidates=[];
+		for($j=1;$j<count($points)-1;$j++) {
+			$distance=hypot($points[$j][0]-$tip[0],$points[$j][1]-$tip[1]);
+			if($distance<=$reach) $candidates[$j]=$distance;
+		}
+		asort($candidates,SORT_NUMERIC);
+		foreach(array_slice($candidates,0,3,true) as $j=>$_)
+			if(yield from $this->driveEdge($tip,$points[$j])) return $j;
+		return 0;
+	}
+
+	private function along(array $from, float $dx, float $dz, float $fraction): array
+	{
+		$x=$from[0]+$fraction*$dx; $z=$from[1]+$fraction*$dz;
+		return [$x,$z,$this->land->height($x,$z)];
 	}
 
 	private function shortcut(array $a, array $b): \Generator

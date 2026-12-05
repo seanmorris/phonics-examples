@@ -21,7 +21,7 @@ final class DeliveryDriver
 	private ?\Generator $turnCheck = null;
 	private array $lastTurnCheck = [];
 	private ?array $lastSlideExit = null;
-	private bool $needsGround = true;
+	private bool $needsGround = true, $routeFound = false;
 	public string $status = 'Waiting for a package';
 
 	/** Bound cooperative survey work per simulation tick as well as by wall time. */
@@ -34,7 +34,7 @@ final class DeliveryDriver
 	private function survey(PickupSearch $region, Landscape $land, array $car, array $target): \Generator
 	{
 		$previous=null; $samples=[]; $next=0;
-		$path=$region->drivingLine($car,$target,fn() => $this->needsGround);
+		$path=$region->drivingLine($car,$target,fn() => $this->needsGround,fn() => $this->routeFound=true);
 		foreach($path as $point) {
 			if($point===null) {
 				// A distant shortcut may take many ticks. Release verified ground at a
@@ -173,7 +173,7 @@ final class DeliveryDriver
 			$this->runout=$scored ? array_slice($this->line,$this->at) : [];
 			$this->runoutAt=0;
 		}
-		$this->goal=$target; $this->at=0; $this->line=[]; $this->survey=null;
+		$this->goal=$target; $this->routeFound=false; $this->at=0; $this->line=[]; $this->survey=null;
 		$this->resetSlide(); $this->lastSlideExit=null; $this->backing=false; $this->turnSide=0;
 		$this->turnCheck=null; $this->lastTurnCheck=[];
 		if($target===null) {
@@ -209,6 +209,8 @@ final class DeliveryDriver
 			$this->needsGround=$frontier<max(48.,$speed*$speed/(2.*self::BRAKING)+1.3*$speed+12.);
 			$deadline=hrtime(true)+800000;
 			for($n=0;$n<$this->surveyStepsPerTick && $this->survey->valid() && hrtime(true)<$deadline;$n++) $this->survey->next();
+			if($this->routeFound && !$this->needsGround)
+				$this->status=$target['kind']==='drop' ? 'Returning to depot' : 'Driving to pickup';
 			if(!$this->survey->valid()) {
 				if(!$this->survey->getReturn()) $this->line=[];
 				$this->survey=null;
