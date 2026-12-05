@@ -151,18 +151,32 @@ final class DriveRegion
 				yield $bends[0];
 			}
 		}
-		$points=$bends;
-		// Pull the grid's stair steps straight only across dry ground verified at tire resolution.
-		$last = count($points)-1;
-		for($i=0; $i<$last; $i=$best) {
-			$best = $i+1;
-			for($j=min($last,$i+8); $j>$i+1; $j--) {
-				if(hypot($points[$i][0]-$points[$j][0],$points[$i][1]-$points[$j][1])<=1200.
-					&& (yield from $this->coarseEdge($points[$i],$points[$j]))
-					&& (yield from $this->driveEdge($points[$i],$points[$j]))) { $best=$j; break; }
+		// A long verified valley can open onto the box halfway down one of its grid edges.
+		// Keep intermediate departure points so a clear diagonal can bypass the last grid corner.
+		$points=[$bends[0]];
+		for($j=1;$j<count($bends);$j++) {
+			[$x,$z]=$bends[$j-1]; [$bx,$bz]=$bends[$j];
+			$pieces=(int)ceil(hypot($bx-$x,$bz-$z)/384.);
+			for($k=1;$k<$pieces;$k++) {
+				$px=$x+($bx-$x)*$k/$pieces; $pz=$z+($bz-$z)*$k/$pieces;
+				$points[]=[$px,$pz,$this->land->height($px,$pz)];
+				yield;
 			}
-			if($points[$i] !== $points[$best]) {
-				$line[] = $points[$best];
+			$points[]=$bends[$j];
+		}
+		$last=count($points)-1;
+		for($i=0;$i<$last;$i=$best) {
+			$best=$i+1;
+			// Try the exact scoring site first, regardless of grid distance. A wall or water
+			// rejects it in the coarse pass before we spend time checking the tire tracks.
+			$j=$last;
+			while($j>$i+1) {
+				if((yield from $this->coarseEdge($points[$i],$points[$j]))
+					&& (yield from $this->driveEdge($points[$i],$points[$j]))) { $best=$j; break; }
+				$j=min($j-1,$i+8);
+			}
+			if($points[$i]!==$points[$best]) {
+				$line[]=$points[$best];
 				yield $points[$best];
 			}
 		}

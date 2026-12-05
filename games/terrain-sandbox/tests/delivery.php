@@ -407,7 +407,7 @@ for($tick=0;$tick<1000;$tick++) {
 	if($rolling->state()['z']>1. && $pedal>0.) { $closedDistance=true; break; }
 }
 check($closedDistance,'On a rolling takeover the driver accelerates toward the box while surveying the remaining ground.');
-$pose=['speed'=>53.] + $car->state();
+$pose=['speed'=>Car::TOP_SPEED_MPH*Car::MPS_PER_MPH-3.] + $car->state();
 $driver=new DeliveryDriver;
 for($tick=0;$tick<3000;$tick++) {
 	$driver->controls($map,$flat,$pose,$goal);
@@ -476,4 +476,34 @@ $run->refit($cpu->landscape,$level);
 $cpu->input(['actions'=>['delivery']],1/60,16/9);
 check($cpu->delivery===null && $cpu->mode==='car','Ending the CPU run gives the same car back to the player.');
 $cpu->close();
+// This Coast pickup is visible to the route planner through a long dry diagonal. The depot tree
+// instead reaches it via the far end of a valley and a right-angle turn on the final approach.
+$coast=new Session;
+$coast->input(['actions'=>[['type'=>'generate','preset'=>'coast','seed'=>'first-light'],'delivery-cpu']],1/60,16/9);
+while($coast->findingCarSite()) $coast->input([],1/60,16/9);
+$run=$coast->delivery;
+(new ReflectionProperty(DeliveryRun::class,'phase'))->setValue($run,.4);
+$previous=$coast->car->state(); $distance=0.; $range=0.; $peak=0.; $last400=null; $departure=null;
+for($tick=0;$tick<12000 && !$run->carrying;$tick++) {
+	$box=$run->target();
+	$coast->step(1/60);
+	$p=$coast->car->state();
+	check(!$p['recoveries'] && !in_array($p['motion'],['tumbling','overturned'],true),'The courier stays upright and dry on Coast.');
+	if($box!==null) {
+		$remaining=hypot($p['x']-$box['x'],$p['z']-$box['z']);
+		if($departure===null) {
+			$departure=$tick;
+			$range=hypot($previous['x']-$box['x'],$previous['z']-$box['z']);
+		}
+		if($remaining<400.) $last400 ??= $tick;
+		$distance+=hypot($p['x']-$previous['x'],$p['z']-$previous['z']);
+		$peak=max($peak,$p['speed']);
+	}
+	$previous=$p;
+}
+check($run->carrying && $distance<1.08*$range && $peak>160.*Car::MPS_PER_MPH,
+	'The Coast courier takes the open diagonal and uses the full car on the straights.');
+check($departure!==null && $last400!==null && $tick-$departure<115*60 && $tick-$last400<11*60,
+	'The driver collects the Coast box at speed on its first approach.');
+$coast->close();
 echo "Delivery legs, crossings and shared checkpoint navigation passed.\n";

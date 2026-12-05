@@ -9,8 +9,9 @@ final class DeliveryDriver
 {
 	use DriverControls;
 
-	private const SPACING = 6., TOP_SPEED = 56., BRAKING = 6.;
-	private const FLIGHT_SAMPLES = 12;
+	private const SPACING = 6., TOP_SPEED = Car::TOP_SPEED_MPH * Car::MPS_PER_MPH;
+	private const BRAKING = .70 * Car::SERVICE_BRAKE;
+	private const FLIGHT_SAMPLES = 22;
 	private ?\Generator $survey = null;
 	private ?array $goal = null;
 	private array $line = [], $runout = [];
@@ -73,15 +74,18 @@ final class DeliveryDriver
 				[$lx,$lz,$lh]=$samples[min($last,$i+4)];
 				$landingGrade=($lh-$height)/max(.02,hypot($lx-$x,$lz-$z));
 				$open=$bend<.004 && $bank<.12 && abs($landingGrade-$leaving)<.07;
-				$vertical=$crest>=0. ? $crest/($open ? 10.5 : 5.) : -$crest/15.;
+				// The suspension can follow a concave bend up to 60 m/s². Leave room for body pitch.
+				$vertical=$crest>=0. ? $crest/($open ? 10.5 : 5.) : -$crest/48.;
 				$lateral=max(3.,($exit===null ? 7. : 9.8)-12.*$bank);
 				$squared=min($squared,1./max(1.e-8,$bend/$lateral+$vertical));
 				if($crest>0. && $bank<.12 && $bend<.004 && $squared<(self::TOP_SPEED-2.)**2) {
-					$fast=min(self::TOP_SPEED,sqrt($lateral/max(.0001,$bend)),1.5*sqrt($squared));
-					$mid=.5*($fast+sqrt($squared));
-					// The car may still be accelerating at takeoff. Check a shorter hop as well.
-					if($this->canLand($samples,$i,$rising,$mid,$back)) {
-						$squared=$this->canLand($samples,$i,$rising,$fast,$back) ? $fast**2 : $mid**2;
+					$fast=min(self::TOP_SPEED,sqrt($lateral/max(.0001,$bend)),2.5*sqrt($squared));
+					$slow=sqrt($squared);
+					// Check successively longer hops. Stop at the first speed with an unsafe landing.
+					foreach([.25,.50,.75,1.] as $fraction) {
+						$trial=$slow+($fast-$slow)*$fraction;
+						if(!$this->canLand($samples,$i,$rising,$trial,$back)) break;
+						$squared=$trial**2;
 					}
 				}
 			}
@@ -108,7 +112,7 @@ final class DeliveryDriver
 		for($j=$i+1;$j<=$last;$j++) {
 			[$px,$pz,$ground,$bank]=$samples[$j];
 			$along=($px-$x)*$dx+($pz-$z)*$dz;
-			if($bank>.12 || $along<=$previous || abs(($px-$x)*$dz-($pz-$z)*$dx)>1.25) return false;
+			if($bank>.16 || $along<=$previous || abs(($px-$x)*$dz-($pz-$z)*$dx)>1.25) return false;
 			$clearance=$h+$grade*$along-.5*$drop*$along*$along-$ground;
 			if($clearance<=0.) {
 				$slope=($ground-$previousHeight)/($along-$previous);
@@ -125,7 +129,7 @@ final class DeliveryDriver
 					$smooth=$farBank<.12 && abs($farGrade)<.12 && abs($farGrade-$runout)<.10
 						&& ($fx-$nx)*$dx+($fz-$nz)*$dz>0. && abs(($fx-$x)*$dz-($fz-$z)*$dx)<1.5;
 				}
-				return $smooth && $nextBank<.12 && abs($slope)<.14 && abs($runout)<.14 && $impact<5.2
+				return $smooth && $nextBank<.14 && abs($slope)<.18 && abs($runout)<.18 && $impact<7.8
 					&& ($nx-$px)*$dx+($nz-$pz)*$dz>0.
 					&& abs(($nx-$x)*$dz-($nz-$z)*$dx)<1.5;
 			}

@@ -288,7 +288,7 @@ final class PickupSearch
 		$dx/=$length; $dz/=$length;
 		$bound=$this->land->recipe()['worldSize']/2-6.;
 		// A return leg turns back from the pickup. A depot can lead straight on to the next box.
-		$reach=$goal['kind']==='pickup' ? 180. : 288.;
+		$reach=$goal['kind']==='pickup' ? 300. : 576.;
 		$from=$end;
 		for($distance=12.;$distance<=$reach;$distance+=12.) {
 			$x=$end[0]+$distance*$dx; $z=$end[1]+$distance*$dz;
