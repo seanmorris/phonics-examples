@@ -11,8 +11,8 @@ use Phonics\Ui\MenuInput;
 use Phonics\Ui\MenuRenderer;
 
 /**
- * The pause menu: resume, the moves that suit what the player is doing, controls, audio, settings, the Landscape Lab
- * and leaving.
+ * The pause menu: resume, rows for the race or run under way, then pages for races, vehicles, demos and options, the
+ * screenshot view, the Landscape Lab and leaving.
  *
  * Rows act through the same input packets the page sends, so every choice passes Session's checks. Audio levels and
  * the music live in the page, which remembers them, so those rows read and write them through its bridges.
@@ -25,6 +25,8 @@ final class SandboxMenu
 	private const MODES = ['fly' => 'Free flight', 'car' => 'Car', 'craft' => 'Watercraft', 'jet' => 'F5'];
 	/** Grass detail levels in the order the session numbers them. */
 	private const GRASS = ['Off', 'Low', 'High'];
+	/** Rendering detail levels by the session's quality setting, as the Lab names them. */
+	private const QUALITY = ['0.5' => 'Economical', '1' => 'Balanced', '2' => 'Detailed'];
 	public Menu $menu;
 	public MenuInput $controls;
 	private ?MenuRenderer $renderer = null;
@@ -105,124 +107,234 @@ final class SandboxMenu
 	}
 
 	/**
-	 * Build the top page: Resume first, then moves for the current mode, then pages that are always there.
+	 * Build the top page: Resume, rows that end or restart what the player is doing, then a page each for races,
+	 * vehicles, demos and options, then the screenshot view, the Landscape Lab and leaving.
 	 * @param Session $session The running sandbox.
 	 * @return array<string, array> Menu rows keyed by stable ID.
 	 */
 	public function items(Session $session): array
 	{
-		$items = [
-			'resume' => ['label' => 'Resume', 'callback' => fn() => $this->close()],
-			'screenshot' => [
-				'label' => self::SCREENSHOT,
-				'subtext' => 'Hide this menu and the Lab. Esc, B or a tap returns here.',
-				'children' => [],
-			],
-			'fullscreen' => [
-				'label' => 'Fullscreen',
-				'input' => 'output',
-				'disabled' => ($this->page)('fullscreen-state') === 'Unavailable',
-				'get' => fn(): string => (string)($this->page)('fullscreen-state'),
-				'callback' => fn() => ($this->page)('fullscreen'),
-			],
-		];
-		$act = fn(string $label, string $action): array => [
+		// What leaving the current run would cost, for rows that would cut it short.
+		$lost = $this->atStake($session);
+		$act = fn(string $label, string $action, string $note = ''): array => [
 			'label' => $label
+			, 'subtext' => $note
 			, 'callback' => function() use ($action): void {
 				$this->pending['actions'][] = $action;
 				$this->close();
 			}
 		];
+		$items = ['resume' => ['label' => 'Resume', 'callback' => fn() => $this->close()]];
 
-		if($session->demo->playhead !== null) {
+		if($session->demo->playhead !== null)
+		{
 			$items['resume']['label'] = 'Resume playback';
-			$items['demo-hold'] = $act($session->demo->held ? 'Continue from frame' : 'Hold this frame','demo-hold');
-			$items['rewind'] = $act('Back 5 seconds','demo-back');
-			$items['advance'] = $act('Forward 5 seconds','demo-forward');
-			$items['demo-take-control'] = $act('Take control and record','demo-take-control');
-			$items['demo-stop'] = $act('Stop playback','demo-stop');
+			$items['demo-hold'] = $act($session->demo->held ? 'Continue from frame' : 'Hold this frame', 'demo-hold');
+			$items['rewind'] = $act('Back 5 seconds', 'demo-back');
+			$items['advance'] = $act('Forward 5 seconds', 'demo-forward');
+			$items['demo-take-control'] = $act('Take control and record', 'demo-take-control');
+			$items['demo-stop'] = $act('Stop playback', 'demo-stop');
+			$items['screenshot'] = $this->screenshotRow($session);
+			$items['options'] = ['label' => 'Options', 'children' => $this->optionsItems($session)];
+			$items['leave'] = ['label' => 'Leave', 'children' => $this->leaveItems(null)];
+
 			return $items;
 		}
-		$demos = $session->demo->recording ? ['demo-stop'=>$act('Stop recording','demo-stop')]
-			: ['demo-record'=>$act('Record run','demo-record')];
-		if(!$session->demo->recording && $session->demo->count()) $demos['demo-play'] = $act('Play last demo','demo-play');
-		if(!$session->demo->recording && $session->demoStatus()['alternate']) $demos['swap']=$act('Switch takes','demo-swap');
-		$items['demos'] = ['label'=>'Demos','children'=>$demos];
-		if($session->mode !== 'fly' && ($session->race->state !== 'idle' || $session->cpuRace())) $items['race'] = $act('Restart race', 'race-reset');
 
-		if($session->mode === 'fly')
+		// What the player is doing now comes first, so ending or restarting it is one step away.
+		if($session->demo->recording) $items['demo-stop'] = $act('Stop recording', 'demo-stop');
+		if($session->mode !== 'fly' && ($session->race->state !== 'idle' || $session->cpuRace()))
+			$items['race'] = $act('Restart race', 'race-reset');
+		if($session->cpuRace()) $items['cpu-race'] = $this->guarded($act('End CPU race', 'cpu-race'), $lost);
+		if($session->watchingDriver()) $items['cpu-demo'] = $act('Stop CPU demo', 'cpu-demo');
+		if($session->watchingJourney()) $items['journey-cpu'] = $act('Take the wheel', 'journey-take-wheel');
+		if($session->delivery !== null) $items['delivery'] = $act('End package run', 'delivery');
+
+		$items['activities'] = ['label' => 'Race', 'children' => $this->raceItems($session, $act, $lost)];
+		$items['vehicle'] = ['label' => 'Vehicle', 'children' => $this->vehicleItems($session, $act, $lost)];
+
+		if(!$session->demo->recording)
 		{
-			$items['car'] = $act('Drive car', 'car');
-			$items['craft'] = $act('Watercraft', 'craft');
-			$items['jet'] = $act('Fly F5', 'jet');
-		}
-		else $items['fly'] = $act('Return to flight', 'fly');
-
-		if($session->canRaceCpu() && !$session->cpuRace()) {
-			$items['cpu-difficulty'] = [
-				'label'=>'CPU difficulty', 'input'=>'select', 'options'=>array_map('ucfirst',array_keys(CircuitDriver::PACE)),
-				'get'=>fn(): string => ucfirst($session->cpuDifficulty),
-				'set'=>function(string $choice): bool {
-					$this->pending['values']['cpuDifficulty'] = strtolower($choice);
-					return true;
-				}
-			];
-		}
-		if($session->canRaceCpu() || $session->cpuRace() !== null)
-			$items['cpu-race'] = $act($session->cpuRace() ? 'End CPU race' : 'Race CPU','cpu-race');
-		if($session->watchingDriver() || $session->canWatchDriver())
-			$items['cpu-demo'] = $act($session->watchingDriver() ? 'Stop CPU demo' : 'Watch CPU racer', 'cpu-demo');
-		if($session->watchingJourney()) $items['journey-cpu']=$act('Take the wheel','journey-take-wheel');
-		elseif($session->canWatchJourney()) $items['journey-cpu']=$act('Watch journey driver','journey-cpu');
-		if(!$session->cpuRace() && !$session->watchingDriver() && !$session->watchingJourney() && in_array($session->mode, ['fly', 'car'], true)) $items['delivery'] = $act('Package run', 'delivery');
-
-		if($session->mode === 'jet')
-		{
-			$items['balloons'] = $act('Balloon practice', 'balloon-practice');
-			$items['reset-balloons'] = $act('Reset balloons', 'balloons-reset');
+			$demos = ['demo-record' => $act('Record run', 'demo-record', 'Record from here until you stop.')];
+			if($session->demo->count())
+				$demos['demo-play'] = $this->guarded($act('Play last demo', 'demo-play'), $lost);
+			if($session->demoStatus()['alternate']) $demos['swap'] = $act('Switch takes', 'demo-swap');
+			$items['demos'] = ['label' => 'Demos', 'children' => $demos];
 		}
 
-		$items['controls'] = ['label' => 'Controls', 'text' => $this->controlsPage($session)];
-		$items['audio'] = ['label' => 'Audio', 'children' => $this->audioItems()];
-		$items['settings'] = ['label' => 'Settings', 'children' => $this->settingsItems($session)];
-		$items['online'] = ['label'=>'Online racing','callback'=>function(): void {
-			($this->page)('online');
-			$this->close(true);
-		}];
+		$items['options'] = ['label' => 'Options', 'children' => $this->optionsItems($session)];
+		$items['screenshot'] = $this->screenshotRow($session);
 		$items['lab'] = [
 			'label' => 'Landscape Lab'
+			, 'subtext' => 'Shape the land. The world waits.'
 			, 'callback' => function(): void {
 				($this->page)('lab');
 				$this->close(true);
 			}
 		];
-		if($this->mainMenu !== null) $items['main-menu'] = [
-			'label' => 'Main menu'
-			, 'children' => [
-				// Choosing it here confirms it, as Quit does.
-				'leave' => [
-					'label' => 'Main menu'
-					, 'subtext' => 'The race in progress ends.'
-					, 'callback' => function(): void {
-						$this->close();
-						($this->mainMenu)();
-					}
-				]
-			]
-		];
-		$items['quit'] = [
-			'label' => 'Quit to examples'
-			, 'children' => [
-				// Choosing Quit here confirms it. The page adds Back below, which keeps playing.
-				'leave' => [
-					'label' => 'Quit'
-					, 'subtext' => 'Unsaved landscape edits are lost.'
-					, 'callback' => fn() => ($this->page)('quit')
-				]
-			]
-		];
+		$items['leave'] = ['label' => 'Leave', 'children' => $this->leaveItems($lost)];
 
 		return $items;
+	}
+
+	/**
+	 * The screenshot row: a page that hides the menu and the Lab and holds the scene.
+	 * @param Session $session The running sandbox, read for the input device in use.
+	 * @return array An empty page. The whole canvas is its Back row.
+	 */
+	private function screenshotRow(Session $session): array
+	{
+		return [
+			'label' => self::SCREENSHOT
+			// One line fits under the rows, so name only the way back for the device in use.
+			, 'subtext' => 'Hides the menu and the Lab. ' . match($session->inputTheme)
+			{
+				'touch' => 'Tap to return.',
+				'keyboard' => 'Esc or click returns.',
+				default => '❶ returns.',
+			}
+			, 'children' => []
+		];
+	}
+
+	/**
+	 * Races and practice that can start from here, with the CPU's field, and online racing.
+	 * @param Session $session The running sandbox.
+	 * @param \Closure $act Makes a row that sends one session action and closes the menu.
+	 * @param ?string $lost What cutting the current run short would cost, from atStake().
+	 * @return array<string, array> The Race page's rows.
+	 */
+	private function raceItems(Session $session, \Closure $act, ?string $lost): array
+	{
+		$rows = [];
+		$value = function(string $name, mixed $value): bool {
+			$this->pending['values'][$name] = $value;
+			return true;
+		};
+
+		if($session->canRaceCpu() && !$session->cpuRace())
+		{
+			$rows['cpu-race'] = $act('Race CPU', 'cpu-race', 'Race computer drivers round this circuit.');
+			$rows['cpu-rivals'] = [
+				'label' => 'CPU rivals'
+				, 'input' => 'number'
+				, 'subType' => 'range'
+				, 'min' => 1
+				, 'max' => Session::MAX_RIVALS
+				, 'step' => 1
+				, 'valueAlign' => 'right'
+				, 'subtext' => 'How many computer drivers start.'
+				, 'get' => fn(): int => $session->cpuRivals
+				, 'set' => fn(float $count): bool => $value('cpuRivals', (int)round($count))
+			];
+			$rows['cpu-difficulty'] = [
+				'label' => 'CPU difficulty'
+				, 'input' => 'select'
+				, 'options' => array_map('ucfirst', array_keys(CircuitDriver::PACE))
+				, 'subtext' => 'How hard the computer drivers push.'
+				, 'get' => fn(): string => ucfirst($session->cpuDifficulty)
+				, 'set' => fn(string $choice): bool => $value('cpuDifficulty', strtolower($choice))
+			];
+		}
+
+		if($session->canWatchDriver() && !$session->watchingDriver())
+			$rows['cpu-demo'] = $this->guarded($act('Watch CPU racer', 'cpu-demo', 'A computer driver laps while you watch.'), $lost);
+		if($session->canWatchJourney() && !$session->watchingJourney())
+			$rows['journey-cpu'] = $this->guarded($act('Watch journey driver', 'journey-cpu'), $lost);
+		if($session->delivery === null && !$session->cpuRace() && !$session->watchingDriver() && !$session->watchingJourney()
+			&& in_array($session->mode, ['fly', 'car'], true))
+			$rows['delivery'] = $this->guarded($act('Package run', 'delivery'), $lost);
+
+		if($session->mode === 'jet')
+		{
+			$rows['balloons'] = $act('Balloon practice', 'balloon-practice');
+			$rows['reset-balloons'] = $act('Reset balloons', 'balloons-reset');
+		}
+
+		$rows['online'] = [
+			'label' => 'Online racing'
+			, 'subtext' => 'Race another driver through the lobby.'
+			, 'callback' => function(): void {
+				($this->page)('online');
+				$this->close(true);
+			}
+		];
+
+		return $rows;
+	}
+
+	/**
+	 * Every vehicle but the one in use, and free flight from any of them.
+	 * @param Session $session The running sandbox.
+	 * @param \Closure $act Makes a row that sends one session action and closes the menu.
+	 * @param ?string $lost What cutting the current run short would cost, from atStake().
+	 * @return array<string, array> The Vehicle page's rows.
+	 */
+	private function vehicleItems(Session $session, \Closure $act, ?string $lost): array
+	{
+		$rows = [];
+
+		foreach(['car' => 'Drive car', 'craft' => 'Watercraft', 'jet' => 'Fly F5', 'fly' => 'Free flight'] as $mode => $label)
+		if($mode !== $session->mode) $rows[$mode] = $this->guarded($act($label, $mode), $lost);
+
+		return $rows;
+	}
+
+	/**
+	 * Ways out: the main menu when there is one, and the examples page.
+	 * @param ?string $lost What leaving would cost the current run, from atStake().
+	 * @return array<string, array> The Leave page's rows. Choosing one here confirms it. Back keeps playing.
+	 */
+	private function leaveItems(?string $lost): array
+	{
+		$rows = [];
+
+		if($this->mainMenu !== null) $rows['main-menu'] = [
+			'label' => 'Main menu'
+			, 'subtext' => $lost ?? 'Choose a race, a journey or the lobby.'
+			, 'callback' => function(): void {
+				$this->close();
+				($this->mainMenu)();
+			}
+		];
+
+		$rows['quit'] = [
+			'label' => 'Quit to examples'
+			, 'subtext' => 'Unsaved landscape edits are lost.'
+			, 'callback' => fn() => ($this->page)('quit')
+		];
+
+		return $rows;
+	}
+
+	/**
+	 * Tell what leaving the current run would cost.
+	 * @param Session $session The running sandbox.
+	 * @return ?string A sentence for a confirmation, or null when nothing is under way.
+	 */
+	private function atStake(Session $session): ?string
+	{
+		return match(true)
+		{
+			// A CPU race counts from the grid: its race stays idle until the player crosses the start line.
+			$session->race->state === 'running'
+				|| ($session->race->state === 'idle' && $session->cpuRace() !== null) => 'This abandons the race in progress.',
+			$session->delivery !== null => 'This ends the package run.',
+			default => null,
+		};
+	}
+
+	/**
+	 * Ask before a row that would cut a run short, and act at once otherwise.
+	 * @param array $row The row as it acts.
+	 * @param ?string $lost What it would cost, from atStake(), or null when nothing would be lost.
+	 * @return array The row itself, or a page whose one row confirms it. The menu adds Back below.
+	 */
+	private function guarded(array $row, ?string $lost): array
+	{
+		if($lost === null) return $row;
+
+		return ['label' => $row['label'], 'children' => ['confirm' => ['subtext' => $lost] + $row]];
 	}
 
 	/**
@@ -271,7 +383,7 @@ final class SandboxMenu
 	}
 
 	/**
-	 * Audio rows: the track, then a level for music, the engine, the tires and everything.
+	 * Audio rows: the level for everything, the track, then a level for music, the engine, the tires and thunder.
 	 * @return array<string, array> Rows reading and writing the page's audio settings.
 	 */
 	private function audioItems(): array
@@ -291,7 +403,8 @@ final class SandboxMenu
 		];
 
 		return [
-			'track' => [
+			'master' => $level('master', 'Master level', 'Everything together.')
+			, 'track' => [
 				'label' => 'Music'
 				, 'input' => 'select'
 				, 'options' => $tracks
@@ -303,16 +416,15 @@ final class SandboxMenu
 			, 'engine' => $level('engine', 'Engine level', 'The car\'s flat twelve.')
 			, 'tires' => $level('tires', 'Tire level', 'Squeal and scrub.')
 			, 'thunder' => $level('thunder', 'Thunder level', 'After each lightning strike.')
-			, 'master' => $level('master', 'Master level', 'Everything together.')
 		];
 	}
 
 	/**
-	 * Settings rows that live in the session: headlights, jet handling, pitch, flight speed and grass detail.
+	 * Options: the audio page and the controls, then the car's, the F5's and free flight's settings, then the picture.
 	 * @param Session $session The running sandbox, read for current values.
-	 * @return array<string, array> Rows whose changes reach the session as input values.
+	 * @return array<string, array> Rows whose changes reach the session as input values, and the page's fullscreen.
 	 */
-	private function settingsItems(Session $session): array
+	private function optionsItems(Session $session): array
 	{
 		$set = function(string $name, mixed $value): bool {
 			$this->pending['values'][$name] = $value;
@@ -320,7 +432,9 @@ final class SandboxMenu
 		};
 
 		return [
-			'headlights' => [
+			'audio' => ['label' => 'Audio', 'children' => $this->audioItems()]
+			, 'controls' => ['label' => 'Controls', 'text' => $this->controlsPage($session)]
+			, 'headlights' => [
 				'label' => 'Car headlights'
 				, 'input' => 'select'
 				, 'options' => ['Auto', 'On', 'Off']
@@ -344,7 +458,7 @@ final class SandboxMenu
 				, 'set' => fn(bool $value): bool => $set('invertPitch', $value)
 			]
 			, 'speed' => [
-				'label' => 'Flight speed · kts'
+				'label' => 'Flight speed (kts)'
 				, 'input' => 'number'
 				, 'subType' => 'range'
 				, 'min' => 10
@@ -359,9 +473,24 @@ final class SandboxMenu
 				'label' => 'Grass detail'
 				, 'input' => 'select'
 				, 'options' => self::GRASS
-				, 'subtext' => 'Standing grass around you. High traces finer blades.'
+				, 'subtext' => 'Grass near you. High traces finer blades.'
 				, 'get' => fn(): string => self::GRASS[(int)round($session->settings['grass'])]
 				, 'set' => fn(string $value): bool => $set('grass', (float)array_search($value, self::GRASS, true))
+			]
+			, 'quality' => [
+				'label' => 'Rendering detail'
+				, 'input' => 'select'
+				, 'options' => array_values(self::QUALITY)
+				, 'subtext' => 'Economical draws less to keep the frame rate.'
+				, 'get' => fn(): string => self::QUALITY[(string)(float)$session->settings['quality']] ?? 'Balanced'
+				, 'set' => fn(string $value): bool => $set('quality', (float)array_search($value, self::QUALITY, true))
+			]
+			, 'fullscreen' => [
+				'label' => 'Fullscreen'
+				, 'input' => 'output'
+				, 'disabled' => ($this->page)('fullscreen-state') === 'Unavailable'
+				, 'get' => fn(): string => (string)($this->page)('fullscreen-state')
+				, 'callback' => fn() => ($this->page)('fullscreen')
 			]
 		];
 	}

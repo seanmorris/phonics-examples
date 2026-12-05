@@ -2645,10 +2645,16 @@ input($paused, ['actions' => ['menu']]);
 expect($paused->menuRequested && !$paused->menu && !$paused->paused, 'Escape or Start asks for the menu');
 $pauseMenu->open($paused);
 $rows = array_keys($pauseMenu->menu->rows());
-expect($paused->menu && $paused->paused && $paused->status()['menu'] === true && $rows[0] === 'resume'
-	&& array_intersect(['car', 'craft', 'jet', 'delivery'], $rows) === ['car', 'craft', 'jet', 'delivery']
-	&& !in_array('fly', $rows, true) && !in_array('race', $rows, true) && array_slice($rows, -6) === ['controls', 'audio', 'settings', 'online', 'lab', 'quit'],
-	'In free flight the menu offers the vehicles and a package run, then controls, audio, settings, online racing, the Lab and Quit');
+expect($paused->menu && $paused->paused && $paused->status()['menu'] === true
+	&& $rows === ['resume', 'activities', 'vehicle', 'demos', 'options', 'screenshot', 'lab', 'leave'],
+	'In free flight the top page is Resume, then Race, Vehicle, Demos, Options, the screenshot view, the Lab and Leave');
+$top = $pauseMenu->items($paused);
+expect(array_keys($top['vehicle']['children']) === ['car', 'craft', 'jet']
+	&& isset($top['activities']['children']['delivery']) && array_key_last($top['activities']['children']) === 'online'
+	&& array_key_first($top['options']['children']['audio']['children']) === 'master',
+	'Free flight offers each vehicle, a package run and online racing, and Audio leads with the master level');
+$pauseMenu->menu->select('options');
+$pauseMenu->menu->activate();
 $pauseMenu->menu->press('fullscreen');
 $pauseMenu->menu->refresh();
 expect($pauseMenu->menu->value('fullscreen') === 'On' && $pauseMenu->menu->isOpen && $paused->paused,
@@ -2656,9 +2662,12 @@ expect($pauseMenu->menu->value('fullscreen') === 'On' && $pauseMenu->menu->isOpe
 $fullscreen = 'Off';
 $pauseMenu->menu->refresh();
 expect($pauseMenu->menu->value('fullscreen') === 'Off', 'A browser exit updates the open menu');
+$pauseMenu->menu->back();
 $paused->demo->playhead = 0.;
 $fullscreen = 'Unavailable';
-expect($pauseMenu->items($paused)['fullscreen']['disabled'], 'The playback menu disables fullscreen when the browser disallows it');
+$playback = $pauseMenu->items($paused);
+expect($playback['options']['children']['fullscreen']['disabled'] && isset($playback['screenshot'], $playback['leave']),
+	'The playback menu keeps the screenshot view, options and Leave, and disables fullscreen when the browser disallows it');
 $fullscreen = 'Off';
 $paused->demo->playhead = null;
 $pauseMenu->menu->press('screenshot');
@@ -2670,9 +2679,49 @@ $pauseMenu->menu->back();
 expect(!$pauseMenu->screenshotView() && $paused->paused && $pauseMenu->menu->selected === 'screenshot',
 	'Leaving the screenshot returns to the same pause-menu row');
 $paused->mode = 'jet';
-$jetRows = array_keys($pauseMenu->items($paused));
-expect(in_array('fly', $jetRows, true) && in_array('balloons', $jetRows, true) && !in_array('car', $jetRows, true)
-	&& !in_array('delivery', $jetRows, true), 'In the F5 the menu returns to flight and offers balloon practice');
+$jetMenu = $pauseMenu->items($paused);
+expect(array_keys($jetMenu['vehicle']['children']) === ['car', 'craft', 'fly'] && isset($jetMenu['activities']['children']['balloons'])
+	&& !isset($jetMenu['activities']['children']['delivery']), 'In the F5 the vehicles include free flight and the races include balloon practice');
+// Rows that would cut a race short ask first and say what is lost. With nothing under way they act at once.
+$pauseMenu->mainMenu = static fn() => null;
+$calm = $pauseMenu->items($paused);
+$paused->race->state = 'running';
+$racing = $pauseMenu->items($paused);
+$paused->race->state = 'idle';
+$pauseMenu->mainMenu = null;
+expect(isset($calm['vehicle']['children']['fly']['callback']) && !isset($calm['race'])
+	&& $calm['leave']['children']['main-menu']['subtext'] === 'Choose a race, a journey or the lobby.'
+	&& array_slice(array_keys($racing), 0, 2) === ['resume', 'race']
+	&& array_keys($racing['vehicle']['children']['fly']['children']) === ['confirm']
+	&& isset($racing['vehicle']['children']['fly']['children']['confirm']['callback'])
+	&& $racing['vehicle']['children']['fly']['children']['confirm']['subtext'] === 'This abandons the race in progress.'
+	&& $racing['leave']['children']['main-menu']['subtext'] === 'This abandons the race in progress.',
+	'A race in progress puts Restart race on top, and leaving it asks first and says the race is abandoned');
+// Each description gets one line under the rows. At the menu's full size that is 788 pixels at scale 2.
+$menuFont = new Phonics\Render\BitmapFont(new Phonics\Tiled\Loader, Phonics\Asset\Resource::framework('resources/font.tsj'),
+	[Phonics\Asset\Resource::framework('resources/buttons.tsj')]);
+$descriptions = [];
+$describe = function(array $items) use (&$describe, &$descriptions): void {
+	foreach($items as $row) {
+		if(($row['subtext'] ?? '') !== '') $descriptions[] = $row['subtext'];
+		if(isset($row['children'])) $describe($row['children']);
+	}
+};
+$pauseMenu->mainMenu = static fn() => null;
+$themeBefore = $paused->inputTheme;
+foreach(['keyboard', 'xbox', 'touch'] as $theme)
+foreach(['idle', 'running'] as $state)
+{
+	$paused->inputTheme = $theme;
+	$paused->race->state = $state;
+	$describe($pauseMenu->items($paused));
+}
+$paused->race->state = 'idle';
+$paused->inputTheme = $themeBefore;
+$pauseMenu->mainMenu = null;
+$menuFont->theme = 'keyboard';
+$tooWide = array_filter(array_unique($descriptions), static fn(string $text): bool => $menuFont->measure($text, 2)['width'] > 788);
+expect(count($descriptions) > 10 && $tooWide === [], 'Every pause-menu description fits on its one line: ' . implode(' | ', $tooWide));
 $paused->mode = 'fly';
 $controls = $pauseMenu->controlsPage($paused);
 expect($controls[0] === ['heading' => 'Free flight'] && in_array(['name' => 'Fly', 'value' => '⬲'], $controls, true)
@@ -2686,17 +2735,18 @@ expect($pauseMenu->withPad($pageButtons, [7=>1]) === ['pageUp'=>0, 'pageDown'=>1
 	&& $pauseMenu->withPad($pageButtons, [8=>1]) === ['pageUp'=>1, 'pageDown'=>0]
 	&& $pauseMenu->withPad($pageButtons, []) === $pageButtons, 'Track changes consume only the matching menu shoulder');
 $paused->inputTheme = 'keyboard';
-$pauseMenu->menu->select('settings');
+$pauseMenu->menu->select('options');
 $pauseMenu->menu->activate();
 $pauseMenu->menu->setValue('headlights', 'On');
 $pauseMenu->menu->setValue('jetControls', 'Expert');
 $pauseMenu->menu->setValue('invertPitch', true);
 $pauseMenu->menu->setValue('speed', 250);
+$pauseMenu->menu->setValue('quality', 'Economical');
 input($paused, $pauseMenu->takePending());
 expect($paused->headlights === 'on' && $paused->jetControls === 'expert' && $paused->invertPitch
-	&& abs($paused->settings['speed'] - 250 * TerrainSandbox\DisplayUnits::KNOT) < 1e-9 && $pauseMenu->takePending() === [],
-	'Settings reach the session as values, with flight speed set in knots');
-$pauseMenu->menu->back();
+	&& abs($paused->settings['speed'] - 250 * TerrainSandbox\DisplayUnits::KNOT) < 1e-9 && $paused->settings['quality'] === .5
+	&& $pauseMenu->takePending() === [],
+	'Options reach the session as values, with flight speed set in knots and the Lab\'s rendering detail');
 $pauseMenu->menu->select('audio');
 $pauseMenu->menu->activate();
 $pauseMenu->menu->setValue('track', 'Drive');
@@ -2705,28 +2755,33 @@ expect($audio['track'] === 'Drive' && $audio['engine'] == 55 && $pauseMenu->menu
 	&& $pauseMenu->menu->value('thunder') === 100,
 	'Audio rows read and set the page\'s levels and track');
 $pauseMenu->menu->back();
+$pauseMenu->menu->back();
 $pauseMenu->menu->select('lab');
 $pauseMenu->menu->activate();
 expect($pageCommands === ['fullscreen', 'lab'] && $pauseMenu->finish($paused) && !$paused->menu && $paused->paused,
 	'The Landscape Lab row opens the editor and leaves the world frozen');
 $pauseMenu->open($paused);
 expect($pauseMenu->menu->selected === 'resume', 'Opening the menu again starts on Resume');
+$pauseMenu->menu->select('vehicle');
+$pauseMenu->menu->activate();
 $pauseMenu->menu->select('car');
 $pauseMenu->menu->activate();
 expect($pauseMenu->finish($paused) && !$paused->paused && $pauseMenu->takePending() === ['actions' => ['car']],
 	'A vehicle row closes the menu and boards through the session');
 $pauseMenu->open($paused);
-$pauseMenu->menu->select('quit');
-$pauseMenu->menu->activate();
-expect(array_keys($pauseMenu->menu->rows()) === ['leave', '@back'] && $pauseMenu->menu->selected === 'leave',
-	'Quit asks first, with Quit selected and Back below');
 $pauseMenu->menu->select('leave');
+$pauseMenu->menu->activate();
+expect(array_keys($pauseMenu->menu->rows()) === ['quit', '@back'] && $pauseMenu->menu->selected === 'quit',
+	'Leave asks first, with Quit selected and Back below');
+$pauseMenu->menu->select('quit');
 $pauseMenu->menu->activate();
 expect($pageCommands === ['fullscreen', 'lab', 'quit'], 'Quit leaves for the examples');
 $pauseMenu->menu->back();
 $pauseMenu->menu->back();
 expect($pauseMenu->finish($paused) && !$paused->menu && !$paused->paused, 'Back from the top page resumes');
 $pauseMenu->open($paused);
+$pauseMenu->menu->select('activities');
+$pauseMenu->menu->activate();
 $pauseMenu->menu->select('online');
 $pauseMenu->menu->activate();
 expect($pauseMenu->finish($paused) && !$paused->menu && $paused->paused && end($pageCommands) === 'online',

@@ -5513,9 +5513,10 @@ test('fullscreen toggles the entire sandbox from the pause menu and keeps play p
 	const row = async() => (await status(page)).menuRow?.id;
 	await expect.poll(row).toBe('resume');
 
-	for(const id of ['screenshot', 'fullscreen'])
+	// Fullscreen is the last option before Back: Down to Options, Enter, End, then Up.
+	for(const [name, id] of [['ArrowDown', 'options'], ['Enter', 'audio'], ['End', '@back'], ['ArrowUp', 'fullscreen']])
 	{
-		await page.keyboard.down('ArrowDown');
+		await page.keyboard.down(name);
 
 		await page.waitForFunction(selected => {
 			const view = document.querySelector('canvas[data-terrain-sandbox]');
@@ -5524,8 +5525,8 @@ test('fullscreen toggles the entire sandbox from the pause menu and keeps play p
 		}, id
 		);
 
-		await page.keyboard.up('ArrowDown');
-		// SDL polls held buttons each frame. Let it observe the release before pressing Down again.
+		await page.keyboard.up(name);
+		// SDL polls held buttons each frame. Let it observe the release before the next press.
 		await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 	}
 
@@ -5538,13 +5539,15 @@ test('fullscreen toggles the entire sandbox from the pause menu and keeps play p
 	{
 		await page.keyboard.press('Enter', {delay: 100});
 		await expect.poll(inFullscreen).toBe(active);
-		await expect(page.locator('[data-menu-live]')).toHaveText('PAUSED: Fullscreen, ' + (active ? 'On' : 'Off'));
+		await expect(page.locator('[data-menu-live]')).toHaveText('Options: Fullscreen, ' + (active ? 'On' : 'Off'));
 		await expect(labButton).toHaveAttribute('aria-pressed', String(active));
 
 		expect(await row()).toBe('fullscreen');
 		expect((await status(page)).time).toBe(frozen);
 	}
 
+	await page.keyboard.press('Escape');
+	await expect.poll(row).toBe('options');
 	await page.keyboard.press('Escape');
 	await expect.poll(async() => (await status(page)).paused).toBe(false);
 });
@@ -5652,10 +5655,10 @@ test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts 
 	await expect(dial).toBeVisible();
 	await expect(map).toBeVisible();
 
-	// The D-pad moves the selection, and Start closes the menu.
+	// The D-pad moves the selection, wrapping from Resume to the foot of the page, and Start closes the menu.
 	await pad(9, 'state.menu === arg', true);
 	await idle();
-	await pad(13, 'state.menuRow?.id === arg', 'screenshot');
+	await pad(12, 'state.menuRow?.id === arg', 'screenshot');
 	const menuPicture = await view.screenshot();
 	await pad(0, 'state.screenshotView === arg', true);
 	const frozen = await status(page);
@@ -5705,12 +5708,15 @@ test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts 
 	await until('state.menu === arg', true);
 	await view.focus();
 
-	// End jumps to Quit at the foot of the page, and Up walks back to Settings.
-	await key('End', 'quit');
+	// End jumps to Leave at the foot of the page, and Up walks back to Options.
+	// Its settings end in rendering detail and fullscreen.
+	await key('End', 'leave');
 	await key('ArrowUp', 'lab');
-	await key('ArrowUp', 'settings');
-	await key('Enter', 'headlights');
+	await key('ArrowUp', 'options');
+	await key('Enter', 'audio');
 	await key('End', '@back');
+	await key('ArrowUp', 'fullscreen');
+	await key('ArrowUp', 'quality');
 	await key('ArrowUp', 'grass');
 
 	// Grass detail starts off in tests. Right raises it, and the session reports the new level.
@@ -5728,9 +5734,9 @@ test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts 
 	await expect(page.locator('[data-value="speed"]')).toHaveValue(String(Math.round(knots)));
 
 	// The menu can audition a song while the simulation is paused. Both surfaces share transport and volume.
-	await key('Escape', 'settings');
 	await key('ArrowUp', 'audio');
-	await key('Enter', 'track');
+	await key('Enter', 'master');
+	await key('ArrowDown', 'track');
 	const pauseMusic = page.locator('[data-music-pause]');
 	await expect(pauseMusic).toHaveAttribute('aria-pressed', 'true');
 
@@ -5778,18 +5784,19 @@ test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts 
 
 	// The Landscape Lab row closes the menu, keeps the world frozen and opens the editor.
 	await key('Escape', 'audio');
-	await key('End', 'quit');
+	await key('Escape', 'options');
+	await key('End', 'leave');
 	await key('ArrowUp', 'lab');
 	await toggle('Enter', false);
 	expect((await status(page)).paused).toBe(true);
 	await expect(page.locator('.terrain-panel')).toHaveAttribute('open', '');
 	expect(errors).toEqual([]);
 
-	// Quit asks first, then leaves for the examples index.
+	// Leave asks first, then Quit leaves for the examples index.
 	await view.focus();
 	await toggle('Escape', true);
-	await key('ArrowUp', 'quit');
-	await key('Enter', 'leave');
+	await key('ArrowUp', 'leave');
+	await key('Enter', 'quit');
 	await page.keyboard.down('Enter');
 	await page.waitForURL(url => !url.pathname.includes('terrain-sandbox'), {timeout: slow(30_000)});
 	expect(new URL(page.url()).pathname).toBe('/');

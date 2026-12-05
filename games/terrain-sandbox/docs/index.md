@@ -213,7 +213,7 @@ The smoke rises about 361 ft. The HUD shows yards to the pickup or depot and kee
 
 Select **Watercraft**, press **B**, or press right on a gamepad's D-pad to find nearby water deep enough for the craft. Use **W/S** or the triggers for throttle and reverse, and **A/D** or the left stick to steer. The right stick looks around the craft. The speedometer in the lower right shows your speed in mph. Hold full throttle on open water to pass 90 mph. The craft responds to the same large waves shown by the renderer and leaves local wake disturbances.
 
-Select **Return to flight**, or press **F**, to explore and edit again. The craft is an arcade physics demonstration, not a complete racing game.
+Choose **Vehicle → Free flight** in the pause menu, or press **F**, to explore and edit again. The craft is an arcade physics demonstration, not a complete racing game.
 
 ## Race through gates
 
@@ -347,21 +347,27 @@ Add `?menu` to the sandbox's address to open on the Cruisin PHP title screen. Pr
 
 Move with the arrow keys or **W/S**, the D-pad or the left stick. Left and right change the car, track, laps and rival. Choose with **Enter**, **Space** or the lowest face button, and go back with **Escape** or the right face button. You can also point at a row and click or tap it. Clicking either end of a selector changes its value. The hints along the bottom show keys or pad buttons, whichever you used last.
 
-Opened this way, the pause menu gains a **Main menu** row, which asks first because it ends the race in progress.
+Opened this way, the pause menu's **Leave** page gains a **Main menu** row. It says when a race in progress would be abandoned.
 
 ## Pause menu
 
 Press **Escape**, press **Start** on a gamepad, or choose **Pause menu** in the Lab’s **Settings** area to open the pause menu. The world freezes and the Lab stays as you left it. Editing a Lab control returns you to the editor with the world still paused. Choose **Resume**, or press Escape, Start or **B** again, to carry on. Choose **Screenshot view** to hide the pause menu and Landscape Lab. The scene stays frozen with its usual HUD, including vehicle instruments and race guidance. Take a screenshot with your usual shortcut. Press **Escape** or **B**, or tap the scene, to return to the pause menu. **Start** resumes play directly.
 
-The menu also offers these actions:
+Below **Resume**, the top page lists what you are doing now, such as **Restart race**, **End CPU race**, **Stop recording** or **End package run**. The pages below it hold everything else:
 
-- In free flight: **Drive car**, **Watercraft**, **Fly F5** and **Package run**. In a vehicle: **Return to flight**, plus **Restart race** during a race, and **Balloon practice** and **Reset balloons** in the F5.
-- **Fullscreen** switches the whole sandbox between fullscreen and windowed play while the game stays paused. This also works during demo playback.
-- **Controls** lists the buttons for what you are doing, drawn for the keyboard or gamepad you used last.
-- In **Audio**, choosing a song from the Landscape Lab playlist starts it while the menu is open. The next song follows it in playlist order. **Off** pauses the soundtrack. The menu and the Lab share your saved volume and playback choice. The **Master** level controls the music, engine, tires and projectile bursts together. The direct burst sounds with the flash. In **Landscape Lab → Explore**, enable **Delay direct burst sound by distance** to hear it travel at the speed of sound. The browser remembers this choice. In a canyon, nearby walls can send back up to three darker echoes. Their timing and stereo direction depend on the burst location and the camera. The car’s exhaust repeats the same pressure pulse through a short resonant pipe, following engine RPM.
-- **Settings** sets the car headlights, jet handling, pitch direction, flight speed in knots and **Grass detail**. Grass, rice and heath stand up from the ground near you on landscapes that grow them. It reaches about 360 ft at the default surface quality and grows up to the edge of a road's pavement. On a journey each landscape brings its own grass, and the grasses merge where the landscapes meet. **High** traces each blade more finely, **Low** costs less and **Off** leaves the ground flat. Your choice is remembered in this browser.
+- **Race** starts what this place offers: **Race CPU** with the number of **CPU rivals** and their **CPU difficulty** on a dry circuit, **Watch CPU racer**, **Watch journey driver**, **Package run**, and **Balloon practice** and **Reset balloons** in the F5. **Online racing** opens the race lobby.
+- **Vehicle** switches to the car, the watercraft, the F5 or free flight, from any of them.
+- **Demos** records and replays a run. See below.
+- **Options** holds **Audio**, **Controls**, the car's headlights, jet handling, pitch direction, flight speed in knots, **Grass detail**, **Rendering detail** and **Fullscreen**.
+  - In **Audio**, the **Master** level controls the music, engine, tires and projectile bursts together. Choosing a song from the Landscape Lab playlist starts it while the menu is open. The next song follows it in playlist order. **Off** pauses the soundtrack. The menu and the Lab share your saved volume and playback choice. The direct burst sounds with the flash. In **Landscape Lab → Explore**, enable **Delay direct burst sound by distance** to hear it travel at the speed of sound. The browser remembers this choice. In a canyon, nearby walls can send back up to three darker echoes. Their timing and stereo direction depend on the burst location and the camera. The car’s exhaust repeats the same pressure pulse through a short resonant pipe, following engine RPM.
+  - **Controls** lists the buttons for what you are doing, drawn for the keyboard or gamepad you used last.
+  - **Grass detail**: grass, rice and heath stand up from the ground near you on landscapes that grow them. It reaches about 360 ft at the default surface quality and grows up to the edge of a road's pavement. On a journey each landscape brings its own grass, and the grasses merge where the landscapes meet. **High** traces each blade more finely, **Low** costs less and **Off** leaves the ground flat. Your choice is remembered in this browser.
+  - **Rendering detail** is the Lab's setting of the same name. **Economical** draws less to keep the frame rate up.
+  - **Fullscreen** switches the whole sandbox between fullscreen and windowed play while the game stays paused. This also works during demo playback.
 - **Landscape Lab** closes the menu and opens the editor with the world still frozen.
-- **Quit to examples** asks first, because unsaved landscape edits are lost.
+- **Leave** holds **Quit to examples**, which loses unsaved landscape edits, and **Main menu** when the game opened with one.
+
+During a race or a package run, any row that would cut it short opens a page that says so. Choose the row again to go ahead, or **Back** to keep playing.
 
 Use the arrow keys or **W/S**, the D-pad or the left stick to move, and **Enter**, **Space** or **A** to choose. You can also click or tap a row.
 
