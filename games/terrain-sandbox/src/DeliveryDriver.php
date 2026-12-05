@@ -24,8 +24,13 @@ final class DeliveryDriver
 	private bool $needsGround = true, $routeFound = false;
 	public string $status = 'Waiting for a package';
 
+	public function routeFailed(): bool
+	{
+		return $this->goal!==null && $this->survey===null && !$this->line && !$this->runout;
+	}
+
 	/** Bound cooperative survey work per simulation tick as well as by wall time. */
-	public function __construct(private readonly int $surveyStepsPerTick=96)
+	public function __construct(private readonly int $surveyStepsPerTick=96, private readonly bool $competitive=false)
 	{
 		if($surveyStepsPerTick<1) throw new \InvalidArgumentException('A survey needs at least one step per tick.');
 	}
@@ -91,7 +96,12 @@ final class DeliveryDriver
 				$vertical=$crest>=0. ? $crest/($open ? 10.5 : 5.) : -$crest/48.;
 				$lateral=max(3.,($exit===null ? 7. : 9.8)-12.*$bank);
 				$squared=min($squared,1./max(1.e-8,$bend/$lateral+$vertical));
-				if($crest>0. && $bank<.12 && $bend<.004 && $squared<(self::TOP_SPEED-2.)**2) {
+				// A shallow rolling straight can be driven through a succession of small hops.
+				// Reserve the detailed touchdown and braking profile near the box, steep banks and corners.
+				$rolling=$this->competitive && $open && abs($rising)<.24 && abs($leaving)<.24
+					&& $this->rollingStraight($samples,$i,$ax,$az,$back);
+				if($rolling) $squared=min(self::TOP_SPEED**2,$lateral/max(.0001,$bend));
+				elseif($crest>0. && $bank<.12 && $bend<.004 && $squared<(self::TOP_SPEED-2.)**2) {
 					$fast=min(self::TOP_SPEED,sqrt($lateral/max(.0001,$bend)),2.5*sqrt($squared));
 					$slow=sqrt($squared);
 					// Check successively longer hops. Stop at the first speed with an unsafe landing.
@@ -104,7 +114,7 @@ final class DeliveryDriver
 					}
 				}
 				// A rapid change in camber spins the chassis just before the tires unload.
-				if($crest*$squared>7.) {
+				if(!$rolling && $crest*$squared>7.) {
 					$twist=max(abs($crossSlope-$samples[$i-1][3])/$back,abs($samples[$i+1][3]-$crossSlope)/$span);
 					if($twist>.004) $squared=min($squared,(.47/$twist)**2);
 				}
@@ -119,6 +129,24 @@ final class DeliveryDriver
 			if($this->line[$j][2]**2 <= $squared) break;
 			$this->line[$j][2]=sqrt($squared);
 		}
+	}
+
+	private function rollingStraight(array &$samples,int $i,float $ax,float $az,float $back): bool
+	{
+		[$x,$z,$h]=$samples[$i];
+		$dx=($x-$ax)/$back; $dz=($z-$az)/$back;
+		// Keep enough room to touch down before the scoring cylinder.
+		if(hypot($x-$this->goal['x'],$z-$this->goal['z'])<200.) return false;
+		$along=0.; $last=min(count($samples)-1,$i+self::FLIGHT_SAMPLES);
+		for($j=$i+1;$j<=$last;$j++) {
+			[$px,$pz,$height,$bank]=$samples[$j];
+			$next=($px-$x)*$dx+($pz-$z)*$dz;
+			if($next<=$along || abs(($px-$x)*$dz-($pz-$z)*$dx)>1.5 || abs($bank)>.18
+				|| abs($height-$h)>.24*($next-$along)) return false;
+			if($next>=90.) return true;
+			$h=$height; $along=$next;
+		}
+		return false;
 	}
 
 	/** Project an unsteered ballistic flight down the sampled corridor and check touchdown and runout. */
@@ -171,7 +199,14 @@ final class DeliveryDriver
 		$departure=[];
 		if($this->goal!==null) {
 			$scored=hypot($car['x']-$this->goal['x'],$car['z']-$this->goal['z'])<16.;
-			$this->runout=$scored ? array_slice($this->line,$this->at) : [];
+			$pursuing = $target !== null && $target['kind']==='rival' && ($this->line || $this->runout);
+			// Keep rolling on the verified strip while the replacement survey starts ahead.
+			if($pursuing) {
+				$old = $this->runout ?: $this->line;
+				$cursor = $this->runout ? $this->runoutAt : $this->at;
+				[, $offset] = $this->project($old,$cursor,$car['x'],$car['z']);
+				$this->runout = $offset<12.**2 ? array_slice($old,$cursor) : [];
+			} else $this->runout=$scored ? array_slice($this->line,$this->at) : [];
 			if($scored && ($target['kind']??null)==='drop' && $this->goal['kind']==='pickup') {
 				$turn=$region->exitAt($this->goal);
 				if($turn!==null) $departure=$this->continueTurn($turn);
@@ -191,7 +226,8 @@ final class DeliveryDriver
 			$dx=$target['x']-$car['x']; $dz=$target['z']-$car['z'];
 			$ahead=$dx*sin($car['yaw'])+$dz*cos($car['yaw'])>.5*hypot($dx,$dz);
 			$speed=abs($car['speed']);
-			$distance=max(12.,$ahead ? .8*$speed : $speed*$speed/(2.*self::BRAKING)+6.);
+			$lookTime=$target['kind']==='rival' ? 1.2 : .8;
+			$distance=max(12.,$ahead ? $lookTime*$speed : $speed*$speed/(2.*self::BRAKING)+6.);
 			$i=$this->runoutAt; $until=$this->runout[$i][3]+$distance;
 			while(isset($this->runout[$i+1]) && $this->runout[$i][3]<$until) $i++;
 			$this->runout=array_slice($this->runout,$this->runoutAt,$i-$this->runoutAt+1);

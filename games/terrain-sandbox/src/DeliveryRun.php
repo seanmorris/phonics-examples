@@ -110,7 +110,7 @@ final class DeliveryRun
 		$this->waitingAt = null;
 		if($this->depot === null) return null;
 		if($this->driver !== null) $this->driver = new DeliveryDriver;
-		if($this->match !== null) $this->match->driver = new DeliveryDriver;
+		if($this->match !== null) $this->match->resetDriver();
 		$this->depot['y'] = $land->height($this->depot['x'],$this->depot['z']);
 		$this->planner = $this->planner?->refitted($land,$water,$this->depot);
 		if($this->depot['y'] < $water+.12) return 'The depot is flooded. Lower the water to resume deliveries.';
@@ -191,7 +191,7 @@ final class DeliveryRun
 		$goal = null;
 		if($active) {
 			$this->planner ??= new PickupSearch($land,$water,$this->depot);
-			$goal = $this->carrying ? $match->chase($to,$land,$time) : ($match->carrying ? $this->depot : $this->pickup);
+			$goal = $match->objective($to,$this->pickup,$this->depot,$this->carrying,$land,$water,$time);
 		}
 		if(!$match->drive($this->planner,$goal,$dt,$land,$water,$posts))
 			throw new \RuntimeException('The CPU lost its last driveable ground. Delivery match ended.');

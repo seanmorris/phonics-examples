@@ -38,6 +38,26 @@ $setRound = static function(array $state,array $sites,array $human,array $cpu) u
 	$run->match->before=$run->match->now=$run->match->car->state();
 	return $run;
 };
+// With a decisive opposing lead, contest the return lane. Rejoin the pickup race if the player turns away.
+$farBox=$site('pickup',0,3000);
+$race=$setRound($matchState(0,0),[$depot,$farBox],[0,2200,0,70],[0,-700,0]);
+$human=$s->car->state(); $blue=$race->match;
+$cut=$blue->objective($human,$farBox,$depot,false,$land,-10.,1.);
+check($cut['kind']==='cutoff' && $cut['z']>12. && $cut['z']<200.,'Cut off a leading courier outside scoring range.');
+$human['yaw']=M_PI;
+check($blue->objective($human,$farBox,$depot,false,$land,-10.,3.)===$farBox,'An opponent driving away cannot pin the defender at the depot.');
+// A high-speed carrier is approaching a staged defender. Resolve the interception through real car contact.
+$race=$setRound($matchState(0,0),[$depot,$farBox],[0,2200,0,70],[0,30,0]);
+$blue=$race->match;
+$blue->objective($s->car->state(),$farBox,$depot,false,$land,-10.,0.);
+$race->carrying=true;
+$place($s->car,0,530,M_PI,55.);
+for($tick=0;$tick<720 && !$blue->carrying && !$race->delivered && !$blue->delivered;$tick++) {
+	$last=$s->car->state();
+	$s->car->step(1/60,1.,0.,$land,-10.);
+	$race->compete($s->car,$last,$s->car->state(),$land,-10.,[],1/60,$tick/60,false);
+}
+check($blue->carrying || $blue->delivered===1,'The defender intercepts the carrier before it scores.');
 // Both cars enter the same box on this tick. The CPU starts at its rim, the human crosses it later.
 $run=$setRound($matchState(0,0),[$depot,$box],[-4.,90.,0.],[4.,106.,0.]);
 $from=$s->car->state(); $to=$from; $to['z']=130.;
@@ -97,4 +117,21 @@ foreach([0,1] as $thief) {
 $act('delivery');
 check($s->delivery===null && !$s->rivalPoses(1.) && !$s->navigationTarget(),'Ending removes the rival, cargo and guidance.');
 $s->close();
+// The third box in the Coast race recording gave Blue 59 seconds to win a rolling straight.
+$coast=new Session(['preset'=>'coast','seed'=>'first-light','worldSize'=>32768]);
+$land=$coast->landscape; $water=$coast->water->level();
+$flag=static fn(string $kind,float $x,float $z)=>['kind'=>$kind,'x'=>$x,'z'=>$z,'y'=>$land->height($x,$z),'color'=>DeliveryRun::COLORS[$kind]];
+$run=DeliveryRun::resume($matchState(2,0),[$flag('drop',-1810,3631),$flag('pickup',1838,5935)]);
+$blue=$run->match;
+$start=$blue->car->checkedSite($land,$water,-703.,3626.5,-1.62,[]);
+$blue->car->spawn($start,$land,$water);
+$pose=$blue->car->state(); $pose['nitrous']=.034;
+$blue->car->resume($pose,$blue->car->motion(),$land,$water);
+$blue->before=$blue->now=$blue->car->state();
+$coast->car->spawn($coast->car->checkedSite($land,$water,-1866.,3661.,0.,[]),$land,$water);
+$human=$coast->car->state();
+for($tick=0;$tick<59*60 && !$blue->carrying;$tick++)
+	$run->compete($coast->car,$human,$human,$land,$water,[],1/60,$tick/60,false);
+check($blue->carrying && !$blue->now['recoveries'],'Blue wins the head start across the Coast ridges and collects cleanly.');
+$coast->close();
 echo "Delivery match, both wins, pursuit, contact steals, stability, replay and cleanup passed.\n";
