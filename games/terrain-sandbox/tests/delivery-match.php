@@ -38,14 +38,14 @@ $setRound = static function(array $state,array $sites,array $human,array $cpu) u
 	$run->match->before=$run->match->now=$run->match->car->state();
 	return $run;
 };
-// With a decisive opposing lead, contest the return lane. Rejoin the pickup race if the player turns away.
+// A sizable head start used to make Blue park on the outbound side of the depot.
 $farBox=$site('pickup',0,3000);
 $race=$setRound($matchState(0,0),[$depot,$farBox],[0,2200,0,70],[0,-700,0]);
-$human=$s->car->state(); $blue=$race->match;
-$cut=$blue->objective($human,$farBox,$depot,false,$land,-10.,1.);
-check($cut['kind']==='cutoff' && $cut['z']>12. && $cut['z']<200.,'Cut off a leading courier outside scoring range.');
-$human['yaw']=M_PI;
-check($blue->objective($human,$farBox,$depot,false,$land,-10.,3.)===$farBox,'An opponent driving away cannot pin the defender at the depot.');
+$blue=$race->match;
+$cut=$blue->objective($s->car->state(),$farBox,$depot,false,$land,-10.,1.);
+check($cut['kind']==='rival' && $cut['z']>=1800. && $cut['z']<3000.,'Meet the leading player upfield when Blue cannot win the pickup.');
+$away=$s->car->state(); $away['yaw']=M_PI;
+check($blue->objective($away,$farBox,$depot,false,$land,-10.,2.)===$farBox,'Resume the pickup race when the opponent turns away.');
 // A high-speed carrier is approaching a staged defender. Resolve the interception through real car contact.
 $race=$setRound($matchState(0,0),[$depot,$farBox],[0,2200,0,70],[0,30,0]);
 $blue=$race->match;
@@ -58,14 +58,37 @@ for($tick=0;$tick<720 && !$blue->carrying && !$race->delivered && !$blue->delive
 	$race->compete($s->car,$last,$s->car->state(),$land,-10.,[],1/60,$tick/60,false);
 }
 check($blue->carrying || $blue->delivered===1,'The defender intercepts the carrier before it scores.');
-// A carrier already on its way home can be intercepted even if the rival missed its pickup.
-$race=$setRound($matchState(0,0,true),[$depot],[0,2500,M_PI,55],[600,460,M_PI,35]);
-$guard=$race->match->objective($s->car->state(),null,$depot,true,$land,-10.,0.);
-check($guard['kind']==='cutoff' && $guard['z']>12. && $guard['z']<120.,'Use an available inside line to defend the depot.');
+// Blue is near the depot when the opponent collects. It must drive upfield to meet them.
+$race=$setRound($matchState(0,0,true),[$depot],[0,2500,M_PI,55],[0,30,0]);
+$blue=$race->match; $human=$s->car->state();
+$target=$blue->objective($human,null,$depot,true,$land,-10.,0.);
+check($target['kind']==='rival' && $target['z']>1750. && $target['z']<$human['z'],'Lead the distant carrier on their actual approach.');
+for($tick=0;$tick<360;$tick++) {
+	$last=$s->car->state();
+	$s->car->step(1/60,1.,0.,$land,-10.);
+	$race->compete($s->car,$last,$s->car->state(),$land,-10.,[],1/60,$tick/60,false);
+}
+check($blue->now['z']>180. && $blue->now['speed']>30.,'Drive out of the goal area at speed while the carrier is still distant.');
 
-$away=$s->car->state(); $away['yaw']=0.;
-$chase=$race->match->objective($away,null,$depot,true,$land,-10.,8.);
-check($chase['kind']==='rival' && $chase['z']>$away['z'],'Leave the scoring lane when the carrier drives away.');
+// The nose still faces the depot, but tire slip reverses the lateral direction of travel during a feint.
+$race=$setRound($matchState(0,0,true),[$depot],[0,170,M_PI,40],[0,25,0,15]);
+$blue=$race->match; $human=$s->car->state();
+$human['drift']=.65;
+$left=$blue->objective($human,null,$depot,true,$land,-10.,1.);
+$human['drift']=-.65;
+$right=$blue->objective($human,null,$depot,true,$land,-10.,1.4);
+check($left['x']>10. && $right['x']< -10. && $right['z']>90.,'Follow the carrier across the feint before they enter scoring range.');
+
+// The one profitable block is already on a collision course before the score. A drift immediately removes it.
+$race=$setRound($matchState(0,0,true),[$depot],[0,75,M_PI,50.],[0,30,M_PI]);
+$blue=$race->match; $human=$s->car->state();
+$goal=$blue->objective($human,null,$depot,true,$land,-10.,0.);
+$blue->drive(null,$goal,1/60,$land,-10.,[]);
+check(abs($blue->now['speed'])<.01,'Hold an imminent pre-score collision when turning would give it away.');
+$human['drift']=.55;
+$goal=$blue->objective($human,null,$depot,true,$land,-10.,1/60);
+$blue->drive(null,$goal,1/60,$land,-10.,[]);
+check(abs($blue->now['speed'])>.01 || abs($blue->now['steering'])>.01,'Break the block as soon as the carrier drifts off the collision line.');
 
 // A parked challenger blocks the center of a broad, dry return route. Drive around it with the actual steering.
 $race=$setRound($matchState(0,0,false,true),[$depot],[0,165,0,0.],[0,300,M_PI,40.]);
@@ -158,6 +181,42 @@ foreach([0,1] as $thief) {
 }
 $act('delivery');
 check($s->delivery===null && !$s->rivalPoses(1.) && !$s->navigationTarget(),'Ending removes the rival, cargo and guidance.');
+// Launch the two-goal mode through its normal action. On level ground the terrain-checked legs are direct.
+$act('delivery-two-goals');
+while($s->findingCarSite()) $s->input([],1/60,16/9);
+for($i=0;$i<1200 && !$s->delivery?->blueDepot;$i++) $s->step(1/60);
+$run=$s->delivery;
+check($run?->twoGoals && $run->blueDepot!==null && count($run->sites())===3,'Two fixed goals and one neutral box appear.');
+$red=$run->depot; $blueHome=$run->blueDepot; $neutral=$run->target();
+$dist=static fn($a,$b)=>hypot($a['x']-$b['x'],$a['z']-$b['z']);
+check($dist($run->match->now,$blueHome)<1. && $dist($s->car->state(),$red)<1.,'Each driver starts at their own goal.');
+$a=$dist($red,$neutral); $b=$dist($blueHome,$neutral);
+check(min($a,$b)>=DeliveryRun::MIN_LEG && max($a,$b)<=1.1*min($a,$b),'The opening box is equally driveable from either goal.');
+check($red['color']===DeliveryRun::COLORS['drop'] && $blueHome['color']===DeliveryRun::COLORS['blue'],'Red and blue markers use their own smoke dyes.');
+
+$record=new DemoEvents;
+check($record->capture($s,$s->car->state(),0,200000),'Record the two-goal field.');
+$frame=DemoEvents::import($record->export(),1)->at(0,$s->time,'car');
+$resumed=DeliveryRun::resume($frame['delivery'],$frame['sites']);
+check($resumed->twoGoals && $resumed->blueDepot==$blueHome && $resumed->depot==$red,'Replay and take-control keep the goals distinct.');
+
+foreach([true,false] as $humanCarrying) {
+	$state=['twoGoals'=>true]+$matchState(0,0,$humanCarrying,!$humanCarrying);
+	$home=$humanCarrying ? $red : $blueHome; $wrong=$humanCarrying ? $blueHome : $red;
+	$other=[$neutral['x'],$neutral['z'],0.];
+	$onWrong=[$wrong['x'],$wrong['z'],0.];
+	$run=$setRound($state,[$red,$blueHome],$humanCarrying ? $onWrong : $other,$humanCarrying ? $other : $onWrong);
+	$s->step(1/60);
+	check($run->delivered+$run->match->delivered===0,'A carrier cannot score at the opposing goal.');
+	$carrier=$humanCarrying ? $s->car : $run->match->car;
+	$place($carrier,$home['x'],$home['z'],0.);
+	if(!$humanCarrying) $run->match->before=$run->match->now=$carrier->state();
+	$s->step(1/60);
+	check(($humanCarrying ? $run->delivered : $run->match->delivered)===1,'The carrier scores at its own goal.');
+	for($i=0;$i<1200 && !$run->target();$i++) $s->step(1/60);
+	check($run->blueDepot===$blueHome && $run->depot===$red && $run->target()['kind']==='pickup','Fixed goals survive the next neutral spawn.');
+}
+
 $s->close();
 // The third box in the Coast race recording gave Blue 59 seconds to win a rolling straight.
 $coast=new Session(['preset'=>'coast','seed'=>'first-light','worldSize'=>32768]);

@@ -1075,6 +1075,8 @@ final class Session
 			if($finishHold) {
 				$this->car->finishBrake($seconds,$this->journeyClock->brakingTime($this->time));
 				[$pedal,$steer,$handbrake,$boost] = [0.,0.,true,false];
+			} elseif($this->delivery?->twoGoals && $this->delivery->blueDepot===null) {
+				[$pedal,$steer,$handbrake,$boost] = [0.,0.,true,false];
 			} else [$pedal,$steer,$handbrake,$boost] = $this->delivery?->driverControls($this->landscape,$this->water->level(),$before,$seconds)
 				?? $this->journeyDriver?->controls($before,$seconds)
 				?? $this->driver?->controls($before,$seconds,$this->race->state === 'finished') ?? [
@@ -2682,12 +2684,14 @@ final class Session
 				if($this->preparing || $this->draft !== null) throw new \RuntimeException('Wait for the terrain edit before saving.');
 				$this->download = $this->save(); break;
 			case 'load': $this->load((string)($action['json'] ?? ''), upgradeJourney:true); break;
+			case 'delivery-two-goals':
 			case 'delivery-match':
 			case 'delivery-cpu':
 			case 'delivery':
 				if($this->duel || $this->watchingDriver() || $this->journeyDriver) break;
 				$cpu = $type === 'delivery-cpu';
-				$match = $type === 'delivery-match';
+				$twoGoals = $type === 'delivery-two-goals';
+				$match = $twoGoals || $type === 'delivery-match';
 				if(($match && $this->delivery !== null) || ($cpu && $this->delivery?->match)) break;
 				if($cpu && $this->delivery !== null) {
 					$this->delivery->driver = $this->delivery->driver === null ? new DeliveryDriver : null;
@@ -2703,10 +2707,10 @@ final class Session
 					break;
 				}
 				if($this->race->state === 'running' || (($cpu || $match) && !in_array($this->mode,['fly','car'],true))) break;
-				$this->delivery = new DeliveryRun;
+				$this->delivery = new DeliveryRun($twoGoals);
 				if($cpu) $this->delivery->driver = new DeliveryDriver;
 				if($match) $this->delivery->match = new DeliveryMatch;
-				$this->message = 'Finding a package site…';
+				$this->message = $twoGoals ? 'Finding two goals and a neutral box…' : 'Finding a package site…';
 				$this->paused = false;
 				if(!$match && $this->mode === 'car')
 				{
@@ -3491,7 +3495,8 @@ final class Session
 		$this->mode = 'car'; $this->paused = false; $this->boarding++;
 		$this->chase->board($this->camera, $this->car->state(), $this->landscape);
 		$this->dirty = true;
-		$this->message = $this->delivery !== null ? 'Finding a reachable package site…' : '';
+		$this->message = $this->delivery?->twoGoals ? 'Placing both starting goals and the neutral box…'
+			: ($this->delivery !== null ? 'Finding a reachable package site…' : '');
 	}
 
 	/** Return the matched camera and car pose at the engine's presentation time. */
@@ -4495,7 +4500,7 @@ final class Session
 			'jet' => $this->mode === 'jet' ? $this->jet->state() : null,
 			'car' => $this->mode === 'car' ? $this->car->state() : null,
 			'delivery' => $this->delivery === null ? null : ['carrying'=>$this->delivery->carrying,
-				'delivered'=>$this->delivery->delivered, 'driver'=>$this->delivery->driver?->status, 'target'=>$this->delivery->target(), 'depot'=>$this->delivery->depot,
+				'delivered'=>$this->delivery->delivered, 'driver'=>$this->delivery->driver?->status, 'target'=>$this->delivery->target(), 'depot'=>$this->delivery->depot, 'blueDepot'=>$this->delivery->blueDepot, 'twoGoals'=>$this->delivery->twoGoals,
 				'match'=>$this->delivery->match?->status($this->delivery->delivered)],
 			'lamps' => $this->mode === 'car' ? $this->lamps->view(1.0) : null,
 			'craft' => $this->mode === 'craft' ? $this->craft->state() : null,'surface' => $this->landscape->stats(),

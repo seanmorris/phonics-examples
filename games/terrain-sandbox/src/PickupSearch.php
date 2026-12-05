@@ -395,7 +395,6 @@ final class PickupSearch
 		}
 		$path=yield from $this->roundedPath($this->drivingPath($car,$goal,$needsGround,$routeFound,$fromExit));
 		if(!$path) return false;
-		if($goal['kind']==='cutoff') return true;
 		$end=$path[array_key_last($path)];
 		for($i=count($path)-2;$i>=0;$i--) {
 			$dx=$end[0]-$path[$i][0]; $dz=$end[1]-$path[$i][1]; $length=hypot($dx,$dz);

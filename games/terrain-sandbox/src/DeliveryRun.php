@@ -5,7 +5,7 @@ namespace TerrainSandbox;
 use TerrainPhonics\Camera;
 use TerrainPhonics\Landscape;
 
-/** Out-and-back deliveries from a single depot. Terrain screens each new box from the driver. */
+/** Delivery scoring, possession and the active pickup search. */
 final class DeliveryRun
 {
 	public const HEIGHT = 108.0;
@@ -14,15 +14,16 @@ final class DeliveryRun
 	public const MAX_LEG = 5600.;
 	public const PUFF_COUNT = 36, PUFFS_PER_SECOND = 4;
 	private const PICKUP_RADIUS = 6.0;
-	private const DROP_RADIUS = 12.0;
+	public const DROP_RADIUS = 12.0;
 	private const JUMP_CLEARANCE = 8.0;
-	public const COLORS = ['pickup'=>'#caff18', 'drop'=>'#ff3528', 'checkpoint'=>'#ffcc54'];
+	public const COLORS = ['pickup'=>'#caff18', 'drop'=>'#ff3528', 'blue'=>'#348aff', 'checkpoint'=>'#ffcc54'];
 
 	public bool $carrying = false;
 	public int $delivered = 0;
 	/** Last local possession or delivery event on the simulation clock. */
 	public ?array $notice = null;
-	public ?array $depot = null;
+	public ?array $depot = null, $blueDepot = null;
+	private ?DeliveryArena $arena = null;
 	private ?array $pickup = null;
 	private array $collectedSmoke = [];
 	public ?DeliveryDriver $driver = null;
@@ -33,7 +34,7 @@ final class DeliveryRun
 	private float $phase;
 	private ?array $waitingAt = null;
 
-	public function __construct()
+	public function __construct(public readonly bool $twoGoals=false)
 	{
 		$this->phase = random_int(0, 65535) * (2*M_PI/65536);
 	}
@@ -70,10 +71,13 @@ final class DeliveryRun
 
 	public static function resume(array $state,array $sites): self
 	{
-		$run=new self;
+		$run=new self($state['twoGoals'] ?? false);
 		$run->delivered=$state['delivered']; $run->carrying=$state['carrying'];
 		foreach($sites as $p) {
-			if($p['kind']==='drop') $run->depot=$p;
+			if($p['kind']==='drop') {
+				if(($p['team'] ?? null)==='blue') $run->blueDepot=$p;
+				else $run->depot=$p;
+			}
 			if($p['kind']==='pickup') $run->pickup=$p;
 		}
 		if(isset($state['match'])) {
@@ -88,7 +92,7 @@ final class DeliveryRun
 	public function sites(): array
 	{
 		if($this->depot === null) return [];
-		return $this->pickup === null ? [$this->depot] : [$this->depot,$this->pickup];
+		return array_values(array_filter([$this->depot,$this->blueDepot,$this->pickup]));
 	}
 
 	/** Airborne smoke stays at each collection site until its last puff reaches the top. */
@@ -108,14 +112,16 @@ final class DeliveryRun
 	public function refit(Landscape $land, float $water): ?string
 	{
 		$this->search = null;
+		$this->arena = null;
 		$this->pickup = null;
 		$this->waitingAt = null;
 		if($this->depot === null) return null;
 		if($this->driver !== null) $this->driver = new DeliveryDriver;
 		if($this->match !== null) $this->match->resetDriver();
 		$this->depot['y'] = $land->height($this->depot['x'],$this->depot['z']);
-		$this->planner = $this->planner?->refitted($land,$water,$this->depot);
-		if($this->depot['y'] < $water+.12) return 'The depot is flooded. Lower the water to resume deliveries.';
+		if($this->blueDepot !== null) $this->blueDepot['y']=$land->height($this->blueDepot['x'],$this->blueDepot['z']);
+		$this->planner = $this->planner?->refitted($land,$water,$this->blueDepot ?? $this->depot);
+		if($this->depot['y'] < $water+.12 || ($this->blueDepot !== null && $this->blueDepot['y'] < $water+.12)) return 'The depot is flooded. Lower the water to resume deliveries.';
 		return $this->match?->carrying ? 'CPU has the box. Hit its car to steal it!' : ($this->carrying ? 'Return to the red depot.' : 'Finding a package site…');
 	}
 
@@ -179,22 +185,62 @@ final class DeliveryRun
 		return $this->carrying ? 'Box collected. Return to the red depot.' : 'Delivered! Finding the next box…';
 	}
 
+	private function placeNeutralBox(Car $player, array $to, Landscape $land,float $water,array $posts): ?string
+	{
+		if($this->depot === null) {
+			if($to['motion'] !== 'driving') return null;
+			$this->depot=['kind'=>'drop','x'=>$to['x'],'z'=>$to['z'],'y'=>$land->height($to['x'],$to['z']),'color'=>self::COLORS['drop']];
+		}
+		if($this->depot['y']<$water+.12 || ($this->blueDepot!==null && $this->blueDepot['y']<$water+.12)) return null;
+
+		$this->arena ??= new DeliveryArena($land,$water,$this->depot);
+		$this->parked = abs($to['speed'])<.25;
+		$this->search ??= $this->arena->find($this->blueDepot,$this->phase,$this->match->car,$posts);
+		if($this->advanceSearch(2.5)) return null;
+		$result=$this->search->getReturn();
+		$this->search=null;
+		if(!$result) throw new \RuntimeException('No balanced two-goal field on this ground. Try a wider stretch of dry terrain.');
+		[$this->blueDepot,$this->pickup]=$result;
+		$this->phase+=2.39996323;
+
+		if(!$this->match->now) {
+			$grid=[];
+			foreach([[$this->depot,$player],[$this->blueDepot,$this->match->car]] as [$home,$car]) {
+				$yaw=atan2($this->pickup['x']-$home['x'],$this->pickup['z']-$home['z']);
+				$site=$car->checkedSite($land,$water,$home['x'],$home['z'],$yaw,$posts);
+				if(!$site) throw new \RuntimeException('No safe starting grid at the delivery goals.');
+				$grid[]=[$car,$site];
+			}
+			foreach($grid as [$car,$site]) $car->spawn($site,$land,$water);
+			$this->match->before=$this->match->now=$this->match->car->state();
+		}
+		return 'Race to the lime box. Deliver to your red goal.';
+	}
+
 	/** Advance the rival, then resolve pickups, impacts and deliveries in order within this tick. */
 	public function compete(Car $player, array $from, array $to, Landscape $land, float $water,
 		array $posts, float $dt, float $time, bool $lights): ?string
 	{
 		$match = $this->match;
-		if(!$match->now && !$match->stage($from,$land,$water,$posts))
-			throw new \RuntimeException('No safe spot for both cars. Start the delivery match on wider ground.');
 		$message = null;
 		$open = $this->delivered < DeliveryMatch::TO_WIN && $match->delivered < DeliveryMatch::TO_WIN;
-		if($open && !$this->carrying && !$match->carrying && $this->pickup === null)
-			$message = $this->step($land,$water,$from,$to,$time);
-		$active = $open && $this->depot !== null && $this->depot['y'] >= $water+.12;
+		$needsBox = $open && !$this->carrying && !$match->carrying && $this->pickup === null;
+		if($this->twoGoals) {
+			$staging = !$match->now;
+			if($needsBox) $message = $this->placeNeutralBox($player,$to,$land,$water,$posts);
+			// Placement moves both cars to their own grids. A teleport must never sweep through a pickup.
+			if($staging) return $message;
+		} else {
+			if(!$match->now && !$match->stage($from,$land,$water,$posts))
+				throw new \RuntimeException('No safe spot for both cars. Start the delivery match on wider ground.');
+			if($needsBox) $message = $this->step($land,$water,$from,$to,$time);
+		}
+		$active = $open && $this->depot !== null && $this->depot['y'] >= $water+.12
+			&& ($this->blueDepot===null || $this->blueDepot['y']>=$water+.12);
 		$goal = null;
 		if($active) {
-			$this->planner ??= new PickupSearch($land,$water,$this->depot);
-			$goal = $match->objective($to,$this->pickup,$this->depot,$this->carrying,$land,$water,$time);
+			$this->planner ??= new PickupSearch($land,$water,$this->blueDepot ?? $this->depot);
+			$goal = $match->objective($to,$this->pickup,$match->carrying ? ($this->blueDepot ?? $this->depot) : $this->depot,$this->carrying,$land,$water,$time);
 		}
 		if(!$match->drive($this->planner,$goal,$dt,$land,$water,$posts,$match->carrying ? $to : null))
 			throw new \RuntimeException('The CPU lost its last driveable ground. Delivery match ended.');
@@ -241,7 +287,8 @@ final class DeliveryRun
 		}
 		if(!$this->carrying && !$match->carrying) return null;
 		$i = $this->carrying ? 0 : 1;
-		if(self::siteEntry($before[$i],$after[$i],$this->depot,self::DROP_RADIUS,$start,$end) === null) return null;
+		$home=$i===1 ? ($this->blueDepot ?? $this->depot) : $this->depot;
+		if(self::siteEntry($before[$i],$after[$i],$home,self::DROP_RADIUS,$start,$end) === null) return null;
 		$this->carrying = $match->carrying = false;
 		if($i === 0) {
 			$this->notice = ['kind'=>'delivered','at'=>$time];

@@ -42,12 +42,13 @@ GLSL, <<<'GLSL'
 precision mediump float;
 precision highp int;
 uniform int dropSite;
+uniform vec3 postColor;
 in vec2 uv;
 flat in int face;
 out vec4 color;
 void main(){
 	vec3 ink = vec3(.68,.49,.29);
-	if(dropSite!=0) ink = uv.y>.73 && uv.y<.90 && face<4 ? vec3(.96,.87,.72) : vec3(.90,.18,.11);
+	if(dropSite!=0) ink = uv.y>.73 && uv.y<.90 && face<4 ? vec3(.96,.87,.72) : postColor;
 	else if((face==4 || face==0 || face==2) && abs(uv.x-.5)<.07)
 		ink = abs(uv.x-.5)<.008 ? vec3(.40,.27,.15) : vec3(.83,.66,.43);
 	float shade = face==4 ? 1. : (face==0 || face==3 ? .84 : .68);
@@ -119,6 +120,7 @@ GLSL);
 		$this->place($this->solid,$site,$eye,$w,$h);
 		$drop = $site['kind'] === 'drop';
 		glUniform1i($this->solid->location('dropSite'),(int)$drop);
+		if($drop) glUniform3f($this->solid->location('postColor'),...NavigationArrow::rgb($site['color']));
 		glDisable(GL_CULL_FACE);
 		glDrawArraysInstanced(GL_TRIANGLES,0,36,$drop ? 4 : 1);
 		glBindVertexArray(0);

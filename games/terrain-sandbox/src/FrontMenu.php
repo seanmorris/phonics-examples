@@ -34,6 +34,8 @@ final class FrontMenu
 		'delivery' => ['banner' => 'DELIVERY VS CPU', 'back' => 'single', 'items' => [
 			['label' => 'COAST', 'note' => ['CHASE THE COURIER ALONG THE SHORE'], 'go' => 'deliver', 'preset' => 'coast'],
 			['label' => 'CANYON', 'note' => ['CHASE THE COURIER BETWEEN THE MESAS'], 'go' => 'deliver', 'preset' => 'canyon'],
+			['label' => 'TWO GOALS - COAST', 'note' => ['RACE FOR THE BOX BETWEEN THE GOALS', 'DELIVER TO RED BEFORE BLUE SCORES'], 'go' => 'deliver', 'preset' => 'coast', 'twoGoals' => true],
+			['label' => 'TWO GOALS - CANYON', 'note' => ['RACE FOR THE BOX BETWEEN THE GOALS', 'DELIVER TO RED BEFORE BLUE SCORES'], 'go' => 'deliver', 'preset' => 'canyon', 'twoGoals' => true],
 		]],
 		'lobby' => ['banner' => 'MULTIPLAYER', 'back' => 'main', 'items' => [
 			['label' => 'OPEN THE LOBBY', 'note' => ['FIND A DRIVER AND AGREE A CIRCUIT', 'THE RACE STARTS FROM THE LOBBY'], 'go' => 'online'],
@@ -246,7 +248,7 @@ final class FrontMenu
 		{
 			case 'deliver':
 				$this->event = 'delivery';
-				$this->launch = new MenuLaunch(['event'=>'delivery','preset'=>$row['preset']]);
+				$this->launch = new MenuLaunch(['event'=>'delivery','preset'=>$row['preset'],'twoGoals'=>$row['twoGoals'] ?? false]);
 				$this->chosenRivals = [];
 				$this->settle = self::SETTLE;
 				$this->message = $row['label'];
@@ -589,15 +591,16 @@ final class FrontMenu
 	private function menuScreen(array $screen): void
 	{
 		$this->header($screen['banner']);
-		$y = count($screen['items']) === 2 ? 290. : 240.;
+		$fourRows = count($screen['items']) === 4;
+		$y = $fourRows ? 188. : (count($screen['items']) === 2 ? 290. : 240.);
 
 		foreach($screen['items'] as $index => $item)
 		{
 			$focused = $this->focus === $index; $small = $item['small'] ?? false;
-			$h = $small ? 56. : 80.;
+			$h = $small ? 56. : ($fourRows ? 72. : 80.);
 			$this->button(['index' => $index, 'x' => 352. + ($focused ? 16 : 0) - ($small ? 44 : 0), 'y' => $y + $h / 2, 'w' => $small ? 440. : 590., 'h' => $h,
 				'label' => $item['label'], 'focused' => $focused, 'size' => $small ? 23. : 34., 'k' => $this->appear(2 + $index), 'chevrons' => $focused]);
-			$y += $h + 26;
+			$y += $h + ($fourRows ? 17. : 26.);
 		}
 
 		$note = $screen['items'][$this->focus]['note'] ?? []; $k = $this->appear(6);

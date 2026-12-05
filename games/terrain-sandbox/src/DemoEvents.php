@@ -36,6 +36,7 @@ final class DemoEvents
 			'beachBalls'=>$s->balloons->beachBalls->states(),'balloons'=>$s->balloons->targets(),'slots'=>$s->balloons->readySlots(),'shots'=>$shots,'range'=>$range,
 			'contacts'=>$s->mode === 'car' ? $s->car->dustContacts : []];
 		if($s->delivery?->match) {
+			if($s->delivery->twoGoals) $state['delivery']['twoGoals']=true;
 			$state['delivery']['match'] = $s->delivery->match->status($s->delivery->delivered);
 			$state['courierMotion'] = $s->delivery->match->recordedMotion();
 		} elseif(isset($this->last['courierMotion'])) $state['courierMotion'] = null;
@@ -146,6 +147,7 @@ final class DemoEvents
 	{
 		return is_array($p) && self::vector([$p['x']??null,$p['y']??null,$p['z']??null],3)
 			&& in_array($p['kind']??null,['pickup','drop','smoke','checkpoint','rival'],true)
+			&& (!isset($p['team']) || ($p['kind']==='drop' && $p['team']==='blue'))
 			&& is_string($p['color']??null) && preg_match('/^#[0-9a-f]{6}$/iD',$p['color'])
 			&& (!isset($p['puffs']) || (is_int($p['puffs']) && $p['puffs']>=0 && $p['puffs']<=DeliveryRun::PUFF_COUNT));
 	}
@@ -299,6 +301,7 @@ final class DemoEvents
 		}
 		if($key==='range') return is_array($v) && (!isset($v['selected']) || is_int($v['selected']))
 			&& self::vector([$v['elapsed']??null,$v['ground']??null,$v['ready']??null,$v['lockProgress']??null],4);
+		if($key==='delivery' && isset($v['twoGoals']) && (!is_bool($v['twoGoals']) || !isset($v['match']))) return false;
 		if($key==='delivery' && isset($v['match'])) {
 			$m=$v['match'];
 			if(!is_array($m) || ($m['goal'] ?? null)!==DeliveryMatch::TO_WIN

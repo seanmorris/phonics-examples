@@ -94,7 +94,8 @@ final class MenuLaunch
 			$this->step++;
 			$this->world = true;
 			$this->message = 'FINDING THE DEPOT';
-			return ['actions'=>[['type'=>'generate','preset'=>$this->choice['preset'],'seed'=>'first-light','worldSize'=>32768], 'delivery-match']];
+			return ['actions'=>[['type'=>'generate','preset'=>$this->choice['preset'],'seed'=>'first-light','worldSize'=>32768],
+				($this->choice['twoGoals'] ?? false) ? 'delivery-two-goals' : 'delivery-match']];
 		}
 		if($session->findingCarSite()) return null;
 		if(!$session->delivery?->match || $session->mode !== 'car') return $this->fail('COULD NOT PLACE BOTH CARS');

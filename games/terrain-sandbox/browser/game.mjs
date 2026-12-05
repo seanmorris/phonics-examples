@@ -2091,6 +2091,7 @@ export function activate({module, canvas, session, services})
 				|| !['fly', 'car'].includes(state.mode);
 
 			button('delivery-match').disabled = button('delivery-cpu').disabled || Boolean(state.delivery);
+			button('delivery-two-goals').disabled = button('delivery-match').disabled;
 			button('delivery-cpu').disabled ||= Boolean(state.delivery?.match);
 			button('delivery-cpu').textContent = state.delivery?.driver ? 'Take the wheel' : 'Watch delivery driver';
 			button('delivery').textContent = state.delivery ? 'End package run' : 'Package run';
@@ -2699,7 +2700,8 @@ function updateRace(line, state, showFinish = false)
 
 			if(winner) instruction = winner === 'player' ? 'You win!' : 'CPU wins!';
 			else if(cpuCarrying) instruction = 'Hit the CPU to steal the box';
-			else if(delivery.carrying) instruction = 'Return to the depot';
+			else if(delivery.carrying)
+			instruction = delivery.twoGoals ? 'Return to your red goal' : 'Return to the depot';
 			else if(delivery.target) instruction = 'Race to the box';
 
 			const score = `You ${delivery.delivered} · CPU ${cpuScore} · First to ${goal}`;
@@ -4592,7 +4594,7 @@ function markup(journeyMarkup, grassMarkup)
 	<p class="terrain-note">The F5's launch, Vulcan, balloon and view buttons show at the top left of the view for the controller or keyboard you are using.</p></div>
 	<div class="terrain-row"><button data-action="pause">Pause · P</button></div>
 	<h2>Activities</h2>
-	<div class="terrain-row"><button data-action="delivery">Package run</button><button data-action="delivery-cpu">Watch delivery driver</button><button data-action="delivery-match">Delivery vs CPU</button></div>
+	<div class="terrain-row"><button data-action="delivery">Package run</button><button data-action="delivery-cpu">Watch delivery driver</button><button data-action="delivery-match">Delivery vs CPU</button><button data-action="delivery-two-goals">Two-goal delivery</button></div>
 	<div class="terrain-row"><button data-action="beach-ball-spawn">Spawn beach ball</button></div>
 	<label class="terrain-check"><input data-value="airPatrolEnabled" type="checkbox" aria-describedby="terrain-patrol-hint">F5 air patrol above 60 mph</label>
 	<p id="terrain-patrol-hint" class="terrain-note">Once the seeker is behind your rear bumper, drift to shake it. Time your drift as the F5 crosses back in front of you to turn the seeker on the plane. Stay below 55 mph for 45 seconds to lose the patrol.</p>

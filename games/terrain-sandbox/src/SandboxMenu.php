@@ -249,8 +249,10 @@ final class SandboxMenu
 		if($session->delivery === null && !$session->cpuRace() && !$session->watchingDriver() && !$session->watchingJourney()
 			&& in_array($session->mode, ['fly', 'car'], true)) {
 			$rows['delivery'] = $this->guarded($act('Package run', 'delivery'), $lost);
-			if($session->race->state !== 'running')
+			if($session->race->state !== 'running') {
 				$rows['delivery-match'] = $this->guarded($act('Delivery vs CPU', 'delivery-match', 'Steal the box on contact. First to three deliveries wins.'), $lost);
+				$rows['delivery-two-goals'] = $this->guarded($act('Two-goal delivery', 'delivery-two-goals', 'Race for the neutral box. Deliver to your red goal.'), $lost);
+			}
 			if($session->race->state !== 'running') $rows['delivery-cpu'] = $this->guarded($act('Watch delivery driver', 'delivery-cpu'), $lost);
 		}
 

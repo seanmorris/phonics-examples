@@ -88,6 +88,10 @@ foreach(['coast','canyon'] as $arena) {
 	$session->close();
 }
 
+[$session,$launch]=launch(['event'=>'delivery','preset'=>'coast','twoGoals'=>true]);
+check($launch->done && $session->delivery?->twoGoals,'The two-goal title choice starts its own match.');
+$session->close();
+
 // Every journey is a save of joined landscapes that starts the drive.
 foreach($levels['journeys'] as $level)
 {
