@@ -280,9 +280,11 @@ $weather=array_intersect_key($s->weather->controls(),\TerrainSandbox\JourneyClim
 $departure=['elevation'=>14.]+$sky+$weather;
 $snow=['elevation'=>-4.]+\TerrainPhonics\Weather::PRESETS['snow']+$departure;
 $climate=['initial'=>$departure,'stages'=>['C'=>[['at'=>20.,'state'=>$snow]]]];
-$s->input(['actions'=>[['type'=>'journey-build','network'=>$plan,'climate'=>$climate]]],0.,1.);
+$s->input(['actions'=>[['type'=>'journey-build','network'=>$plan,'direction'=>'westbound','climate'=>$climate]]],0.,1.);
 settleNetwork($s);
 networkCheck($s->settings['elevation']===14.,'Build and drive boards the car under the authored departure sky.');
+networkCheck($s->status()['journeyDirection']==='westbound' && str_contains($s->message,'east edge'),
+	'A westbound network boards at the east entrance.');
 $land=$s->landscape;
 for($i=0;$i<120;$i++) $s->step(1/60);
 networkCheck($s->journeyClock->start === null && $s->runningClock()['time'] === 0., 'Waiting at the west entrance leaves the clock at zero.');
@@ -385,6 +387,7 @@ networkCheck(!isset($header['mapSerial']) && array_column($header['roads'],'id')
 	'An unrelated candidate cannot replace the current stage map.');
 $other->close();
 $s->prepareJourneyArrival = null;
+networkCheck($s->atmosphere->reverseNorth && $s->weather->reverseNorth, 'The moving handoff into C keeps the same geographic bearing.');
 networkCheck($s->status()['journeySquare']==='C' && $s->status()['journeyExits']===['F','G']
 	&& !$s->status()['journeyWaiting'] && $after['speed']===$held['speed']
 	&& abs($after['x']-$held['x']-$shift[0])<1.e-6 && $s->landscape->material($after['x'],$after['z'])==='road',
@@ -480,6 +483,7 @@ foreach([['B','journey-fork'],['G','journey-cpu'],['C','journey-drive']] as [$st
 		networkCheck(max(array_column($fresh,3))-min(array_column($fresh,3))>90.,'Launches spread across the visible arc.');
 
 		$s->load($s->save());
+		networkCheck($s->atmosphere->reverseNorth, 'Reopening a terminal stage keeps its geographic sky.');
 		networkCheck($s->journeySquare()==='G','A terminal map can be saved and reopened.');
 	}
 }

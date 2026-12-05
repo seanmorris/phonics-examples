@@ -212,7 +212,7 @@ export function activate({module, canvas, session})
 
 		ctx.fillStyle = '#edf8db';
 		ctx.textAlign = 'center';
-		const octant = Math.round(bearing/(Math.PI/4));
+		const octant = Math.round(bearing/(Math.PI/4)) + (data.westbound ? 4 : 0);
 		ctx.fillText(headings[(octant%8+8)%8], headingX, headingTop+11);
 		ctx.fillText(label, barCenter, barY-3);
 		ctx.fillRect(barCenter-bar/2, barY, bar, 1);

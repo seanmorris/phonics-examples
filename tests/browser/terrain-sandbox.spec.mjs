@@ -6496,6 +6496,9 @@ test('journey files restore editable coasts, branches and weather before buildin
 	};
 
 	const generation = (await status(page)).generation;
+	const direction = page.locator('[data-journey=direction]');
+	await expect(direction).toHaveValue('eastbound');
+	await direction.selectOption('westbound');
 
 	await layout.selectOption('network');
 	await stage.selectOption('B');
@@ -6507,6 +6510,7 @@ test('journey files restore editable coasts, branches and weather before buildin
 	await climate.locator('[data-add]').click();
 	const networkFile = await file();
 	expect(networkFile.stage).toBe('B');
+	expect(networkFile.direction).toBe('westbound');
 	expect(networkFile.climate.stages.B).toHaveLength(1);
 
 	for(const mode of ['direct','divide'])
@@ -6530,7 +6534,9 @@ test('journey files restore editable coasts, branches and weather before buildin
 		expect(await file()).toEqual(simple);
 	}
 
+	await direction.selectOption('eastbound');
 	await open(networkFile);
+	await expect(direction).toHaveValue('westbound');
 	await expect(layout).toHaveValue('network');
 	await expect(stage).toHaveValue('B');
 	await expect(flip('stage')).toBeChecked();

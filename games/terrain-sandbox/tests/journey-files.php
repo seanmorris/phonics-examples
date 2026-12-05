@@ -24,6 +24,9 @@ $weather=['initial'=>$state,'stages'=>['F'=>[['at'=>72.5,'state'=>array_replace(
 $doc=$header+['layout'=>'network','plan'=>$plan,'stage'=>'F','climate'=>$weather];
 $draft=readJourney($doc);
 checkJourney($draft['stage']==='F' && $draft['plan']===$plan && $draft['climate']===$weather,'Network editor selection, quoted seed and weather boundaries survive import.');
+checkJourney($draft['direction']==='eastbound', 'Earlier drafts keep their west entrance.');
+checkJourney(readJourney($doc+['direction'=>'westbound'])['direction']==='westbound', 'The whole network shares its bearing.');
+rejectsJourney($doc+['direction'=>'backwards']);
 $n=new JourneyNetwork($draft['plan']);
 $window=$n->recipe('A',16384);
 $ground=new JoinedTerrain($window);
@@ -53,6 +56,21 @@ try {
 	$session->load(json_encode($world,JSON_THROW_ON_ERROR));
 	throw new RuntimeException('Accepted a mismatched orientation in a saved world');
 } catch(InvalidArgumentException) {}
+$session->close();
+$session = new Session(JourneyRoad::recipe('coast',['rolling-prairie'],16384));
+$world = json_decode($session->save(),true,flags:JSON_THROW_ON_ERROR);
+$world['journeyDirection'] = 'westbound';
+$session->load(json_encode($world,JSON_THROW_ON_ERROR));
+foreach([6 => -1, 18 => 1] as $hour => $sign) {
+	$session->input(['values'=>['solarMinute'=>$hour*60]],0.,1.);
+	$sun=$session->atmosphere->uniforms()['sunDirection'];
+	checkJourney(abs($sun[0]-$sign)<1e-6 && abs($session->atmosphere->solarHour()-$hour)<1e-6,
+		'A westbound drive sees sunrise behind and sunset ahead at the authored solar hour.');
+}
+checkJourney(json_decode($session->save(),true)['journeyDirection']==='westbound', 'A built direct journey saves its bearing.');
+unset($world['journeyDirection']);
+$session->load(json_encode($world,JSON_THROW_ON_ERROR));
+checkJourney(!$session->atmosphere->reverseNorth && !$session->weather->reverseNorth, 'Loading an older world restores eastbound sky and wind.');
 $session->close();
 foreach(['direct','divide'] as $layout) {
 	$squares=[['preset'=>'coast','seed'=>'0','flipNorthSouth'=>true],['preset'=>'coast','seed'=>$seed]];

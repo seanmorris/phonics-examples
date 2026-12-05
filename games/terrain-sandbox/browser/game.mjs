@@ -1061,6 +1061,7 @@ export function activate({module, canvas, session, services})
 				push(
 					{
 						type
+						, direction: value('direction')
 						, west: value('west')
 						, destinations
 						, span: Number(value('span'))
@@ -2087,6 +2088,7 @@ export function activate({module, canvas, session, services})
 
 			button('delivery-cpu').disabled = playing || button('delivery').disabled
 				|| !['fly', 'car'].includes(state.mode);
+
 			button('delivery-cpu').textContent = state.delivery?.driver ? 'Take the wheel' : 'Watch delivery driver';
 			button('delivery').textContent = state.delivery ? 'End package run' : 'Package run';
 			button('fly').hidden = state.mode === 'fly' && !state.findingCarSite;
@@ -2293,6 +2295,11 @@ export function activate({module, canvas, session, services})
 
 			if(networkChanged || loaded) journeySetupChanged = true;
 
+			const newJourney = lastGeneration !== state.generation && (state.recipe.join || state.journeySquare);
+
+			if(newJourney && (loaded || networkChanged || !state.journeySquare || lastGeneration < 0))
+				journeyField('direction').value = state.journeyDirection;
+
 			if(activeNetwork && state.journeySquare && (networkChanged || loaded))
 			{
 				if(loaded || networkField.value!==activeNetwork.plan) planner.adopt(state.journeySquare, loaded);
@@ -2437,11 +2444,13 @@ export function activate({module, canvas, session, services})
 			if(state.journeyBuildPhase) journeyRequest = 'building';
 			else if(journeyRequest === 'sent' || journeyRequest === 'building')
 			{
+				const edge = state.journeyDirection === 'westbound' ? 'east' : 'west';
+				const built = state.journeySquare && activeNetwork
+					? `All ${Object.keys(activeNetwork.nodes).length} stages ready.`
+					: 'Highway ready.';
+
 				journeyResult = state.generation !== lastGeneration && state.recipe.join && state.mode === 'car'
-					? (state.journeySquare && activeNetwork
-						? `All ${Object.keys(activeNetwork.nodes).length} stages ready. Driving from the west edge.`
-						: 'Highway ready. Driving from the west edge.'
-					)
+					? `${built} Driving from the ${edge} edge.`
 					: state.message;
 
 				journeyRequest = null;
@@ -2673,7 +2682,8 @@ function updateRace(line, state, showFinish = false)
 			? ' · ' + rangeYards(Math.hypot(delivery.target.x-state.car.x, delivery.target.z-state.car.z))
 			: '';
 
-		line.textContent = (delivery.driver ? delivery.driver + ' · ' : '') + leg + distance + ' · Delivered ' + delivery.delivered;
+		line.textContent = (delivery.driver ? delivery.driver + ' · ' : '') + leg + distance + ' · Delivered '
+			+ delivery.delivered;
 
 		return;
 	}

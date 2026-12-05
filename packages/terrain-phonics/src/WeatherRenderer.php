@@ -121,7 +121,9 @@ final class WeatherRenderer
 		, array $forward = [0., 0., -1.]
 		, array $flashes = []
 	): void {
-		$this->controls = $c = $weather->controls();
+		$c = $weather->controls();
+		$c['heading'] = $weather->localHeading();
+		$this->controls = $c;
 
 		$this->time = $time;
 		$this->sea = $sea;

@@ -733,7 +733,7 @@ $engine->start(
 		$editor = $session->roadEditor;
 		if(($packet = $editor->encodedPacket($session)) !== null) $roadStatus($packet);
 		$mapCamera = $editor->open ? [$viewCamera->position[0], $viewCamera->position[2],
-			$viewCamera->yaw + (cos($viewCamera->pitch) < 0 ? M_PI : 0)] : null;
+			$viewCamera->yaw + (cos($viewCamera->pitch) < 0 ? M_PI : 0), $session->atmosphere->reverseNorth] : null;
 		if($mapCamera !== $lastRoadCamera)
 		{
 			$lastRoadCamera = $mapCamera;
@@ -819,7 +819,7 @@ $engine->start(
 			if($blasts) {
 				// Smoke near the ground drifts at half the wind that carries the cloud deck. Heading zero is north (-z).
 				$weather = $session->weather->controls();
-				$heading = deg2rad($weather['heading']);
+				$heading = deg2rad($session->weather->localHeading());
 				$drift = .5 * $weather['wind'] * .44704;
 				// Economical detail draws them more cheaply; changing to or from it builds the renderer again.
 				$economical = $scene->quality < 1.;
@@ -837,6 +837,7 @@ $engine->start(
 			$raceGuidance = $events['race']['guidance'] ?? $session->race->showGuidance($session->course);
 			$waterRace = $session->showsWaterRaceMap($raceGuidance);
 			$frame = $jet || $car || $craft ? ['width'=>$width,'height'=>$height,'vehicle'=>$session->mode,'traffic'=>$traffic,
+				'westbound'=>$session->atmosphere->reverseNorth,
 				'paint'=>$car ? ($paintColors[$carModel] ?? null) : null] : null;
 			$wide = $jet ? $session->jetWideMap : ($car || $waterRace) && $session->carWideMap;
 			$showMap = $waterRace || $wide || ($jet ? $session->jetMap : $car && $session->carMap);

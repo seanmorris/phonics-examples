@@ -41,6 +41,18 @@ final class Atmosphere
 	private array $parameters;
 	private AtmosphereLayers $air;
 	public Starfield $stars;
+	/** True when geographic north points along local +Z and east along local -X. */
+	public bool $reverseNorth = false;
+
+	/**
+	 * Rotate between geographic east/up/south and the local map frame. A half-turn is its own inverse.
+	 * @param array $direction Direction in either frame.
+	 * @return array Direction in the other frame.
+	 */
+	public function mapDirection(array $direction): array
+	{
+		return $this->reverseNorth ? [-$direction[0], $direction[1], -$direction[2]] : $direction;
+	}
 	/** Northern lights' strength in percent: 0 for none, 100 for a typical display. */
 	private float $aurora = 0.;
 	/** Days since new moon, from 0 up to one synodic month; 14.77 is full. */
@@ -171,7 +183,7 @@ final class Atmosphere
 
 	/**
 	 * Move the sun without rebuilding the transmittance texture, which does not depend on sunlight.
-	 * @param array $direction Direction toward the sun as [x,y,z], with Y upward.
+	 * @param array $direction Direction toward the sun in geographic east/up/south coordinates.
 	 * @param float|null $intensity Optional nonnegative solar irradiance.
 	 * @return void Replaces illumination parameters only.
 	 */
@@ -340,7 +352,8 @@ final class Atmosphere
 		foreach($fill as $c => $value) $fill[$c] = $value * $this->parameters['skyLight'];
 
 		return [
-			'nightVisibility' => $this->nightVisibility()
+			'sunDirection' => $this->mapDirection($this->parameters['sunDirection'])
+			, 'nightVisibility' => $this->nightVisibility()
 			, 'nightAmbient' => $this->nightAmbient()
 			, 'skyAmbient' => $fill
 			, 'angularRadius' => $this->diskRadius($this->parameters['sunDirection'][1])
@@ -507,7 +520,8 @@ final class Atmosphere
 			$moon[0] * $up[1] - $moon[1] * $up[0]];
 		$facing = $sun[0] * $moon[0] + $sun[1] * $moon[1] + $sun[2] * $moon[2];
 
-		return ['direction' => $moon, 'up' => $up, 'right' => $right, 'lit' => (1. - $facing) / 2.,
+		return ['direction' => $this->mapDirection($moon), 'up' => $this->mapDirection($up),
+			'right' => $this->mapDirection($right), 'lit' => (1. - $facing) / 2.,
 			'angularRadius' => $this->diskRadius($moon[1])];
 	}
 
@@ -908,7 +922,7 @@ final class Atmosphere
 	 */
 	public function sky(array $direction, float $altitude = 0, int $samples = 24): array
 	{
-		return $this->radiance($direction, $altitude, $samples, true);
+		return $this->radiance($this->mapDirection($direction), $altitude, $samples, true);
 	}
 
 	/**

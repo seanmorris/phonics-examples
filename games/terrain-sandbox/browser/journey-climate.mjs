@@ -2,11 +2,11 @@ function mount(root, map, signal, context, fields)
 {
 	root.innerHTML = `<summary>Sky and weather boundaries</summary>
 	<label class="terrain-check"><input type="checkbox" data-enable> Set journey conditions</label>
-	<div data-controls hidden><p class="terrain-note">Set the departure conditions, then add boundaries. The sky and weather ease toward each boundary as you drive east. Drag a dashed line to move a boundary.</p>
+	<div data-controls hidden><p class="terrain-note">Set the departure conditions, then add boundaries. The sky and weather ease toward each boundary as you advance. Drag a dashed line to move a boundary.</p>
 	<label class="terrain-field">Landscape<select data-square></select></label>
 	<label class="terrain-field">Edit conditions<select data-stop></select></label>
 	<div class="journey-actions"><button type="button" data-add>Add boundary</button><button type="button" data-plot aria-pressed="false">Place on map</button><button type="button" data-remove>Remove boundary</button></div>
-	<label class="terrain-field" data-position-row>Position from west edge · %<input type="number" min="0.01" max="100" step="any" data-position></label>
+	<label class="terrain-field" data-position-row>Position from entry edge · %<input type="number" min="0.01" max="100" step="any" data-position></label>
 	<button type="button" data-copy-current>Copy current sky and weather</button>
 	<p role="status" class="terrain-note" data-note></p>
 	${fields.markup('journey-fields')}</div>
@@ -219,14 +219,21 @@ function mount(root, map, signal, context, fields)
 
 	on(el('apply'), 'click', () => context().apply());
 
-	// Hit-test the same landscape boxes and west-edge percentages used to draw the lines.
+	// The north-up chart rotates for westbound routes. Boundary percentages always start at the entry edge.
+
+	function routePoint(event, rect, westbound)
+	{
+		const u = (event.clientX-rect.left)/rect.width, v = (event.clientY-rect.top)/rect.height;
+
+		return westbound ? [1-u, 1-v] : [u,v];
+	}
 
 	function hit(event)
 	{
 		if(!draft() || plotting) return null;
 
 		const ctx = context(), rect = map.getBoundingClientRect();
-		const u = (event.clientX-rect.left)/rect.width, v = (event.clientY-rect.top)/rect.height;
+		const [u,v] = routePoint(event, rect, ctx.westbound);
 		let nearest = null, distance = event.pointerType==='touch' ? 12 : 7;
 
 		for(const box of ctx.layout==='network' ? ctx.boxes.slice(0, 1) : ctx.boxes)
@@ -239,7 +246,7 @@ function mount(root, map, signal, context, fields)
 
 				if(dx>distance) continue;
 
-				nearest = {id: box.id, row, width: rect.width*box.width};
+				nearest = {id: box.id, row, width: rect.width*box.width*(ctx.westbound ? -1 : 1)};
 				distance = dx;
 			}
 		}
@@ -310,7 +317,7 @@ function mount(root, map, signal, context, fields)
 		if(!plotting || !draft()) return;
 
 		const ctx = context(), rect = map.getBoundingClientRect();
-		const u = (event.clientX-rect.left)/rect.width, v = (event.clientY-rect.top)/rect.height;
+		const [u,v] = routePoint(event, rect, ctx.westbound);
 
 		for(const box of ctx.boxes)
 		{

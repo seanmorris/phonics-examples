@@ -17,6 +17,7 @@ function markup(options)
 	.journey-map-grid{display:grid;gap:0}
 	.journey-map{position:relative;align-self:start;aspect-ratio:1;overflow:hidden;background:#1e3631}
 	.journey-map canvas{display:block;width:100%;height:100%;touch-action:pan-y pinch-zoom}
+	.journey-westbound :is([data-journey-map],.journey-thumb canvas){transform:rotate(180deg)}
 	.journey-map [data-pins]{position:absolute;inset:0;pointer-events:none}
 	.journey-map .journey-pin{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;
 		padding:0 4px;min-height:23px;min-width:23px;border-radius:50%;border:1px solid #fff0c6;background:#173a32;
@@ -77,7 +78,9 @@ function markup(options)
 	<div class="journey-bar"><label class="terrain-field">Route layout<select data-journey="fork">
 	<option value="network">Multi-stage network</option><option value="direct">One destination</option><option value="divide">Two destinations</option></select></label>
 	<label class="terrain-field">Landscape width<select data-journey="span"><option value="16384">10.2 mi</option>
-	<option value="32768">20.4 mi</option><option value="65536">40.7 mi</option></select></label></div>
+	<option value="32768">20.4 mi</option><option value="65536">40.7 mi</option></select></label>
+	<label class="terrain-field">Travel direction<select data-journey="direction">
+	<option value="eastbound">West to east</option><option value="westbound">East to west</option></select></label></div>
 	<div class="journey-stage-picker" data-network-only hidden><label class="terrain-field">Inspect stage<select data-stage-picker></select></label>
 	<button type="button" data-stage-back aria-label="Previous stage">‹</button><button type="button" data-stage-next aria-label="Next stage">›</button></div>
 	<div data-journey-jumps role="group" aria-label="Jump within the built journey" hidden><div class="journey-actions">
@@ -242,6 +245,9 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send, file
 	const on = (node, event, fn) => node.addEventListener(event, fn, {signal});
 
 	const network = () => layout.value==='network';
+	const direction = select('direction');
+
+	const westbound = () => direction.value === 'westbound';
 
 	const seedField = role => el('[data-journey-seed="' + role + '"]');
 	const stageSeed = seedField('stage');
@@ -331,6 +337,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send, file
 
 		return {
 			layout: layout.value
+			, westbound: westbound()
 			, squares: ids.map((id, i) => [id, network() ? name(id) : labels[i]])
 			, parent: parentStage
 			, status: state
@@ -1061,10 +1068,14 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send, file
 		const labels = [network() ? stage : 'W',...next.exits];
 
 		locations.forEach(([x,y], i) => {
-			const pin = button(labels[i], () => selectStage(labels[i]));
+			const labelId = !network() && westbound() && (labels[i]==='W' || labels[i]==='E')
+				? (i ? 'W' : 'E')
+				: labels[i];
+
+			const pin = button(labelId, () => selectStage(labels[i]));
 			pin.className = 'journey-pin';
-			pin.style.left = 100*x + '%';
-			pin.style.top = 100*y + '%';
+			pin.style.left = 100*(westbound() ? 1-x : x) + '%';
+			pin.style.top = 100*(westbound() ? 1-y : y) + '%';
 			const label = names.get(i ? next.destinations[i-1] : next.west);
 			pin.title = pin.ariaLabel = (i && network() ? 'Inspect ' + labels[i] : i ? 'Destination' : 'Departure')
 				+ ' · ' + label;
@@ -1076,7 +1087,8 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send, file
 
 	function driveSelection(fork)
 	{
-		if(!state || busy || state.preparing || state.picking) return null;
+		if(!state || busy || state.preparing || state.picking || direction.value !== state.journeyDirection)
+		return null;
 
 		const span = Number(extent.value);
 
@@ -1128,6 +1140,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send, file
 	function driveButtons()
 	{
 		const built = Boolean(driveSelection(false));
+		el('[data-action=journey-drive]').textContent = 'Drive from ' + (westbound() ? 'east' : 'west') + ' edge';
 		el('[data-journey-jumps]').hidden = !built;
 		el('[data-action=journey-fork]').hidden = !driveSelection(true);
 
@@ -1142,6 +1155,15 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send, file
 
 	function refresh()
 	{
+		const sheet = el('.journey-planner');
+
+		if(sheet.classList.contains('journey-westbound') !== westbound())
+		{
+			sheet.classList.toggle('journey-westbound', westbound());
+
+			if(request) placePins(request);
+		}
+
 		if(!network())
 			for(const role of simpleRoles())
 			seedField(role).placeholder = presetSeed(select(role).value) || 'Automatic';
@@ -1295,7 +1317,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send, file
 		refresh();
 	}
 
-	for(const field of [extent,select('west'),select('east'),select('south')])on(field, 'change', refresh);
+	for(const field of [direction,extent,select('west'),select('east'),select('south')])on(field, 'change', refresh);
 	const observer = new MutationObserver(refresh);
 	observer.observe(panel, {attributes: true,attributeFilter: ['open']});
 	observer.observe(tab, {attributes: true,attributeFilter: ['hidden']});
@@ -1420,6 +1442,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send, file
 			format: 'terrain-journey'
 			, version: 1
 			, layout: layout.value
+			, direction: direction.value
 			, span: Number(extent.value)
 			, ...route
 			, climate: climate.plan(climateIds())
@@ -1473,6 +1496,7 @@ function mount(frame, canvas, signal, roadMap, climateModule, schema, send, file
 		saveAfterValidation = null;
 		history.length = 0;
 		layout.value = draft.layout;
+		direction.value = draft.direction;
 		extent.value = String(draft.span);
 
 		if(network())

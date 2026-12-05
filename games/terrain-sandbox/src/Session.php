@@ -767,6 +767,7 @@ final class Session
 	private array $journeyEntrances = [], $journeyViews = [], $preparedViews = [];
 	private ?string $journeyBuildPhase = null;
 	private ?JourneyNetwork $network = null, $buildingNetwork = null;
+	private bool $buildingWestbound = false;
 	private ?string $square = null, $nextSquare = null;
 	private ?\Generator $onwardWork = null, $forkWork = null;
 	private array $forkSkies = [];
@@ -955,7 +956,7 @@ final class Session
 				$this->journeyBuildPhase=null; $this->journeyBuildProgress=null;
 				$previous = $this->landscape->recipe()['preset'];
 				$arrivals=$this->boardingStage!==null ? $this->journeyArrivals : [];
-				$this->replace($next,$this->driveHighways);
+				$this->replace($next,$this->driveHighways,$this->buildingWestbound);
 				$this->journeyArrivals=$arrivals;
 				$this->network=$network; $this->square=$this->boardingStage ?? $network?->start;
 				$this->journeyViews=$this->preparedViews;
@@ -1952,7 +1953,7 @@ final class Session
 			if($this->sunCheckIn > 0) return;
 			$a = deg2rad($this->settings['azimuth']); $e = deg2rad($this->settings['elevation']);
 			$this->sunQuery = $this->landscape->rayQuery([$car['x'], $car['y'] + 1.5, $car['z']],
-				[sin($a) * cos($e), sin($e), cos($a) * cos($e)], 6000);
+				$this->atmosphere->mapDirection([sin($a) * cos($e), sin($e), cos($a) * cos($e)]), 6000);
 			$this->sunCheckIn = self::SHADE_INTERVAL;
 		}
 		try
@@ -2450,11 +2451,12 @@ final class Session
 					throw new \InvalidArgumentException('Select a departure and one or two destinations.');
 				$network=isset($action['network']) ? new JourneyNetwork($action['network']) : null;
 				$span=$action['span'] ?? 16384;
+				$westbound=JourneyFile::direction($action['direction'] ?? 'eastbound')==='westbound';
 				$climate=isset($action['climate'])
 					? new JourneyClimate($action['climate'],self::climateIds($network,count($east)),$this->weather->controls() + $this->settings) : null;
 				$next = new Landscape($network ? $network->recipe($network->start,$span) : JourneyRoad::recipe($west,$east,$span,$action['seeds'] ?? [],$action['flips'] ?? []));
 				$this->buildingClimate=$climate;
-				$this->buildingNetwork=$network;
+				$this->buildingNetwork=$network; $this->buildingWestbound=$westbound;
 				$views=null;
 				if($this->surveyedDeparture && $this->surveyedPlan===$network?->plan && $this->surveyedDeparture->recipe() === $next->recipe()) {
 					$next->close();
@@ -2542,6 +2544,7 @@ final class Session
 				$highways=$this->driveHighways;
 				$next=new Landscape($highways->recipe($stage));
 				$this->buildingNetwork=$this->network; $this->buildingClimate=$this->climate;
+				$this->buildingWestbound=$this->atmosphere->reverseNorth;
 				$this->boardingStage=$stage; $this->boardingFork=$fork; $this->boardingCPU=$cpu;
 				$this->preparing=true;
 				$this->message="Opening stage {$stage}…";
@@ -3243,7 +3246,7 @@ final class Session
 		$signs=$this->onwardSigns;
 		$climate=$this->climate;
 		$arrivals=$this->journeyArrivals; $arrivals[$child]=$this->square;
-		$this->replace($next,$this->driveHighways);
+		$this->replace($next,$this->driveHighways,$this->atmosphere->reverseNorth);
 		$this->journeyArrivals=$arrivals;
 		$this->journeySigns=$signs;
 		$this->skidMarks=$marks; $marks->translate($shift);
@@ -3385,8 +3388,10 @@ final class Session
 		$this->mode = 'car'; $this->paused = false; $this->boarding++;
 		$this->chase->board($this->camera,$this->car->state(),$this->landscape);
 		$this->sampleClimate();
+		$entry=$this->atmosphere->reverseNorth ? 'east' : 'west';
+		$toward=$this->atmosphere->reverseNorth ? 'west' : 'east';
 		$this->message = $checkpoint ? 'Driving from the selected checkpoint.' : ($fork ? 'Choose either branch at the fork.' : ($this->square===null
-			? 'Drive east to the landscape junction.' : "Driving from the west edge of {$this->square}."));
+			? "Drive $toward to the landscape junction." : "Driving from the $entry edge of {$this->square}."));
 		if($cpu) $this->startJourneyDriver();
 		$this->dirty = true;
 	}
@@ -3643,7 +3648,7 @@ final class Session
 	 * @param Landscape $landscape Validated new landscape instance.
 	 * @return void Retires the old surface and advances the renderer generation.
 	 */
-	private function replace(Landscape $landscape,?JourneyHighways $highways=null): void
+	private function replace(Landscape $landscape,?JourneyHighways $highways=null,bool $westbound=false): void
 	{
 		$this->forkWork = null;
 		if(!$highways) $this->forkSkies = [];
@@ -3661,6 +3666,8 @@ final class Session
 		$this->releasePin();
 		$this->landscape->close();
 		$this->landscape = $landscape;
+		$this->atmosphere->reverseNorth = $this->weather->reverseNorth = $westbound;
+		$this->resetShade();
 		$this->atmosphere->setAurora($this->settings['aurora']);
 		$this->skidMarks = new SkidMarks;
 		$this->airPatrol = new AirPatrol;
@@ -3863,6 +3870,7 @@ final class Session
 				$document['weather']['controls'] = array_diff_key($ambient,JourneyClimate::SKY) + $document['weather']['controls'];
 			}
 		}
+		if($this->atmosphere->reverseNorth) $document['journeyDirection']='westbound';
 		if($this->climate) $document['journeyClimate']=$this->climate->plan();
 		if($this->network) {
 			$document['journeyNetwork']=['plan'=>$this->network->plan,'square'=>$this->square];
@@ -4044,6 +4052,9 @@ final class Session
 					|| max(abs($view[0]),abs($view[1]))>$candidate->recipe()['worldSize']/2 || !is_finite((float)$view[2]))
 					throw new \InvalidArgumentException('Invalid saved overlook coordinates.');
 			}
+			$westbound=JourneyFile::direction($data['journeyDirection'] ?? 'eastbound')==='westbound';
+			if($westbound && !isset($data['journeyNetwork']) && !isset($candidate->recipe()['join']))
+				throw new \InvalidArgumentException('A journey direction requires a journey.');
 			$network=null; $square=null; $climate=null;
 			if(isset($data['journeyNetwork'])) {
 				$network=new JourneyNetwork($data['journeyNetwork']['plan'] ?? '');
@@ -4093,7 +4104,7 @@ final class Session
 			foreach(array_diff_key($new,$old) as $bulb) $candidate->queue($bulb);
 			$candidate->commit();
 		}
-		$this->replace($candidate,$highways);
+		$this->replace($candidate,$highways,$westbound);
 		$this->network=$network; $this->square=$square; $this->journeyViews=$views;
 		$this->journeyArrivals=$arrivals;
 		$this->installClimate($climate);
@@ -4409,6 +4420,7 @@ final class Session
 			'journeySignVersion'=>$this->journeySigns->version,'journeyCheckpoints'=>$this->journeySigns->checkpoints,
 			'journeySplit'=>$this->mode === 'car' && !$this->delivery && !$this->course->count() ? $this->journeyClock?->split : null,
 			'journeyBuildProgress'=>$this->journeyBuildProgress,'journeyBuildPhase'=>$this->journeyBuildPhase,'journeySurveying'=>$this->onwardWork ? $this->nextSquare : null,
+			'journeyDirection'=>$this->atmosphere->reverseNorth ? 'westbound' : 'eastbound',
 			'journeyWaiting'=>$this->transfer && $this->onwardWork!==null,'journeyReady'=>$this->onwardReady ? $this->nextSquare : null,'journeyBranch'=>$branch,'journeyArrival'=>$arrival,'journeyViews'=>$this->journeyViews,'journeySquare'=>$this->square,'journeyExits'=>$this->network?->nodes[$this->square]['exits'] ?? [],'journeyHasFork'=>$junction!==null,'journeyForkAhead'=>$nearFork,'mode' => $this->mode,'paused' => $this->paused,'menu' => $this->menu,'menuRow' => $this->menuRow,
 			'demo'=>$this->demoStatus(),'time' => $this->time,'generation' => $this->generation,
 			'findingCarSite' => $this->findingCarSite(),'preparing' => $this->preparing,'picking' => $this->picking,

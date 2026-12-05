@@ -146,7 +146,7 @@ export function activate({module, canvas})
 			const deg = Math.PI/180;
 			const pitch = Math.asin(Math.max(-1, Math.min(1, nose[1])))/deg;
 			const roll = Math.atan2(right[1], up[1]);
-			const heading = (bearing/deg%360+360)%360;
+			const heading = (bearing/deg + (frame.westbound ? 180 : 0) + 360)%360;
 			const top = -h/2+36, left = -w/2+22;
 
 			circle(0, 0, ring);

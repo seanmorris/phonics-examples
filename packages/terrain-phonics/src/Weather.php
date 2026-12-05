@@ -285,6 +285,18 @@ final class Weather
 	 */
 	public function controls(): array { return $this->controls; }
 
+	/** True when geographic north points along local +Z. Authored headings stay compass bearings. */
+	public bool $reverseNorth = false;
+
+	/**
+	 * Wind heading in the local simulation frame.
+	 * @return float Degrees clockwise from local -Z.
+	 */
+	public function localHeading(): float
+	{
+		return $this->reverseNorth ? fmod($this->controls['heading'] + 180., 360.) : $this->controls['heading'];
+	}
+
 	/**
 	 * Evaluate precipitation accumulation and drying at a simulation time.
 	 *
@@ -320,7 +332,7 @@ final class Weather
 	 */
 	public function offset(float $time): array
 	{
-		$a = deg2rad($this->controls['heading']);
+		$a = deg2rad($this->localHeading());
 		$distance = ($time - $this->start) * $this->controls['wind'] * .44704;
 
 		// Heading zero is north (local −Z). The two cloud scales and the particle volume repeat within this period.

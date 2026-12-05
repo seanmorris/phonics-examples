@@ -458,7 +458,7 @@ export function activate({canvas, module, session})
 		ctx.fillRect(6, 6, 25, 35);
 		ctx.fillStyle = '#e5f2e9';
 		ctx.font = 'bold 11px system-ui';
-		ctx.fillText('N', 14, 20);
+		ctx.fillText(cameraPose?.[3] ? 'S' : 'N', 14, 20);
 
 		ctx.beginPath();
 		ctx.moveTo(18, 23);
@@ -1182,8 +1182,12 @@ export function activate({canvas, module, session})
 		inspect();
 	}
 
-	module.terrainRoadCamera = (x, z, heading) => {
-		cameraPose = [x, z, heading];
+	module.terrainRoadCamera = (x, z, heading, westbound) => {
+		const changed = Boolean(cameraPose?.[3]) !== Boolean(westbound);
+		cameraPose = [x, z, heading, westbound];
+
+		if(changed) paint();
+
 		placeCamera();
 	};
 

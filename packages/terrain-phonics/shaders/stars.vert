@@ -3,6 +3,7 @@ precision highp float;
 precision highp int;
 uniform mat4 uViewProjection;
 uniform vec3 uCelestialBisector;
+uniform float uGeographicSign;
 // ATMOSPHERE
 uniform float uPixelScale, uStarVisibility, uStarAltitude;
 uniform float uStarGain, uTwinkle, uStarTime, uMeteorAge;
@@ -54,6 +55,7 @@ void meteor()
 	float travel = mix(.17,.44,randomUnit(seed+3u));
 	float phase = max(0.,uMeteorAge-(1.-front)*.39)*travel;
 	vec3 ray = cos(phase)*origin+sin(phase)*along + side*lateral*mix(.0004,.0017,front);
+	ray.xz *= uGeographicSign;
 	vec4 clip = uViewProjection*vec4(ray,0.);
 	gl_Position = vec4(clip.xy,clip.w,clip.w);
 	vTrail = vec2(front,lateral);
@@ -74,6 +76,7 @@ void main()
 	// Rotate the pair into world space. Its setting member fades at the horizon as the other rises.
 	ray = reflect(vec3(-ray.x, ray.y, ray.z), uCelestialBisector);
 	if(ray.y < 0.) { ray = -ray; id += 2400u * 4u; }
+	ray.xz *= uGeographicSign;
 	height = ray.y;
 	vec4 clip = uViewProjection * vec4(ray, 0.0);
 	gl_Position = vec4(clip.xy, clip.w, clip.w);

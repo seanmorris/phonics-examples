@@ -7,6 +7,13 @@ use TerrainPhonics\Recipe;
 /** A portable editor draft. Reading one validates the whole route before the editor adopts it. */
 final class JourneyFile
 {
+	public static function direction(mixed $value): string
+	{
+		if(!in_array($value, ['eastbound', 'westbound'], true))
+			throw new \InvalidArgumentException('Choose an eastbound or westbound journey.');
+		return $value;
+	}
+
 	public static function read(string $json): array
 	{
 		$file=json_decode($json,true,64,JSON_THROW_ON_ERROR);
@@ -17,7 +24,7 @@ final class JourneyFile
 		if(!in_array($layout,['direct','divide','network'],true) || !in_array($span,[16384,32768,65536],true))
 			throw new \InvalidArgumentException('Unknown journey layout or landscape width.');
 
-		$draft=['layout'=>$layout,'span'=>$span];
+		$draft=['layout'=>$layout,'span'=>$span,'direction'=>self::direction($file['direction'] ?? 'eastbound')];
 		if($layout==='network') {
 			if(!is_string($file['plan'] ?? null)) throw new \InvalidArgumentException('Missing journey route text.');
 			$network=new JourneyNetwork($file['plan']);

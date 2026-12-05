@@ -2851,8 +2851,14 @@ final class Scene
 				$this->auroraRenderer = null;
 			}
 
+			$skyCamera = $camera;
+			if($this->atmosphere->reverseNorth)
+			{
+				$skyCamera = clone $camera;
+				$skyCamera->yaw += M_PI;
+			}
 			($this->auroraRenderer ??= new AuroraRenderer($economical))
-				->prepare($camera, $width, $height, $time, $this->waterDraws > 0);
+				->prepare($skyCamera, $width, $height, $time, $this->waterDraws > 0);
 		}
 
 		// A halo round the sun by day and the galaxy by night are part of the open sky. Their pictures are made the
@@ -3010,7 +3016,11 @@ final class Scene
 		$starVisibility = $this->atmosphere->starVisibility();
 		$bisector = $starVisibility > 0. ? $this->atmosphere->celestialBisector() : null;
 
-		if($galaxy > 0.) $this->vector($this->skyProgram, 'uCelestialBisector', $bisector);
+		if($galaxy > 0.)
+		{
+			$this->vector($this->skyProgram, 'uCelestialBisector', $bisector);
+			$this->scalar($this->skyProgram, 'uGeographicSign', $this->atmosphere->reverseNorth ? -1. : 1.);
+		}
 
 		$this->skyOptics?->bind($this->skyProgram, $ice, $galaxy);
 
@@ -3022,6 +3032,7 @@ final class Scene
 		if($starVisibility > 0. || $meteor !== null)
 		{
 			$this->starsProgram->use();
+			$this->scalar($this->starsProgram, 'uGeographicSign', $this->atmosphere->reverseNorth ? -1. : 1.);
 
 			if($bisector !== null) $this->vector($this->starsProgram, 'uCelestialBisector', $bisector);
 
@@ -3828,6 +3839,7 @@ final class Scene
 
 		if(!$map) return null;
 
+		$this->scalar($program, 'uGeographicSign', $this->atmosphere->reverseNorth ? -1. : 1.);
 		$this->scalar($program, 'uAuroraWarmth', $this->atmosphere->auroraLook()[1] * .01);
 		glActiveTexture(GL_TEXTURE1);
 		$previous = glGetIntegerv(GL_TEXTURE_BINDING_2D);

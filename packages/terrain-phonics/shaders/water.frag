@@ -81,11 +81,12 @@ vec3 waterFacingNormal(vec3 normal, vec3 view)
 // The northern lights' panorama (azimuth across with north in the middle, elevation up from the horizon), how
 // bright its light is in this scene's units (zero without an aurora), and how warm its green is.
 uniform sampler2D uAuroraMap;
-uniform float uAuroraGain, uAuroraWarmth;
+uniform float uAuroraGain, uAuroraWarmth, uGeographicSign;
 
 vec3 waterAurora(vec3 ray)
 {
 	if(uAuroraGain <= 0. || ray.y <= 0.) return vec3(0.);
+	ray.xz *= uGeographicSign;
 	vec2 at = vec2(atan(ray.x, -ray.z) / 6.28318531 + .5, asin(min(ray.y, 1.)) / 1.57079633);
 	vec3 light = texture(uAuroraMap, at).rgb;
 	float g = light.g;

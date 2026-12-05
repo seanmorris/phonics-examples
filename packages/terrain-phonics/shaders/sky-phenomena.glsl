@@ -9,6 +9,7 @@ uniform vec3 uIce;
 // The galaxy's light by longitude and latitude, drawn once (galaxy.frag) and stored as square roots.
 uniform sampler2D uGalaxyMap;
 uniform vec3 uCelestialBisector;
+uniform float uGeographicSign;
 uniform float uGalaxy; // its brightness: zero by day, 1 for a typical dark night
 
 // The halo's light by angle from the sun, from 0 to 50 degrees: none inside about 22 degrees, most at just that
@@ -63,6 +64,7 @@ vec3 terrainGalaxy(vec3 ray)
 	const vec3 pole = vec3(.42057, .55074, -.72097), core = vec3(.72110, .27934, .63402);
 	const vec3 side = vec3(.55058, -.78654, -.27966);
 	// Undo the stars' rotation to look up this world ray in the same celestial frame.
+	ray.xz *= uGeographicSign;
 	vec3 catalog = reflect(ray, uCelestialBisector);
 	catalog.x = -catalog.x;
 	float latitude = asin(clamp(dot(catalog, pole), -1., 1.));
