@@ -41,6 +41,8 @@ namespace
 	function glUniform2f(int $l, float ...$v): void { $GLOBALS['gl']['uniforms'][$GLOBALS['names'][$l]] = $v; }
 	function glUniform3f(int $l, float ...$v): void { $GLOBALS['gl']['uniforms'][$GLOBALS['names'][$l]] = $v; }
 	function glUniform4f(int $l, float ...$v): void { $GLOBALS['gl']['uniforms'][$GLOBALS['names'][$l]] = $v; }
+	// The ground patch's first cell, road-map width and level shift.
+	function glUniform4i(int $l, int ...$v): void { $GLOBALS['gl']['uniforms'][$GLOBALS['names'][$l]] = $v; }
 	function glUniformMatrix4fv(int $l, int $count, bool $transpose, array $v): void {}
 	function glGenVertexArrays(int $count, array &$names): void { $names = [1]; }
 	function glGenBuffers(int $count, array &$names): void { $names = range(1, $count); }
@@ -199,7 +201,8 @@ namespace
 	$airShape = GroundShadow::shape($air, $land->height($air['x'], $air['z']));
 	[$b0, $b1, $b2, $b3] = (new ReflectionMethod(GroundShadow::class, 'bounds'))->invoke(null, $air, $airShape['extent']);
 	[$mode, $vertices, $instances] = $gl['strips'][0];
-	expect($gl['uniforms']['uDrawCell'] === [(int)floor($b0), (int)floor($b1)]
+	// The cell uniform carries the patch's first cell, then a road-map width and level shift: 0 and -4 off the road map.
+	expect($gl['uniforms']['uDrawCell'] === [(int)floor($b0), (int)floor($b1), 0, -4]
 		&& $vertices === 2 * ((int)ceil($b2) - (int)floor($b0) + 1) && $instances === (int)ceil($b3) - (int)floor($b1),
 		'The resident-terrain shadow covers the whole patch, skirt included');
 	expect($gl['uniforms']['uSkirt'] === $airShape['skirt'] && $gl['uniforms']['uShade'] === $airShape['shade']
