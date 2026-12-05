@@ -486,6 +486,23 @@ check($driver->status==='Planning off-road route' && $car->state()['z']>150.,
 	'The driver closes distance for ten seconds while the distant route is still being checked.');
 $open->close();
 
+// A driver taking over from the other side of the box should keep going if the depot is ahead.
+$open=new Landscape(['worldSize'=>8192,'heightScale'=>0.,'detailAmplitude'=>0.]);
+$start=['x'=>0.,'z'=>-600.,'y'=>0.,'yaw'=>0.];
+$box=['x'=>0.,'z'=>0.,'y'=>0.,'kind'=>'pickup'];
+foreach([[0.,1600.],[1600.,0.],[-1600.,0.]] as [$dx,$dz]) {
+	$depot=['x'=>$dx,'z'=>$dz,'y'=>0.,'kind'=>'drop'];
+	$map=new PickupSearch($open,-10.,$depot);
+	$line=$map->drivingLine($start,$box); iterator_count($line);
+	$turn=$map->exitAt($box);
+	check($turn!==null,'The open scoring site has a checked departure.');
+	[$x,$z]=$turn[array_key_last($turn)]; [$ax,$az]=$turn[count($turn)-2];
+	$heading=atan2($x-$ax,$z-$az)-atan2($dx,$dz);
+	check(abs(atan2(sin($heading),cos($heading)))<.01 && hypot($dx-$x,$dz-$z)<hypot($dx,$dz),
+		'The departure turns toward a side-on depot or continues straight to one ahead.');
+}
+$open->close();
+
 // Start from the real Lab action. Seed the pickup bearing so this exercise always has a mesa in the way.
 $cpu=new Session;
 $cpu->input(['actions'=>[['type'=>'generate','preset'=>'canyon','seed'=>'first-light'],'delivery-cpu']],1/60,16/9);
@@ -571,10 +588,21 @@ $run=$coast->delivery;
 $run->driver=new DeliveryDriver(4);
 (new ReflectionProperty(DeliveryRun::class,'phase'))->setValue($run,3.8);
 $travel=0.; $departure=$ready=$initialRange=null; $firstGain=null;
+$collected=null; $pickupYaw=0.; $pickupRange=0.; $turned=null; $overshoot=0.;
 for($tick=0;$tick<18000 && !$run->delivered;$tick++) {
 	$target=$run->target(); $before=$coast->car->state();
 	$coast->step(1/60); $after=$coast->car->state();
 	check(!$after['recoveries'] && $after['motion']!=='tumbling','The eastern Coast route stays driveable in both directions.');
+	if($collected!==null) {
+		$yaw=$after['yaw']-$pickupYaw;
+		if(abs(atan2(sin($yaw),cos($yaw)))>deg2rad(5.)) $turned ??= $tick;
+		$range=hypot($run->depot['x']-$after['x'],$run->depot['z']-$after['z']);
+		$overshoot=max($overshoot,$range-$pickupRange);
+		if($tick-$collected<=4*60) check($after['speed']>4.,'The car stays in motion through the pickup turn.');
+	} elseif($run->carrying) {
+		$collected=$tick; $pickupYaw=$after['yaw'];
+		$pickupRange=hypot($run->depot['x']-$after['x'],$run->depot['z']-$after['z']);
+	}
 	if(($target['kind']??null)!=='pickup') continue;
 	$departure ??= $tick;
 	$initialRange ??= hypot($target['x']-$before['x'],$target['z']-$before['z']);
@@ -584,5 +612,7 @@ for($tick=0;$tick<18000 && !$run->delivered;$tick++) {
 }
 check($ready!==null && $ready-$departure<120 && $firstGain>180. && $run->delivered===1,
 	'The connected Coast route is ready within two seconds and starts directly toward the package.');
+check($turned!==null && $turned-$collected<90 && $overshoot<100.,
+	'The courier begins turning at collection while the homeward survey is still running.');
 $coast->close();
 echo "Delivery legs, crossings and shared checkpoint navigation passed.\n";

@@ -10,6 +10,7 @@ final class PickupSearch
 {
 	private array $regions = [];
 	private array $lastPath = [];
+	private ?array $pickupExit = null;
 	private ?DriveRegion $lastRegion = null;
 	private ?\Closure $floor;
 	private float $range;
@@ -171,21 +172,13 @@ final class PickupSearch
 	}
 
 	/** Try the placement search's existing paths before exploring new ground for a mid-leg takeover. */
-	public function drivingPath(array $car, array $goal, ?\Closure $needsGround=null, ?\Closure $routeFound=null): \Generator
+	public function drivingPath(array $car, array $goal, ?\Closure $needsGround=null, ?\Closure $routeFound=null, bool $fromExit=false): \Generator
 	{
-		// Reuse the surveyed way home. The pickup radius lets the driver turn around
-		// off the exact endpoint, so verify both short connections on the actual ground.
-		if(count($this->lastPath)>=2) {
-			$a=[$car['x'],$car['z'],$this->land->height($car['x'],$car['z'])];
-			$b=[$goal['x'],$goal['z'],$goal['y']];
-			$home=$this->lastPath[0]; $away=$this->lastPath[array_key_last($this->lastPath)];
-			if(hypot($away[0]-$a[0],$away[1]-$a[1])<320. && hypot($home[0]-$b[0],$home[1]-$b[1])<16.
-				&& (yield from $this->lastRegion->driveEdge($a,$away)) && (yield from $this->lastRegion->driveEdge($home,$b))) {
-				$path=[$a,...array_reverse($this->lastPath),$b];
-				$routeFound?->__invoke();
-				yield from $path;
-				return $path;
-			}
+		$return=yield from $this->knownReturn($car,$goal,$fromExit);
+		if($return!==null) {
+			$routeFound?->__invoke();
+			yield from $return;
+			return $return;
 		}
 		foreach($this->regions as $region) {
 			$path=yield from $this->regionalPath($region,$car,$goal,[],true,$needsGround,$routeFound);
@@ -236,6 +229,26 @@ final class PickupSearch
 			}
 		}
 		return null;
+	}
+
+	/** Reverse the surveyed route from the point where the pickup maneuver actually rejoins it. */
+	private function knownReturn(array $car, array $goal, bool $fromExit): \Generator
+	{
+		if(count($this->lastPath)<2) return null;
+		$a=[$car['x'],$car['z'],$this->land->height($car['x'],$car['z'])];
+		$b=[$goal['x'],$goal['z'],$goal['y']];
+		$home=$this->lastPath[0]; $reverse=array_reverse($this->lastPath); $away=$reverse[0];
+		if(hypot($away[0]-$a[0],$away[1]-$a[1])>=320. || hypot($home[0]-$b[0],$home[1]-$b[1])>=16.) return null;
+		while(isset($reverse[1]) && hypot($reverse[1][0]-$away[0],$reverse[1][1]-$away[1])<.02) array_shift($reverse);
+		if(isset($reverse[1])) {
+			$dx=$reverse[1][0]-$away[0]; $dz=$reverse[1][1]-$away[1]; $length=hypot($dx,$dz);
+			$along=(($a[0]-$away[0])*$dx+($a[1]-$away[1])*$dz)/$length;
+			$aside=abs(($a[0]-$away[0])*$dz-($a[1]-$away[1])*$dx)/$length;
+			if($along>=0. && $along<=$length+.001 && $aside<.02) $reverse[0]=$a;
+			elseif($fromExit) return null; // Already turned directly toward the depot, away from the old route.
+		}
+		if(!(yield from $this->lastRegion->driveEdge($a,$reverse[0])) || !(yield from $this->lastRegion->driveEdge($home,$b))) return null;
+		return [$a,...$reverse,$b];
 	}
 
 	/** Keep a complete way home even if the refined outbound line is interrupted by a handover. */
@@ -306,10 +319,81 @@ final class PickupSearch
 		return [$b];
 	}
 
-	/** Continue through the scoring site as far as the same tire-width grade and water checks permit. */
-	public function drivingLine(array $car, array $goal, ?\Closure $needsGround=null, ?\Closure $routeFound=null): \Generator
+	/** The last sampled turn is scoped to its box; terrain refits construct a fresh pickup search. */
+	public function exitAt(array $pickup): ?array
 	{
-		$path=yield from $this->roundedPath($this->drivingPath($car,$goal,$needsGround,$routeFound));
+		return ($this->pickupExit['box']??null)===$pickup ? $this->pickupExit['points'] : null;
+	}
+
+	/** Begin steering at the box. Check both shoulders and a tighter turn before using the narrow-road fallback. */
+	private function pickupTurn(array $end, float $dx, float $dz, float $available): \Generator
+	{
+		$hx=$this->depot['x']-$end[0]; $hz=$this->depot['z']-$end[1];
+		$error=atan2($hx*$dz-$hz*$dx,$hx*$dx+$hz*$dz);
+		$side=$error>=0. ? 1 : -1;
+		$bound=$this->land->recipe()['worldSize']/2-3.;
+		$toward=abs($error)<.75*M_PI && (yield from $this->lastRegion->coarseEdge($end,
+			[$this->depot['x'],$this->depot['z'],$this->depot['y']]));
+		foreach([24.,12.,6.] as $radius) foreach([$side,-$side] as $sign) {
+			$direct=$toward && $sign===$side;
+			$sweep=$direct ? abs($error) : M_PI;
+			$offsets=[]; $forward=0.; $across=0.; $angle=0.;
+			while($angle<$sweep) {
+				$r=$radius+min(180.,7.5*$radius)*exp(-$angle/.22);
+				$next=min($sweep,$angle+min(.16,8./$r));
+				$forward+=$r*(sin($next)-sin($angle));
+				$across+=$r*(cos($angle)-cos($next));
+				$offsets[]=[$forward,$across]; $angle=$next;
+			}
+			if($direct) {
+				// A side-on approach may only need a quarter turn. Keep driving home.
+				for($d=8.;$d<=40.;$d+=8.) $offsets[]=[$forward+$d*cos($angle),$across+$d*sin($angle)];
+			} else {
+				// Finish the U-turn tangent to the verified approach in the reverse direction.
+				$settle=$forward+min($available,.95*$across);
+				if($settle<1.4*$across) continue;
+				$pieces=(int)ceil($settle/6.);
+				for($j=1;$j<=$pieces;$j++) {
+					$t=$j/$pieces;
+					$offsets[]=[$forward-$settle*$t,$across*(1.-$t*$t*(3.-2.*$t))];
+				}
+			}
+			$from=$end; $points=[];
+			foreach($offsets as [$along,$aside]) {
+				$x=$end[0]+$along*$dx+$sign*$aside*$dz;
+				$z=$end[1]+$along*$dz-$sign*$aside*$dx;
+				if(max(abs($x),abs($z))>$bound) continue 2;
+				$point=[$x,$z,$this->land->height($x,$z)];
+				if(!(yield from $this->lastRegion->driveEdge($from,$point))) continue 2;
+				$points[]=$point; $from=$point;
+				yield;
+			}
+			return $points;
+		}
+		return null;
+	}
+
+	/** Continue through the scoring site as far as the same tire-width grade and water checks permit. */
+	public function drivingLine(array $car, array $goal, ?\Closure $needsGround=null, ?\Closure $routeFound=null,
+		array $departure=[]): \Generator
+	{
+		if($goal['kind']==='pickup') $this->pickupExit=null;
+		$fromExit=false;
+		if($departure) {
+			$from=[$car['x'],$car['z'],$this->land->height($car['x'],$car['z'])];
+			// Ordinarily the two surveys meet at an exact turn vertex. Also check the
+			// connection if the box was scored before that station had been profiled.
+			if(yield from $this->region(96.)->driveEdge($from,$departure[0])) {
+				$fromExit=true;
+				yield $from;
+				yield from $departure;
+				$last=array_key_last($departure);
+				[$car['x'],$car['z'],$car['y']]=$departure[$last];
+				$previous=$departure[$last-1]??$from;
+				$car['yaw']=atan2($car['x']-$previous[0],$car['z']-$previous[1]);
+			}
+		}
+		$path=yield from $this->roundedPath($this->drivingPath($car,$goal,$needsGround,$routeFound,$fromExit));
 		if(!$path) return false;
 		$end=$path[array_key_last($path)];
 		for($i=count($path)-2;$i>=0;$i--) {
@@ -318,9 +402,18 @@ final class PickupSearch
 		}
 		if($i<0) return true;
 		$dx/=$length; $dz/=$length;
+		if($goal['kind']==='pickup') {
+			$turn=yield from $this->pickupTurn($end,$dx,$dz,$length);
+			if($turn!==null) {
+				$this->pickupExit=['box'=>$goal,'points'=>$turn];
+				yield from $turn;
+				return true;
+			}
+		}
 		$bound=$this->land->recipe()['worldSize']/2-6.;
-		// A return leg turns back from the pickup. A depot can lead straight on to the next box.
-		$reach=$goal['kind']==='pickup' ? 300. : 576.;
+		// With no room to turn at the box, brake for a short overrun and back out.
+		// The depot still needs room to carry speed toward the next pickup.
+		$reach=$goal['kind']==='pickup' ? 24. : 576.;
 		$from=$end;
 		for($distance=12.;$distance<=$reach;$distance+=12.) {
 			$x=$end[0]+$distance*$dx; $z=$end[1]+$distance*$dz;

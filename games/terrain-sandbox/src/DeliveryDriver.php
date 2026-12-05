@@ -31,10 +31,10 @@ final class DeliveryDriver
 	}
 
 	/** Publish speed-profiled ground as the route search yields each verified span. */
-	private function survey(PickupSearch $region, Landscape $land, array $car, array $target): \Generator
+	private function survey(PickupSearch $region, Landscape $land, array $car, array $target, array $departure=[]): \Generator
 	{
 		$previous=null; $samples=[]; $next=0;
-		$path=$region->drivingLine($car,$target,fn() => $this->needsGround,fn() => $this->routeFound=true);
+		$path=$region->drivingLine($car,$target,fn() => $this->needsGround,fn() => $this->routeFound=true,$departure);
 		foreach($path as $point) {
 			if($point===null) {
 				// A distant shortcut may take many ticks. Release verified ground at a
@@ -168,9 +168,14 @@ final class DeliveryDriver
 	/** Keep driving through a scored site while the next survey starts from a point ahead of the car. */
 	private function changeLeg(PickupSearch $region, Landscape $land, array $car, ?array $target): void
 	{
+		$departure=[];
 		if($this->goal!==null) {
 			$scored=hypot($car['x']-$this->goal['x'],$car['z']-$this->goal['z'])<16.;
 			$this->runout=$scored ? array_slice($this->line,$this->at) : [];
+			if($scored && ($target['kind']??null)==='drop' && $this->goal['kind']==='pickup') {
+				$turn=$region->exitAt($this->goal);
+				if($turn!==null) $departure=$this->continueTurn($turn);
+			}
 			$this->runoutAt=0;
 		}
 		$this->goal=$target; $this->routeFound=false; $this->at=0; $this->line=[]; $this->survey=null;
@@ -181,7 +186,7 @@ final class DeliveryDriver
 			return;
 		}
 		if(count($this->runout)<$this->runoutAt+2) $this->runout=[];
-		if($this->runout) {
+		if($this->runout && !$departure) {
 			// Take an onward course early. For a return trip, leave enough approach to brake for the turn.
 			$dx=$target['x']-$car['x']; $dz=$target['z']-$car['z'];
 			$ahead=$dx*sin($car['yaw'])+$dz*cos($car['yaw'])>.5*hypot($dx,$dz);
@@ -191,10 +196,26 @@ final class DeliveryDriver
 			while(isset($this->runout[$i+1]) && $this->runout[$i][3]<$until) $i++;
 			$this->runout=array_slice($this->runout,$this->runoutAt,$i-$this->runoutAt+1);
 			$this->runoutAt=0;
-			[$car['x'],$car['z']]=$this->runout[array_key_last($this->runout)];
 		}
-		$this->survey=$this->survey($region,$land,$car,$target);
+		if($this->runout) {
+			[$car['x'],$car['z']]=$this->runout[array_key_last($this->runout)];
+			$car['y']=$land->height($car['x'],$car['z']);
+		}
+		$this->survey=$this->survey($region,$land,$car,$target,$departure);
 		$this->status='Planning off-road route';
+	}
+
+	/** Steer on the existing speed profile while the new survey starts farther around the same turn. */
+	private function continueTurn(array $turn): array
+	{
+		$matched=0; $end=null; $overlap=min(5,count($turn)-1);
+		foreach($this->runout as $i=>$station) {
+			if(hypot($station[0]-$turn[$matched][0],$station[1]-$turn[$matched][1])>=.02) continue;
+			$end=$i;
+			if(++$matched>=$overlap) break;
+		}
+		$this->runout=$end!==null && $end>0 ? array_slice($this->runout,0,$end+1) : [];
+		return $this->runout ? array_slice($turn,$matched) : $turn;
 	}
 
 	public function controls(PickupSearch $region, Landscape $land, array $car, ?array $target, float $dt=1/60): array
