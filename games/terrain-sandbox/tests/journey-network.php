@@ -513,5 +513,25 @@ foreach($stops as [$key,$square,$order]) {
 }
 $s->input(['actions'=>[['checkpoint'=>$stops[0][0],'revision'=>-1]+$action]],0.,1.);
 networkCheck($s->car->state()===$car,'A stale inspector selection cannot move the car.');
+// Restart the actual run from a remote stage through the pause menu, including when the CPU has the wheel.
+$s->input(['actions'=>['journey-cpu']],0.,1.);
+networkCheck($s->watchingJourney(),'The CPU drives before the restart.');
+$s->weather->startFinale($s->time,100.,100.,100.,80.,true);
+$menu=new TerrainSandbox\SandboxMenu(static fn()=>100,static fn()=>true,static fn()=>'Unavailable');
+$menu->open($s);
+networkCheck(array_keys($menu->menu->rows())[1]==='journey-restart','Restart Journey appears directly below Resume.');
+$menu->menu->select('journey-restart');
+$menu->menu->activate();
+$menu->finish($s);
+$s->input($menu->takePending(),0.,1.);
+settleNetwork($s);
+[$x,$z]=JourneyRoad::entrances($s->landscape,true)['west'];
+$car=$s->car->state();
+networkCheck($s->journeySquare()==='A' && hypot($car['x']-$x,$car['z']-$z)<.01
+	&& $s->watchingJourney() && !$s->paused,'Restart boards the same driver at the departure.');
+$s->step(1/60);
+networkCheck($s->journeyClock->start===null && !$s->journeyClock->passed && $s->journeyClock->split===null
+	&& !$s->journeyArrivals() && !$s->weather->finale() && $s->settings['elevation']===14.,
+	'Restarting clears the previous finish, branch history and splits, and restores the departure weather.');
 $s->close();
 echo "Shared F reached through B and C with continuous car motion and pavement.\n";

@@ -264,6 +264,10 @@ foreach([[16384,['mountain']],[32768,['mountain']],[65536,['canyon','coast']]] a
 	$s->input(['actions'=>[$split ? 'journey-fork' : 'journey-drive']],0,1.);
 	expectJourney($s->mode==='car' && $s->status()['journeyForkAhead']===$split,'The saved highway offers its actual entrances.');
 	if($split) expectJourney(abs($s->car->state()['x']-$road['points'][0][0]+140.)<6.,'Drive from the saved fork.');
+	$s->input(['actions'=>['journey-restart']],0,1.);
+	$car=$s->car->state();
+	expectJourney(hypot($car['x']-$entrances['west'][0],$car['z']-$entrances['west'][1])<.01
+		&& !$s->watchingJourney() && $s->landscape->roadRecords()===$moved,'Restart boards the player at the original entrance on the edited highway.');
 	$s->input(['actions'=>[['type'=>'generate','preset'=>'coast']]],0,1.);
 	expectJourney(!isset($s->landscape->recipe()['join']) && $s->landscape->recipe()['worldSize']==$span,'Ordinary generation exits the journey.');
 	$s->close();

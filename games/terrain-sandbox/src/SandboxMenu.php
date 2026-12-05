@@ -142,6 +142,8 @@ final class SandboxMenu
 		}
 
 		// What the player is doing now comes first, so ending or restarting it is one step away.
+		if($session->canRestartJourney())
+			$items['journey-restart'] = $act('Restart Journey', 'journey-restart', 'Return to the first start line with a fresh clock.');
 		if($session->demo->recording) $items['demo-stop'] = $act('Stop recording', 'demo-stop');
 		if($session->mode !== 'fly' && ($session->race->state !== 'idle' || $session->cpuRace()))
 			$items['race'] = $act('Restart race', 'race-reset');

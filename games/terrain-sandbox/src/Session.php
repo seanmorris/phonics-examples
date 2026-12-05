@@ -1256,7 +1256,13 @@ final class Session
 
 	public function canWatchJourney(): bool
 	{
-		return isset($this->journeyEntrances['west']) && in_array($this->mode,['fly','car'],true)
+		return in_array($this->mode,['fly','car'],true) && $this->canRestartJourney();
+	}
+
+	/** A built highway can be restarted from any vehicle or from the Lab's free camera. */
+	public function canRestartJourney(): bool
+	{
+		return isset($this->journeyEntrances['west']) && $this->demo->playhead === null
 			&& $this->driver===null && $this->delivery===null && !$this->course->count()
 			&& !$this->preparing && !$this->picking && $this->roadWork===null && $this->carSearch===null;
 	}
@@ -2508,13 +2514,16 @@ final class Session
 					$this->message='You have the wheel.';
 				}
 				break;
-			case 'journey-drive': case 'journey-fork': case 'journey-cpu': case 'journey-checkpoint':
+			case 'journey-drive': case 'journey-fork': case 'journey-cpu': case 'journey-checkpoint': case 'journey-restart':
 				if(isset($action['generation']) && $action['generation']!==$this->generation) break;
+				$restart=$type==='journey-restart';
+				if($restart && !$this->canRestartJourney()) break;
 				$fork=$type==='journey-fork'; $cpu=$type==='journey-cpu';
 				if($cpu && (!$this->canWatchJourney() || $this->journeyDriver || $this->journeyClock?->holdingControls($this->time))) break;
 				$checkpoint=$type==='journey-checkpoint' ? ($action['checkpoint'] ?? '') : null;
 				if($checkpoint!==null && (!is_string($checkpoint) || $checkpoint==='')) break;
-				$stage=$action['stage'] ?? $this->square;
+				$stage=$restart ? $this->network?->start : ($action['stage'] ?? $this->square);
+				if($restart) $cpu=$this->watchingJourney();
 				if($stage!==null && (!isset($this->network->nodes[$stage]) || ($fork && count($this->network->nodes[$stage]['exits'])!==2))) break;
 				if($stage===$this->square) {
 					if($checkpoint!==null) {
@@ -2523,7 +2532,7 @@ final class Session
 						$pose=$this->journeySigns->approach($checkpoint);
 						if($pose!==null) $this->driveJourney(false,false,$pose);
 						else $this->message='That checkpoint has changed.';
-					} elseif($cpu && $this->mode==='car') $this->startJourneyDriver();
+					} elseif($type==='journey-cpu' && $this->mode==='car') $this->startJourneyDriver();
 					elseif(isset($this->journeyEntrances[$fork?'fork':'west'])) $this->driveJourney($fork,$cpu);
 					break;
 				}
@@ -3352,6 +3361,11 @@ final class Session
 		$this->cancelPick(); $this->carSearch = null; $this->delivery = null;
 		$this->releasePin();
 		$this->journeyClock = null;
+		$this->weather->stopFinale();
+		if(!$fork && $checkpoint === null && $this->square === $this->network?->start) {
+			$this->journeyArrivals = [];
+			$this->installClimate($this->climate);
+		}
 		$this->car->spawn($site,$this->landscape,$this->water->level());
 		$this->airPatrol = new AirPatrol;
 		$this->tireDust = new TireDust;

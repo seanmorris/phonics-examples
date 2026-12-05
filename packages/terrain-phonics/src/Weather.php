@@ -182,6 +182,9 @@ final class Weather
 
 	public function finale(): array { return $this->finale; }
 
+	/** End the previous journey’s celebration when starting a fresh run. */
+	public function stopFinale(): void { $this->finale = []; }
+
 	public function startFinale(float $time, float $x, float $y, float $z, float $rise, bool $directed=false): void
 	{
 		$event = [$time,$x,$y,$z,$rise,crc32(pack('e',$time)) & 0xFFFFFF];
