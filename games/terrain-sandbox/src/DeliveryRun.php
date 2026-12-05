@@ -24,6 +24,7 @@ final class DeliveryRun
 	private ?array $pickup = null;
 	private array $collectedSmoke = [];
 	public ?DeliveryDriver $driver = null;
+	public ?DeliveryMatch $match = null;
 	private ?PickupSearch $planner = null;
 	private ?\Generator $search = null;
 	private bool $parked = true;
@@ -35,7 +36,15 @@ final class DeliveryRun
 		$this->phase = random_int(0, 65535) * (2*M_PI/65536);
 	}
 
-	public function target(): ?array { return $this->carrying ? $this->depot : $this->pickup; }
+	public function target(): ?array
+	{
+		if($this->match?->carrying) {
+			$p = $this->match->now;
+			if(!$p) return null;
+			return ['kind'=>'rival','color'=>self::COLORS['pickup'],'x'=>$p['x'],'y'=>$p['y'],'z'=>$p['z']];
+		}
+		return $this->carrying ? $this->depot : $this->pickup;
+	}
 
 	/** Human and CPU share one package run, including pickups collected before a handover. */
 	public function driverControls(Landscape $land, float $water, array $car, float $dt=1/60): ?array
@@ -64,6 +73,11 @@ final class DeliveryRun
 		foreach($sites as $p) {
 			if($p['kind']==='drop') $run->depot=$p;
 			if($p['kind']==='pickup') $run->pickup=$p;
+		}
+		if(isset($state['match'])) {
+			$run->match=new DeliveryMatch;
+			$run->match->delivered=$state['match']['cpuScore'];
+			$run->match->carrying=$state['match']['cpuCarrying'];
 		}
 		return $run;
 	}
@@ -96,10 +110,11 @@ final class DeliveryRun
 		$this->waitingAt = null;
 		if($this->depot === null) return null;
 		if($this->driver !== null) $this->driver = new DeliveryDriver;
+		if($this->match !== null) $this->match->driver = new DeliveryDriver;
 		$this->depot['y'] = $land->height($this->depot['x'],$this->depot['z']);
 		$this->planner = $this->planner?->refitted($land,$water,$this->depot);
 		if($this->depot['y'] < $water+.12) return 'The depot is flooded. Lower the water to resume deliveries.';
-		return $this->carrying ? 'Return to the red depot.' : 'Finding a package site…';
+		return $this->match?->carrying ? 'CPU has the box. Hit its car to steal it!' : ($this->carrying ? 'Return to the red depot.' : 'Finding a package site…');
 	}
 
 	/** Frustum culling for rendering the box and its smoke column. */
@@ -153,8 +168,7 @@ final class DeliveryRun
 			return 'Drive close to the box under the lime smoke.';
 		}
 
-		if($from['recoveries'] !== $to['recoveries']
-			|| !self::crossesSite($from,$to,$target,$this->carrying ? self::DROP_RADIUS : self::PICKUP_RADIUS)) return null;
+		if(self::siteEntry($from,$to,$target,$this->carrying ? self::DROP_RADIUS : self::PICKUP_RADIUS) === null) return null;
 		if($this->carrying) $this->delivered++;
 		else $this->collectedSmoke[] = [$this->pickup, (int)floor($time * self::PUFFS_PER_SECOND)];
 		$this->carrying = !$this->carrying;
@@ -162,24 +176,95 @@ final class DeliveryRun
 		return $this->carrying ? 'Box collected. Return to the red depot.' : 'Delivered! Finding the next box…';
 	}
 
-	/** Clip this step to the site's height range, then find the closest point within that part of the jump. */
-	private static function crossesSite(array $from, array $to, array $site, float $radius): bool
+	/** Advance the rival, then resolve pickups, impacts and deliveries in order within this tick. */
+	public function compete(Car $player, array $from, array $to, Landscape $land, float $water,
+		array $posts, float $dt, float $time, bool $lights): ?string
 	{
-		$bottom = $site['y']-3.0;
-		$top = $site['y']+self::JUMP_CLEARANCE;
-		if(min($from['y'],$to['y']) > $top || max($from['y'],$to['y']) < $bottom) return false;
-		$enter = 0.; $exit = 1.;
-		$dy = $to['y']-$from['y'];
-		if($dy != 0.)
-		{
-			$atBottom = ($bottom-$from['y'])/$dy; $atTop = ($top-$from['y'])/$dy;
-			$enter = max(0.,min($atBottom,$atTop));
-			$exit = min(1.,max($atBottom,$atTop));
+		$match = $this->match;
+		if(!$match->now && !$match->stage($from,$land,$water,$posts))
+			throw new \RuntimeException('No safe spot for both cars. Start the delivery match on wider ground.');
+		$message = null;
+		$open = $this->delivered < DeliveryMatch::TO_WIN && $match->delivered < DeliveryMatch::TO_WIN;
+		if($open && !$this->carrying && !$match->carrying && $this->pickup === null)
+			$message = $this->step($land,$water,$from,$to,$time);
+		$active = $open && $this->depot !== null && $this->depot['y'] >= $water+.12;
+		$goal = null;
+		if($active) {
+			$this->planner ??= new PickupSearch($land,$water,$this->depot);
+			$goal = $this->carrying ? $match->chase($to,$land,$time) : ($match->carrying ? $this->depot : $this->pickup);
 		}
-		$x = $site['x']-$from['x']; $z = $site['z']-$from['z'];
+		if(!$match->drive($this->planner,$goal,$dt,$land,$water,$posts))
+			throw new \RuntimeException('The CPU lost its last driveable ground. Delivery match ended.');
+
+		$before = [$from,$match->before];
+		$after = [$to,$match->now];
+		$since = 0.;
+		$steal = function(float $at) use ($active,$before,$after,$time,&$message,&$since,$match): ?int {
+			if(!$active) return null;
+			$message = $this->scoreThrough($before,$after,0.,$at,$time) ?? $message;
+			$since = $at;
+			if(!$this->carrying && !$match->carrying) return null;
+			$this->carrying = !$this->carrying;
+			$match->carrying = !$this->carrying;
+			$message = $this->carrying ? 'You stole the box! Return to the red depot.' : 'CPU stole the box! Chase it down.';
+			return $this->carrying ? 0 : 1;
+		};
+		$changed = $match->contact->step($player,$from,$to,$match->car,$before[1],$after[1],$dt,$land,$water,$posts,$steal);
+		if($changed) $match->now = $match->car->state();
+		if($active) $message = $this->scoreThrough($before,$after,$since,1.,$time) ?? $message;
+		if($match->before['recoveries'] !== $match->now['recoveries']) $match->before = $match->now;
+		$match->lamps->step($dt,$match->now['braking'],$match->now['reversing'],$lights);
+		return $message;
+	}
+
+	private function scoreThrough(array $before, array $after, float $start, float $end, float $time): ?string
+	{
+		$match = $this->match;
+		if($this->pickup !== null) {
+			$entries = [];
+			foreach($before as $i=>$pose)
+				$entries[] = self::siteEntry($pose,$after[$i],$this->pickup,self::PICKUP_RADIUS,$start,$end);
+			[$player,$cpu] = $entries;
+			if($player === null && $cpu === null) return null;
+			// Alternate priority in the exceptional case of exactly simultaneous arrivals.
+			$this->carrying = $cpu === null || ($player !== null && ($player < $cpu
+				|| ($player === $cpu && ($this->delivered+$match->delivered)%2 === 0)));
+			$match->carrying = !$this->carrying;
+			$this->collectedSmoke[] = [$this->pickup,(int)floor($time*self::PUFFS_PER_SECOND)];
+			$this->pickup = null;
+			return $this->carrying ? 'You have the box. Return to the red depot!' : 'CPU has the box. Hit its car to steal it!';
+		}
+		if(!$this->carrying && !$match->carrying) return null;
+		$i = $this->carrying ? 0 : 1;
+		if(self::siteEntry($before[$i],$after[$i],$this->depot,self::DROP_RADIUS,$start,$end) === null) return null;
+		$this->carrying = $match->carrying = false;
+		if($i === 0) return ++$this->delivered === DeliveryMatch::TO_WIN ? 'You win the delivery match!' : 'You delivered! Finding the next box…';
+		return ++$match->delivered === DeliveryMatch::TO_WIN ? 'CPU wins the delivery match.' : 'CPU delivered. Finding the next box…';
+	}
+
+	/** First time inside both the scoring circle and its vertical window on this part of a continuous move. */
+	private static function siteEntry(array $from, array $to, array $site, float $radius, float $enter=0., float $exit=1.): ?float
+	{
+		if($from['recoveries'] !== $to['recoveries'] || ($to['roadHold'] ?? 0.) > 0.) return null;
+		$bottom = $site['y']-3.; $top = $site['y']+self::JUMP_CLEARANCE;
+		if(min($from['y'],$to['y']) > $top || max($from['y'],$to['y']) < $bottom) return null;
+		$dy = $to['y']-$from['y'];
+		if($dy != 0.) {
+			$a = ($bottom-$from['y'])/$dy; $b = ($top-$from['y'])/$dy;
+			$enter = max($enter,min($a,$b)); $exit = min($exit,max($a,$b));
+		}
+		$x = $from['x']-$site['x']; $z = $from['z']-$site['z'];
 		$dx = $to['x']-$from['x']; $dz = $to['z']-$from['z'];
-		$distanceSquared = $dx*$dx+$dz*$dz;
-		$t = $distanceSquared > 0. ? max($enter,min($exit,($x*$dx+$z*$dz)/$distanceSquared)) : $enter;
-		return hypot($x-$t*$dx,$z-$t*$dz) <= $radius;
+		$length = $dx*$dx+$dz*$dz;
+		$outside = $x*$x+$z*$z-$radius*$radius;
+		if($length > 0.) {
+			$dot = $x*$dx+$z*$dz;
+			$disc = $dot*$dot-$length*$outside;
+			if($disc < 0.) return null;
+			$root = sqrt($disc);
+			$enter = max($enter,(-$dot-$root)/$length);
+			$exit = min($exit,(-$dot+$root)/$length);
+		} elseif($outside > 0.) return null;
+		return $enter <= $exit ? $enter : null;
 	}
 }

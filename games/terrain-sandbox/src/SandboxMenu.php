@@ -151,8 +151,8 @@ final class SandboxMenu
 		if($session->watchingDriver()) $items['cpu-demo'] = $act('Stop CPU demo', 'cpu-demo');
 		if($session->watchingJourney()) $items['journey-cpu'] = $act('Take the wheel', 'journey-take-wheel');
 		if($session->delivery !== null) {
-			$items['delivery-cpu'] = $act($session->delivery->driver ? 'Take the wheel' : 'Watch delivery driver', 'delivery-cpu');
-			$items['delivery'] = $act('End package run', 'delivery');
+			if(!$session->delivery->match) $items['delivery-cpu'] = $act($session->delivery->driver ? 'Take the wheel' : 'Watch delivery driver', 'delivery-cpu');
+			$items['delivery'] = $act($session->delivery->match ? 'End delivery match' : 'End package run', 'delivery');
 		}
 
 		$items['activities'] = ['label' => 'Race', 'children' => $this->raceItems($session, $act, $lost)];
@@ -249,6 +249,8 @@ final class SandboxMenu
 		if($session->delivery === null && !$session->cpuRace() && !$session->watchingDriver() && !$session->watchingJourney()
 			&& in_array($session->mode, ['fly', 'car'], true)) {
 			$rows['delivery'] = $this->guarded($act('Package run', 'delivery'), $lost);
+			if($session->race->state !== 'running')
+				$rows['delivery-match'] = $this->guarded($act('Delivery vs CPU', 'delivery-match', 'Steal the box on contact. First to three deliveries wins.'), $lost);
 			if($session->race->state !== 'running') $rows['delivery-cpu'] = $this->guarded($act('Watch delivery driver', 'delivery-cpu'), $lost);
 		}
 

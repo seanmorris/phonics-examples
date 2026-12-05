@@ -80,6 +80,14 @@ foreach($levels['circuits'] as $index => $level)
 	$session->close();
 }
 
+foreach(['coast','canyon'] as $arena) {
+	[$session,$launch] = launch(['event'=>'delivery','preset'=>$arena]);
+	$session->step(1/60);
+	check($launch->done && $session->landscape->recipe()['preset']===$arena && count($session->rivalPoses(1.))===1,
+		'The front menu starts a shared-box match on '.$arena);
+	$session->close();
+}
+
 // Every journey is a save of joined landscapes that starts the drive.
 foreach($levels['journeys'] as $level)
 {

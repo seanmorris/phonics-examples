@@ -176,11 +176,11 @@ GLSL);
 	private function drawTimer(array $timer): void
 	{
 		glBindVertexArray($this->vao[self::TIMER]);
-		$text = self::clock($timer['time']);
-		$lap = $timer['lap'] === null ? '' : 'LAP '.$timer['lap'].($timer['laps'] ? ' OF '.$timer['laps'] : '');
+		$text = $timer['score'] ?? self::clock($timer['time']);
+		$lap = isset($timer['score']) ? 'YOU   CPU' : ($timer['lap'] === null ? '' : 'LAP '.$timer['lap'].($timer['laps'] ? ' OF '.$timer['laps'] : ''));
 		$standing = $timer['standing'] ?? '';
 		if($standing === 'GO' || str_starts_with($standing,'READY ')) $standing = '';
-		if($standing === 'YOU WIN') $standing = 'POS 1 OF 2';
+		if(!isset($timer['score']) && $standing === 'YOU WIN') $standing = 'POS 1 OF 2';
 		$labels = $lap.'|'.$standing;
 		if($text !== $this->timerText || $labels !== $this->lapText) {
 			$y = min(12.,max(6.,.015*$this->height));

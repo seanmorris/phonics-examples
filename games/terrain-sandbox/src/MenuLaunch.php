@@ -71,7 +71,11 @@ final class MenuLaunch
 		if($this->done || $this->error !== null) return null;
 		$this->waited += $seconds;
 		if($this->waited > self::PATIENCE) return $this->fail('THAT TOOK TOO LONG');
-		$packet = $this->choice['event'] === 'journey' ? $this->journey($session) : $this->circuit($session);
+		$packet = match($this->choice['event']) {
+			'delivery' => $this->delivery($session),
+			'journey' => $this->journey($session),
+			default => $this->circuit($session),
+		};
 		if($packet !== null) $this->waited = 0.;
 
 		return $packet;
@@ -81,6 +85,20 @@ final class MenuLaunch
 	{
 		$this->error = $error;
 
+		return null;
+	}
+
+	private function delivery(Session $session): ?array
+	{
+		if($this->step === 0) {
+			$this->step++;
+			$this->world = true;
+			$this->message = 'FINDING THE DEPOT';
+			return ['actions'=>[['type'=>'generate','preset'=>$this->choice['preset'],'seed'=>'first-light','worldSize'=>32768], 'delivery-match']];
+		}
+		if($session->findingCarSite()) return null;
+		if(!$session->delivery?->match || $session->mode !== 'car') return $this->fail('COULD NOT PLACE BOTH CARS');
+		$this->done = true;
 		return null;
 	}
 

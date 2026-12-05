@@ -215,19 +215,7 @@ final class CircuitDuel
 
 	public function pose(float $alpha): array
 	{
-		$p = $this->now;
-		if($alpha < 1.) {
-			foreach(['x','y','z','steering','yaw','pitch','roll','wheelSpin','rearWheelSpin'] as $key) {
-				$a = $this->before[$key]; $delta = $p[$key]-$a;
-				if(in_array($key,['yaw','pitch','roll','wheelSpin','rearWheelSpin'],true)) $delta = atan2(sin($delta),cos($delta));
-				$p[$key] = $a + $alpha*$delta;
-			}
-			foreach($p['wheelTravel'] as $i=>$travel) {
-				$from = $this->before['wheelTravel'][$i];
-				$p['wheelTravel'][$i] = $from + $alpha*($travel-$from);
-			}
-		}
-		return $p + ['lamps'=>$this->lamps->view($alpha)];
+		return CarChase::rivalPose($this->before,$this->now,$alpha) + ['lamps'=>$this->lamps->view($alpha)];
 	}
 
 	/** Completed gates take precedence over distance along the circuit between them. */

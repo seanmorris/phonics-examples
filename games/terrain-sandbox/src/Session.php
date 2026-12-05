@@ -1123,6 +1123,18 @@ final class Session
 					foreach($this->fieldContacts as $i => $row) foreach($row as $j => $contact)
 						if($rivals[$i]->touch($rivals[$j],$contact,$seconds,$this->landscape,$this->water->level())) $this->dirty = true;
 				}
+				if($this->delivery?->match && $this->carSearch === null) {
+					$run = $this->delivery;
+					try {
+						$event = $run->compete($this->car,$before,$after,$this->landscape,$this->water->level(),
+							$this->course->posts(),$seconds,$this->time+$seconds,$this->headlightsLit());
+						$after = $this->car->state();
+						if($event !== null) $this->message = $event;
+						if($event !== null || $run->match->before !== $run->match->now) $this->dirty = true;
+					} catch(\RuntimeException $e) {
+						$this->delivery = null; $this->message = $e->getMessage(); $this->dirty = true;
+					}
+				}
 				if(!$flooded && !$racing && !$this->delivery && $this->journeyEntrances && $before['recoveries'] === $after['recoveries']) {
 					$this->journeyClock ??= new JourneyClock;
 					$this->journeySigns->update($this->landscape,$this->journeyEndpoints());
@@ -1141,7 +1153,7 @@ final class Session
 				if($this->chase->advance($this->camera, $before, $after, $this->landscape, $seconds))
 					$this->dirty = true;
 				if($this->weather->finale()) $this->weather->advanceFinale($this->time+$seconds,$this->finishLaunch(...));
-				if($this->delivery !== null && $this->carSearch === null)
+				if($this->delivery !== null && !$this->delivery->match && $this->carSearch === null)
 				{
 					$event = $this->delivery->step($this->landscape,$this->water->level(),$before,$after,$this->time + $seconds);
 					if($event !== null) { $this->message = $event; $this->dirty = true; }
@@ -1410,7 +1422,7 @@ final class Session
 		return ['place'=>$place,'winner'=>$winner,'cpuTime'=>$first,'cpuDnf'=>$retired === $rivals,'rivals'=>$rivals] + $standing;
 	}
 
-	public function opponentPose(float $alpha): ?array { return $this->duel?->pose($alpha); }
+	public function opponentPose(float $alpha): ?array { return $this->delivery?->match?->pose($alpha) ?? $this->duel?->pose($alpha); }
 
 	/**
 	 * Every CPU rival's pose, the first rival first.
@@ -1418,6 +1430,10 @@ final class Session
 	 */
 	public function rivalPoses(float $alpha): array
 	{
+		if($this->delivery?->match) {
+			$pose = $this->delivery->match->pose($alpha);
+			return $pose === null ? [] : [$pose];
+		}
 		return $this->duel ? array_map(static fn(CircuitDuel $rival): array => $rival->pose($alpha),[$this->duel,...$this->field]) : [];
 	}
 
@@ -2666,10 +2682,13 @@ final class Session
 				if($this->preparing || $this->draft !== null) throw new \RuntimeException('Wait for the terrain edit before saving.');
 				$this->download = $this->save(); break;
 			case 'load': $this->load((string)($action['json'] ?? ''), upgradeJourney:true); break;
+			case 'delivery-match':
 			case 'delivery-cpu':
 			case 'delivery':
 				if($this->duel || $this->watchingDriver() || $this->journeyDriver) break;
 				$cpu = $type === 'delivery-cpu';
+				$match = $type === 'delivery-match';
+				if(($match && $this->delivery !== null) || ($cpu && $this->delivery?->match)) break;
 				if($cpu && $this->delivery !== null) {
 					$this->delivery->driver = $this->delivery->driver === null ? new DeliveryDriver : null;
 					$this->paused = false; $this->dirty = true;
@@ -2683,12 +2702,13 @@ final class Session
 					$this->message = 'Package run ended.';
 					break;
 				}
-				if($this->race->state === 'running' || ($cpu && !in_array($this->mode,['fly','car'],true))) break;
+				if($this->race->state === 'running' || (($cpu || $match) && !in_array($this->mode,['fly','car'],true))) break;
 				$this->delivery = new DeliveryRun;
 				if($cpu) $this->delivery->driver = new DeliveryDriver;
+				if($match) $this->delivery->match = new DeliveryMatch;
 				$this->message = 'Finding a package site…';
 				$this->paused = false;
-				if($this->mode === 'car')
+				if(!$match && $this->mode === 'car')
 				{
 					$floor = PickupSearch::floorTest($this->landscape);
 					$car = $this->car->state();
@@ -4224,7 +4244,11 @@ final class Session
 				$child->restorePatrolSmoke($this->airPatrol,$child->duration(),$frame);
 			}
 			$this->lamps->resume($p['lamps']); $this->tireDust=new TireDust;
-			if(isset($events['delivery'])) $this->delivery=DeliveryRun::resume($events['delivery'],$events['sites']);
+			if(isset($events['delivery'])) {
+				$this->delivery=DeliveryRun::resume($events['delivery'],$events['sites']);
+				if($this->delivery->match && isset($events['opponent'],$events['courierMotion']))
+					$this->delivery->match->resume($events['opponent'],$events['courierMotion'],$this->landscape,$this->water->level());
+			}
 		} elseif($this->mode==='jet') {
 			$this->jet->resume($p,$motion,$this->camera,$this->landscape,$this->water->level());
 			$this->jetControls=$this->jet->expert() ? 'expert' : 'novice';
@@ -4456,7 +4480,8 @@ final class Session
 			'jet' => $this->mode === 'jet' ? $this->jet->state() : null,
 			'car' => $this->mode === 'car' ? $this->car->state() : null,
 			'delivery' => $this->delivery === null ? null : ['carrying'=>$this->delivery->carrying,
-				'delivered'=>$this->delivery->delivered, 'driver'=>$this->delivery->driver?->status, 'target'=>$this->delivery->target(), 'depot'=>$this->delivery->depot],
+				'delivered'=>$this->delivery->delivered, 'driver'=>$this->delivery->driver?->status, 'target'=>$this->delivery->target(), 'depot'=>$this->delivery->depot,
+				'match'=>$this->delivery->match?->status($this->delivery->delivered)],
 			'lamps' => $this->mode === 'car' ? $this->lamps->view(1.0) : null,
 			'craft' => $this->mode === 'craft' ? $this->craft->state() : null,'surface' => $this->landscape->stats(),
 			'course' => $this->courseStatus(),'gateSizes' => $this->gateSizes(),'circuit' => $this->circuitStatus(),

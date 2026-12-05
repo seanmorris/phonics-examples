@@ -12,9 +12,23 @@ final class CarContact
 	// Inverse moments per unit mass. Pitch and roll match the four-wheel suspension.
 	private const INVERSE_INERTIA = [.64, 12/(4*(self::HALF[0]**2 + self::HALF[2]**2)), 2.7];
 	private array $yawRate = [0.,0.];
+	private ?int $steadyBody = null;
 	private float $rubTime = 0.;
 	private ?float $touchGap = null;
 	private ?int $follower = null;
+
+	/** Keep a recorded collision from counting as a fresh steal when control resumes mid-contact. */
+	public function motion(): array
+	{
+		return [...$this->yawRate,$this->touchGap ?? -1.,$this->steadyBody ?? -1];
+	}
+
+	public function resume(array $state): void
+	{
+		[$this->yawRate[0],$this->yawRate[1],$gap,$steady] = $state;
+		$this->touchGap = $gap < 0. ? null : $gap;
+		$this->steadyBody = $steady < 0. ? null : (int)$steady;
+	}
 
 	/** Which car trails during sustained body contact. The first car keeps its line when level. */
 	public function rubbingFollower(array $first, array $second): ?int
@@ -231,7 +245,7 @@ final class CarContact
 	}
 
 	/** Resolve both already-integrated cars before checkpoint scoring, camera following and pose capture. */
-	public function step(Car $a,array $a0,array $a1,Car $b,array $b0,array $b1,float $dt,Landscape $land,float $water,array $posts): bool
+	public function step(Car $a,array $a0,array $a1,Car $b,array $b0,array $b1,float $dt,Landscape $land,float $water,array $posts, ?\Closure $onFirstTouch = null): bool
 	{
 		$before = [$a0,$b0]; $after = [$a1,$b1];
 		$near = true;
@@ -251,12 +265,13 @@ final class CarContact
 		if($this->touchGap !== null) {
 			$this->touchGap += $dt;
 			if(!$near || $this->touchGap > .15) {
-				$this->touchGap = null;
+				$this->touchGap = $this->steadyBody = null;
 				$this->rubTime = 0.;
 				$this->follower = null;
 			}
 		}
 		if($hit !== null) {
+			if($this->touchGap === null) $this->steadyBody = $onFirstTouch?->__invoke($hit[3]);
 			$this->rubTime += $this->touchGap ?? 0.;
 			$this->touchGap = 0.;
 		}
@@ -294,6 +309,13 @@ final class CarContact
 		$changed = false;
 		foreach([$a,$b] as $i=>$car) {
 			if(!$impacted && $this->yawRate[$i]===0.) continue;
+			// The driver who stole the box keeps most steering authority throughout this contact.
+			// Both cars still receive the collision's linear impulse.
+			if($hit && $this->steadyBody === $i) {
+				$bodies[$i]['rates'][0] *= .12;
+				$bodies[$i]['rates'][1] = $steerRates[$i] + .12*($bodies[$i]['rates'][1]-$steerRates[$i]);
+				$bodies[$i]['rates'][2] *= .12;
+			}
 			$spin = $bodies[$i]['rates'][1]-$steerRates[$i];
 			$turn = $hit ? $this->yawRate[$i]*($dt-$remaining)+$spin*$remaining : $spin*$dt;
 			$p = self::fit($after[$i],$shift[$i],$turn,$land,$posts);

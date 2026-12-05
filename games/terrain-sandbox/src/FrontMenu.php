@@ -29,6 +29,11 @@ final class FrontMenu
 		'single' => ['banner' => 'SINGLE PLAYER', 'back' => 'main', 'items' => [
 			['label' => 'CIRCUIT', 'note' => ['LAPS OF A CLOSED ROAD', 'AGAINST A COMPUTER DRIVER'], 'go' => 'select', 'event' => 'circuit'],
 			['label' => 'JOURNEY', 'note' => ['ONE LONG HIGHWAY', 'ACROSS JOINED LANDSCAPES'], 'go' => 'select', 'event' => 'journey'],
+			['label' => 'DELIVERY VS CPU', 'note' => ['STEAL THE BOX ON CONTACT', 'FIRST TO THREE DELIVERIES WINS'], 'go' => 'delivery'],
+		]],
+		'delivery' => ['banner' => 'DELIVERY VS CPU', 'back' => 'single', 'items' => [
+			['label' => 'COAST', 'note' => ['CHASE THE COURIER ALONG THE SHORE'], 'go' => 'deliver', 'preset' => 'coast'],
+			['label' => 'CANYON', 'note' => ['CHASE THE COURIER BETWEEN THE MESAS'], 'go' => 'deliver', 'preset' => 'canyon'],
 		]],
 		'lobby' => ['banner' => 'MULTIPLAYER', 'back' => 'main', 'items' => [
 			['label' => 'OPEN THE LOBBY', 'note' => ['FIND A DRIVER AND AGREE A CIRCUIT', 'THE RACE STARTS FROM THE LOBBY'], 'go' => 'online'],
@@ -239,6 +244,16 @@ final class FrontMenu
 
 		switch($row['go'] ?? null)
 		{
+			case 'deliver':
+				$this->event = 'delivery';
+				$this->launch = new MenuLaunch(['event'=>'delivery','preset'=>$row['preset']]);
+				$this->chosenRivals = [];
+				$this->settle = self::SETTLE;
+				$this->message = $row['label'];
+				$session->paused = false;
+				$this->go('loading');
+				$this->announce();
+				break;
 			case 'lab':
 				// The sandbox as it always was, with the Lab open beside it.
 				$session->paused = false;
@@ -259,7 +274,7 @@ final class FrontMenu
 		$to = $from === 'select' ? 'single' : (self::SCREENS[$from]['back'] ?? null);
 		if($to === null) return;
 		// Return to the row that led here.
-		$this->go($to, match(true) { $from === 'lobby' => 1, $from === 'select' && $this->event === 'journey' => 1, default => 0 });
+		$this->go($to, match(true) { $from === 'delivery' => 2, $from === 'lobby' => 1, $from === 'select' && $this->event === 'journey' => 1, default => 0 });
 	}
 
 	/**
@@ -291,7 +306,7 @@ final class FrontMenu
 				$this->flash = $this->clock;
 				$this->launch = null;
 				// Back on the selection screen with Start focused, where the reason shows.
-				$this->go('select', 99);
+				$this->go($this->event === 'delivery' ? 'delivery' : 'select', 99);
 				$session->paused = true;
 			}
 
@@ -301,7 +316,7 @@ final class FrontMenu
 		// A race agreed in the lobby starts without the menu.
 		if($session->trial !== null) { $session->paused = false; $this->hide(); return true; }
 
-		if($this->screen !== 'lobby') $this->buildPictures($elapsed);
+		if(!in_array($this->screen,['lobby','delivery'],true)) $this->buildPictures($elapsed);
 
 		$down = [];
 		foreach(['up', 'down', 'left', 'right', 'confirm', 'back'] as $i => $name)
@@ -705,11 +720,11 @@ final class FrontMenu
 	/** Shown over the world while the race is set up. */
 	private function loadingScreen(): void
 	{
-		$this->header($this->event === 'journey' ? 'JOURNEY' : 'SINGLE RACE');
+		$this->header(match($this->event) { 'delivery'=>'DELIVERY VS CPU', 'journey'=>'JOURNEY', default=>'SINGLE RACE' });
 		$k = $this->appear(2);
 		$this->box(['x' => 640., 'y' => 360., 'w' => 760., 'h' => 150., 'kind' => MenuArt::PANEL, 'fill' => MenuArt::PLUM, 'border' => 4.6, 'radius' => 10., 'cut' => 30.,
 			'glints' => [[.7, -1, 46, .55], [.25, 1, 40, .45]]], $k);
-		$this->text($this->choice()['name'], 640, 332, 30, $k);
+		$this->text($this->event === 'delivery' ? $this->message : $this->choice()['name'], 640, 332, 30, $k);
 		// The words stay where three dots would center them, and the dots come and go after them.
 		$words = $this->launch?->message ?? 'LOADING';
 		$left = 640 - $this->art->measure($words . '...', 15) / 2;

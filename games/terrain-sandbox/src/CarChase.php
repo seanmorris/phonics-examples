@@ -167,5 +167,23 @@ final class CarChase
 		return [$eye,$pose];
 	}
 
+	/** Interpolate a local opponent's chassis and wheel travel for presentation. */
+	public static function rivalPose(array $before, array $now, float $alpha): array
+	{
+		$p = $now;
+		if($alpha < 1.) {
+			foreach(['x','y','z','steering','yaw','pitch','roll','wheelSpin','rearWheelSpin'] as $key) {
+				$a = $before[$key]; $delta = $p[$key]-$a;
+				if(in_array($key,['yaw','pitch','roll','wheelSpin','rearWheelSpin'],true)) $delta = atan2(sin($delta),cos($delta));
+				$p[$key] = $a + $alpha*$delta;
+			}
+			foreach($p['wheelTravel'] as $i=>$travel) {
+				$from = $before['wheelTravel'][$i];
+				$p['wheelTravel'][$i] = $from + $alpha*($travel-$from);
+			}
+		}
+		return $p;
+	}
+
 	private static function angle(float $radians): float { return atan2(sin($radians),cos($radians)); }
 }

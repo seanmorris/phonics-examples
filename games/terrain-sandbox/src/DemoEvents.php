@@ -34,6 +34,11 @@ final class DemoEvents
 			'delivery'=>$s->delivery ? ['delivered'=>$s->delivery->delivered,'carrying'=>$s->delivery->carrying,'target'=>$s->delivery->target()] : null,
 			'beachBalls'=>$s->balloons->beachBalls->states(),'balloons'=>$s->balloons->targets(),'slots'=>$s->balloons->readySlots(),'shots'=>$shots,'range'=>$range,
 			'contacts'=>$s->mode === 'car' ? $s->car->dustContacts : []];
+		if($s->delivery?->match) {
+			$state['delivery']['match'] = $s->delivery->match->status($s->delivery->delivered);
+			$state['courierMotion'] = $s->delivery->match->recordedMotion();
+		} elseif(isset($this->last['courierMotion'])) $state['courierMotion'] = null;
+
 		if($s->circuitWeather()) $state['circuitLight'] = array_intersect_key($s->settings,JourneyClimate::LIGHT);
 		elseif(isset($this->last['circuitLight'])) $state['circuitLight'] = null;
 		if(($opponent = $s->opponentPose(1.)) !== null) {
@@ -43,7 +48,7 @@ final class DemoEvents
 			foreach(self::OPPONENT_LAMPS as $key) $values[] = $opponent['lamps'][$key];
 			if($opponent['roadHold'] > 0.) $values[] = $opponent['roadHold'];
 			$state['opponent'] = base64_encode(pack('g*',...$values));
-			$state['duelClock'] = $s->runningClock();
+			$state['duelClock'] = $s->delivery === null ? $s->runningClock() : null;
 		} elseif(isset($this->last['opponent'])) {
 			$state['opponent'] = $state['duelClock'] = null;
 		}
@@ -139,13 +144,21 @@ final class DemoEvents
 	private static function site(mixed $p): bool
 	{
 		return is_array($p) && self::vector([$p['x']??null,$p['y']??null,$p['z']??null],3)
-			&& in_array($p['kind']??null,['pickup','drop','smoke','checkpoint'],true)
+			&& in_array($p['kind']??null,['pickup','drop','smoke','checkpoint','rival'],true)
 			&& is_string($p['color']??null) && preg_match('/^#[0-9a-f]{6}$/iD',$p['color'])
 			&& (!isset($p['puffs']) || (is_int($p['puffs']) && $p['puffs']>=0 && $p['puffs']<=DeliveryRun::PUFF_COUNT));
 	}
 
 	private static function valid(string $key, mixed $v): bool
 	{
+		if($key==='courierMotion') {
+			if($v===null) return true;
+			if(!is_string($v) || strlen($v)>200) return false;
+			$bytes=base64_decode($v,true);
+			if($bytes===false || !in_array(strlen($bytes),[120,144,148],true)) return false;
+			$values=array_values(unpack('g*',$bytes));
+			return self::vector($values,count($values)) && in_array($values[9],[-1.,0.,1.],true);
+		}
 		if($key==='opponent') {
 			if($v===null) return true;
 			if(!is_string($v) || !in_array(strlen($v),[92,96],true)) return false;
@@ -283,6 +296,16 @@ final class DemoEvents
 		}
 		if($key==='range') return is_array($v) && (!isset($v['selected']) || is_int($v['selected']))
 			&& self::vector([$v['elapsed']??null,$v['ground']??null,$v['ready']??null,$v['lockProgress']??null],4);
+		if($key==='delivery' && isset($v['match'])) {
+			$m=$v['match'];
+			if(!is_array($m) || ($m['goal'] ?? null)!==DeliveryMatch::TO_WIN
+				|| !is_int($m['cpuScore'] ?? null) || !is_int($v['delivered'] ?? null)
+				|| min($v['delivered'],$m['cpuScore'])<0 || max($v['delivered'],$m['cpuScore'])>DeliveryMatch::TO_WIN
+				|| !is_bool($m['cpuCarrying'] ?? null) || !is_bool($v['carrying'] ?? null)
+				|| ($m['cpuCarrying'] && $v['carrying'])) return false;
+			$winner=$v['delivered']===DeliveryMatch::TO_WIN ? 'player' : ($m['cpuScore']===DeliveryMatch::TO_WIN ? 'cpu' : null);
+			if(!array_key_exists('winner',$m) || $m['winner']!==$winner || ($winner && ($m['cpuCarrying'] || $v['carrying']))) return false;
+		}
 		if($key==='delivery') return $v===null || (is_array($v) && is_bool($v['carrying']??null) && is_int($v['delivered']??null)
 			&& (!isset($v['target']) || self::site($v['target'])));
 		return $key==='driver' && is_bool($v);

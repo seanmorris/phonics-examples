@@ -746,6 +746,16 @@ $engine->start(
 		$captureChart = $chartKey !== null && $chartKey !== $editor->captured;
 		$dirty = $dirty || $captureChart || $journeyAtlas->needsChart;
 		$clock = $session->runningClock($sample === null ? null : $events);
+		$deliveryMatch = $sample === null ? $session->delivery?->match?->status($session->delivery->delivered)
+			: ($events['delivery']['match'] ?? null);
+		if($deliveryMatch !== null) {
+			$score = $sample === null ? $session->delivery->delivered : $events['delivery']['delivered'];
+			$carrying = $sample === null ? $session->delivery->carrying : $events['delivery']['carrying'];
+			$clock = ['score'=>$score.':'.$deliveryMatch['cpuScore'],'standing'=>match($deliveryMatch['winner']) {
+				'player'=>'YOU WIN', 'cpu'=>'CPU WINS',
+				default=>$carrying ? 'RETURN TO DEPOT' : ($deliveryMatch['cpuCarrying'] ? 'STEAL THE PACKAGE' : 'FIRST TO 3'),
+			}];
+		}
 		$split = $session->checkpointReadout($sample === null ? null : $events);
 		static $lastClock = null, $lastSplit = null;
 		if($clock !== $lastClock || $split !== $lastSplit) $dirty = true;

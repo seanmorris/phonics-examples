@@ -1,0 +1,100 @@
+<?php
+declare(strict_types=1);
+
+require_once (getenv('PHONICS_TERRAIN_ROOT') ?: dirname(__DIR__,3).'/packages/terrain-phonics').'/autoload.php';
+require_once dirname(__DIR__).'/autoload.php';
+
+use TerrainSandbox\{Car,CarContact,DeliveryMatch,DeliveryRun,DemoEvents,Session};
+
+function check(bool $ok,string $reason): void { if(!$ok) throw new RuntimeException($reason); }
+$s = new Session(['worldSize'=>16384,'heightScale'=>0.,'detailAmplitude'=>0.,'waterLevel'=>-10.]);
+$land = $s->landscape;
+$act = static fn(string $type) => $s->input(['actions'=>[$type]],1/60,16/9);
+$s->camera->position = [0.,25.,0.];
+$act('delivery-match');
+while($s->findingCarSite()) $s->input([],1/60,16/9);
+$s->step(1/60);
+check($s->mode==='car' && $s->delivery?->match && !$s->delivery->driver,'The player keeps the wheel.');
+check(count($s->rivalPoses(.5))===1 && !$s->cpuRace(),'The delivery rival is present without starting a circuit.');
+$p=$s->car->state(); $c=$s->opponentPose(1.);
+check(hypot($p['x']-$c['x'],$p['z']-$c['z'])>=5.,'Both cars start on separate ground.');
+$act('delivery-cpu'); check(!$s->delivery->driver,'Spectate cannot take over the player during a match.');
+$act('pause'); $s->step(.5); check($s->opponentPose(1.)===$c,'The opponent freezes when paused.'); $act('pause');
+
+$site = static fn($kind,$x,$z) => ['kind'=>$kind,'x'=>(float)$x,'z'=>(float)$z,'y'=>$land->height($x,$z),'color'=>DeliveryRun::COLORS[$kind]];
+$depot = $site('drop',0,0); $box = $site('pickup',0,110);
+$matchState = static fn(int $player,int $cpu,bool $has=false,bool $rivalHas=false) =>
+	['delivered'=>$player,'carrying'=>$has,'match'=>['cpuScore'=>$cpu,'cpuCarrying'=>$rivalHas]];
+$place = static function(Car $car,float $x,float $z,float $yaw,float $speed=0.) use ($land): void {
+	$at=$car->checkedSite($land,-10.,$x,$z,$yaw,[]);
+	check($at!==null,'Fixture needs ground.');
+	$car->spawn($at,$land,-10.);
+	if($speed) { $p=$car->state(); $p['speed']=$speed; $car->resume($p,$car->motion(),$land,-10.); }
+};
+$setRound = static function(array $state,array $sites,array $human,array $cpu) use ($s,$place): DeliveryRun {
+	$run=$s->delivery=DeliveryRun::resume($state,$sites);
+	$place($s->car,...$human);
+	$place($run->match->car,...$cpu);
+	$run->match->before=$run->match->now=$run->match->car->state();
+	return $run;
+};
+// Both cars enter the same box on this tick. The CPU starts at its rim, the human crosses it later.
+$run=$setRound($matchState(0,0),[$depot,$box],[-4.,90.,0.],[4.,106.,0.]);
+$from=$s->car->state(); $to=$from; $to['z']=130.;
+$run->compete($s->car,$from,$to,$land,-10.,[],1/60,1.,false);
+check($run->match->carrying && !$run->carrying,'First entry wins even when the player tick runs first.');
+// Play the deciding round through the regular Session tick. The CPU must actually reach the box and drive it home.
+$run=$setRound($matchState(0,2),[$depot,$box],[42,0,0],[0,0,0]);
+$collected=false;
+for($i=0;$i<7200 && $run->match->delivered<3;$i++) {
+	$s->step(1/60);
+	if($run->match->carrying) {
+		$collected=true;
+		check($s->navigationTarget()['kind']==='rival','The pursuit arrow tracks the CPU carrying the box.');
+	}
+}
+check($collected && $run->match->delivered===3 && !$run->carrying && !$run->searchPending(),'CPU completes the delivery and wins.');
+for($i=0;$i<120;$i++) $s->step(1/60);
+check($run->match->status(0)['winner']==='cpu' && !$s->navigationTarget(),'No more boxes after the winning delivery.');
+
+// The CPU must hunt an actual player away from the depot, steal the box through contact, and turn back itself.
+$run=$setRound($matchState(1,1,true),[$depot],[0,180,0,9.],[0,90,0]);
+for($i=0;$i<1800 && !$run->match->carrying;$i++) $s->step(1/60);
+check($run->match->carrying && !$run->carrying && $run->match->now['z']>170.,'CPU hunts the human and steals on contact.');
+$record = new DemoEvents;
+check($record->capture($s,$s->car->state(),0,100000),'Record the live theft.');
+$events=DemoEvents::import($record->export(),1)->at(0,$s->time,'car');
+$restored=DeliveryRun::resume($events['delivery'],$events['sites']);
+$restored->match->resume($events['opponent'],$events['courierMotion'],$land,-10.);
+check($restored->match->carrying && $restored->match->delivered===1 && abs($restored->match->now['speed']-$run->match->now['speed'])<.001,'Replay restores the carrier, rival velocity and score.');
+check($restored->match->contact->motion()[3]===1,'Taking control in a collision preserves the steal latch.');
+
+// Aim the player at a moving CPU with cargo, then return to the depot for the winning point.
+$run=$setRound($matchState(2,2,false,true),[$depot],[0,78,0,30.],[0,87,0,3.]);
+for($i=0;$i<120 && !$run->carrying;$i++) $s->step(1/60);
+check($run->carrying && !$run->match->carrying && $s->navigationTarget()===$depot,'The player can win back the same box.');
+$place($s->car,0.,15.,M_PI,30.);
+for($i=0;$i<40 && $run->delivered<3;$i++) $s->step(1/60);
+check($run->delivered===3 && $run->match->delivered===2 && $s->message==='You win the delivery match!','Only the carrier scores, and three ends the match.');
+
+// Off-center impacts exercise the thief's roll, pitch and yaw assist for either seat.
+$impact = static function(?int $thief) use ($place,$land): array {
+	$a=new Car; $b=new Car; $pair=new CarContact;
+	$place($a,-1.2,0,0.,30.); $place($b,0,3.8,.3,0.);
+	$a0=$a->state(); $b0=$b->state(); $count=0;
+	$hit=function() use (&$count,$thief) { $count++; return $thief; };
+	for($i=0;$i<2;$i++) $pair->step($a,$a0,$a0,$b,$b0,$b0,1/60,$land,-10.,[],$hit);
+	check($count===1,'Rubbing cannot bounce the package back and forth.');
+	$rates=$pair->motion();
+	$energy=static fn($car,$yaw)=>$yaw**2+$car->motion()[16]**2+$car->motion()[17]**2;
+	return [$energy($a,$rates[0]),$energy($b,$rates[1])];
+};
+$normal=$impact(null);
+foreach([0,1] as $thief) {
+	$steady=$impact($thief);
+	check($normal[$thief]>.01 && $steady[$thief]<$normal[$thief]*.15,'The thief stays substantially steadier.');
+}
+$act('delivery');
+check($s->delivery===null && !$s->rivalPoses(1.) && !$s->navigationTarget(),'Ending removes the rival, cargo and guidance.');
+$s->close();
+echo "Delivery match, both wins, pursuit, contact steals, stability, replay and cleanup passed.\n";
