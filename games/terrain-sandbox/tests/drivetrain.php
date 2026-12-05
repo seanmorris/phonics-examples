@@ -104,6 +104,46 @@ check($full->step($dt,0.,-1.,true) < 0. && $full->gear === -1,'Reverse applies t
 $full->step($dt,-8.,-1.,true);
 check($full->wheelSlip === 0.,'Steady reversing at the governor does not keep spinning the tires.');
 
+// Replay one backwards, airborne tumble with different pedals and the same starting momentum.
+function tumble(Landscape $land, float $pedal, bool $handbrake = false, int $hz = 60, float $spin = 1.): Car
+{
+	$car = board($land);
+	$pose = array_replace($car->state(),['y'=>80.,'pitch'=>.4,'roll'=>-.6,'speed'=>-12.]);
+	$car->resume($pose,[...$car->motion(),-12.,4.,-2.*$spin,3.*$spin,1.,0.],$land,-5.);
+	for($i=0;$i<$hz;$i++) $car->step(1/$hz,$pedal,0.,$land,-5.,$handbrake);
+	check($car->state()['motion']==='tumbling','The car stayed in free flight throughout the measurement.');
+	return $car;
+}
+$coasting=tumble($land,0.); $partial=tumble($land,.5); $revving=tumble($land,1.);
+$locked=tumble($land,1.,true); $brake=tumble($land,-1.);
+check($revving->state()['rpm']>7900. && $partial->state()['rpm']>4300. && $partial->state()['rpm']<4500.
+	&& $brake->state()['rpm']===CarGearbox::IDLE,'Only the accelerator free-revs the engine, including in backwards flight.');
+check($locked->state()['rpm']===$revving->state()['rpm'] && $locked->state()['rearWheelSpin']===0.
+	&& $revving->state()['rearWheelSpin']!==0.,'The handbrake locks the driven wheels even with the engine revving.');
+$fastStep=tumble($land,1.,false,30);
+foreach([22,23] as $axis)
+{
+	$idle=$coasting->motion()[$axis]; $half=$partial->motion()[$axis]; $full=$revving->motion()[$axis];
+	check($full/$idle>.5 && $full/$idle<.65 && abs($full)<abs($half) && abs($half)<abs($idle),
+		'More pedal progressively arrests both directions of rotation without reversing them.');
+	check($locked->motion()[$axis]===$idle && $brake->motion()[$axis]===$idle,'Locked wheels and brake-only input give passive damping.');
+	check(abs($fastStep->motion()[$axis]/$full-1.)<.01,'Spin damping is consistent at 30 and 60 Hz.');
+}
+check(tumble($land,1.,false,60,0.)->state()['roll']===-.6,'Revving a stationary roll does not level the car.');
+foreach([$coasting,$revving] as $car) {
+	$p=$car->state(); $offset=Car::massOffset($p['yaw'],$p['pitch'],$p['roll']);
+	$center=array_map(fn($k,$d)=>$p[$k]+$d,['x','y','z'],$offset);
+	if(isset($coastCenter)) check(max(array_map(fn($a,$b)=>abs($a-$b),$center,$coastCenter))<1.e-9,'The accelerator leaves the airborne trajectory alone.');
+	$coastCenter=$center;
+}
+$restored=new Car;
+$restored->resume($revving->state(),$revving->motion(),$land,-5.);
+$before=$revving->motion()[23]/$coasting->motion()[23];
+foreach([$coasting,$revving,$restored] as $car) $car->step($dt,0.,0.,$land,-5.);
+check(abs($revving->motion()[23]/$coasting->motion()[23]-$before)<1.e-10 && $revving->state()['rpm']<7900.,
+	'Lifting the throttle restores passive damping and the revs drop.');
+check($revving->motion()===$restored->motion() && $revving->state()===$restored->state(),'Taking control from a mid-tumble recording preserves the drivetrain and spin.');
+
 $land->queue(['type'=>'road','points'=>[[0,0,-100],[0,0,100]],'width'=>8,'shoulder'=>8,'crown'=>0]);
 $land->commit();
 // With the rear wheels locked on a straight, their slip speed equals the car's ground speed.

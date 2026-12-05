@@ -25,9 +25,15 @@ final class CircuitOnline
 		'a7def766be178e8316de0b6a89a5a3690ec749dcf32ba4be53673a4f1606eabb' => '713db238b92dfdea08896e72d1b3947dbeee17ea84445dee46a6968aef41f995',
 	];
 
+	public const BEFORE_TUMBLE_GYRO = '51d5a7739c399e0baad9139f52894730e7afc6345166a4eb759895b92969d26a';
+	private const WITH_TUMBLE_GYRO = '56192ab220ff3498f6ab28421bb80491224d92e913d7031ec80ee2e5728c0436';
+
 	public static function supportsEarlierSimulator(string $current,mixed $published,mixed $world): bool
 	{
 		if(!is_string($published) || !is_array($world)) return false;
+		// These challenges choose the former tumble model for both the driver and the verifier.
+		if($current===self::WITH_TUMBLE_GYRO) $current=self::BEFORE_TUMBLE_GYRO;
+		if($published===$current) return true;
 		$current=self::SAME_PHYSICS[$current] ?? $current;
 		if($published===$current) return true;
 		$recipe=$world['landscape']['recipe'] ?? [];

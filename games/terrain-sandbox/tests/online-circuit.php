@@ -50,7 +50,8 @@ $verify=static function(array $tape) use ($remote,$spec) {
 };
 $result=$verify($run);
 check($run['ticks']===$result['ticks'] && $run['splits']===$result['splits'],'Two drivers reproduce the same race.');
-$physics=CircuitOnline::SAME_PHYSICS[$spec['simulator']] ?? $spec['simulator'];
+$prior=CircuitOnline::BEFORE_TUMBLE_GYRO;
+$physics=CircuitOnline::SAME_PHYSICS[$prior] ?? $prior;
 if($physics!==$spec['simulator']) {
 	$older=$spec;
 	$older['simulator']=$physics;
@@ -95,11 +96,18 @@ $pose=array_replace($replay->car->state(),['y'=>40.,'roll'=>.3]);
 $motion=[...$replay->car->motion(),8.,2.,.25,3.,0.,0.];
 $local->car->resume($pose,$motion,$local->landscape,$local->water->level());
 $replay->car->resume($pose,$motion,$remote->landscape,$remote->water->level());
-$local->input(['keys'=>['KeyA'=>true],'pad'=>[.5,0.,0.,0.,0.,0.,0]],1/60,16/9);
+$local->input(['keys'=>['KeyA'=>true],'pad'=>[.5,0.,0.,0.,0.,1.,0]],1/60,16/9);
 for($tick=0;$tick<60;$tick++) $local->step(1/60);
 $inputs=base64_decode($local->trial->inputsSince(0),true);
-check($inputs===str_repeat(CircuitTrial::controls(0.,.5,false,false,false),60),'A trial records analog roll while tumbling.');
+check($inputs===str_repeat(CircuitTrial::controls(1.,.5,false,false,false),60),'A trial records the accelerator and analog roll while tumbling.');
 foreach(str_split($inputs,3) as $input) $replay->step($input);
 check($local->car->state()===$replay->car->state(),'A ghost reproduces the same tumble from the recorded stick.');
+check($replay->car->state()['rpm']>7900.,'The recorded accelerator spins the engine in a modern challenge.');
+$older=array_replace($spec,['simulator'=>$prior]);
+$legacy=$remote->prepareTrial($older);
+$legacy->car->resume($pose,$motion,$remote->landscape,$remote->water->level());
+foreach(str_split($inputs,3) as $input) $legacy->step($input);
+check($legacy->car->state()['rpm']===$pose['rpm'] && $legacy->car->motion()[23]>$replay->car->motion()[23],
+	'The same tape on a published pre-gyro challenge uses its original tumble physics.');
 $local->close();$remote->close();
 echo "Circuit race creation, finite laps, fixed-step finish, ghost poses and invalid tapes passed.\n";

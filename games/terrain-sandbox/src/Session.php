@@ -1615,7 +1615,8 @@ final class Session
 		}
 		$this->time = 0.;
 		$this->load(json_encode($world,JSON_THROW_ON_ERROR));
-		return new CircuitTrial($this->landscape,$this->course,$this->water->level(),$this->circuit);
+		$legacyTumble = CircuitOnline::supportsEarlierSimulator(CircuitOnline::BEFORE_TUMBLE_GYRO,$spec['simulator'],$world);
+		return new CircuitTrial($this->landscape,$this->course,$this->water->level(),$this->circuit,!$legacyTumble);
 	}
 
 	public function driveTrial(array $spec): void

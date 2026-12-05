@@ -87,7 +87,11 @@ final class Car
 	/** Whether the brake lamps and the reversing lamps are switched on after the last step. */
 	private bool $braking = false, $reversing = false;
 
-	public function __construct() { $this->suspension = new CarSuspension; $this->gearbox = new CarGearbox; }
+	public function __construct(private readonly bool $tumbleGyro = true)
+	{
+		$this->suspension = new CarSuspension;
+		$this->gearbox = new CarGearbox;
+	}
 
 	/**
 	 * Search the camera position first, then progressively wider rings. Each yield permits a frame boundary.
@@ -328,7 +332,22 @@ final class Car
 			if($this->roadHold < 1e-8) $this->roadHold = 0.;
 			return true;
 		}
-		if($this->tumble !== null) return $this->stepTumble($dt,$land,$waterLevel,$posts,$tumbleRoll);
+		if($this->tumble !== null)
+		{
+			$gyro = 0.;
+			// The free engine responds to the accelerator even when the chassis is travelling tail first.
+			if($this->tumbleGyro && $this->recoveryTime <= 0.)
+			{
+				$this->gearbox->step($dt,0.,max(0.,$throttle),false);
+				if(!$handbrake)
+				{
+					$this->rearSpin = fmod($this->rearSpin + $dt*$this->gearbox->freeWheelRate(), 2*M_PI);
+					$revs = ($this->gearbox->rpm-CarGearbox::IDLE)/(CarGearbox::REDLINE-CarGearbox::IDLE);
+					$gyro = $revs*$this->gearbox->load;
+				}
+			}
+			return $this->stepTumble($dt,$land,$waterLevel,$posts,$tumbleRoll,$gyro);
+		}
 		$boost = 0.;
 		if($nitrousHeld && !$this->nitrousDepleted && $throttle >= 0. && $this->speed >= 0.
 			&& $this->suspension->clearance < CarSuspension::BOOST_REACH)
@@ -497,7 +516,8 @@ final class Car
 			$slip = $heading - $this->yaw;
 			$this->tumble = new CarTumble($this->x,$this->y,$this->z,$this->yaw,$this->pitch,$this->roll,
 				$horizontal*cos($slip),$springs->verticalSpeed,$pitchRate,$rollRate,$horizontal*sin($slip));
-			$this->gearbox = new CarGearbox;
+			// The drivetrain has already advanced this tick. Older competitive runs reset it at tip-over.
+			if(!$this->tumbleGyro) $this->gearbox = new CarGearbox;
 			$this->drift = 0;
 			return $this->stepTumble($dt,$land,$waterLevel,$posts,$tumbleRoll);
 		}
@@ -634,7 +654,7 @@ final class Car
 		$this->tumble->kickFrom($point);
 	}
 
-	private function stepTumble(float $dt, Landscape $land, float $water, array $posts, float $tumbleRoll): bool
+	private function stepTumble(float $dt, Landscape $land, float $water, array $posts, float $tumbleRoll, float $gyro = 0.): bool
 	{
 		$body = $this->tumble;
 		$awaitingRoad = $body->offRoadTime > 0. && $body->offRoadTime + 1e-8 < self::OFF_ROAD_TUMBLE_LIMIT;
@@ -647,7 +667,7 @@ final class Car
 		}
 
 		$before = [$this->x, $this->z];
-		$body->advance($dt,$land,$water,$tumbleRoll);
+		$body->advance($dt,$land,$water,$tumbleRoll,$gyro);
 		[$this->x,$this->y,$this->z,$this->pitch,$this->roll,$this->speed,$side] = $body->pose();
 		if($posts)
 		{

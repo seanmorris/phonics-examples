@@ -68,11 +68,11 @@ final class CircuitTrial
 	}
 
 	public function __construct(private readonly Landscape $land, private readonly Course $course,
-		private readonly float $water, private readonly ?Circuit $circuit = null)
+		private readonly float $water, private readonly ?Circuit $circuit = null, bool $tumbleGyro = true)
 	{
 		self::laps($course->laps());
 		$gate = $course->start();
-		$this->car = new Car;
+		$this->car = new Car($tumbleGyro);
 		$this->race = new Race;
 		$yaw = $gate['yaw'];
 		$positions = $circuit ? [$circuit->approach()] : [];

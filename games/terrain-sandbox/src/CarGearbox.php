@@ -22,6 +22,12 @@ final class CarGearbox
 		$this->rpm = $rpm; $this->load = $load;
 	}
 
+	/** Driven-wheel radians per second above clutch idle while the wheels spin free. */
+	public function freeWheelRate(): float
+	{
+		return ($this->rpm-self::IDLE)*(2.*M_PI/60.) / (self::RATIOS[$this->gear]*self::FINAL_DRIVE) * ($this->gear <=> 0);
+	}
+
 	/** Automatic shift map. Use wheel speed so flaring the engine cannot cause an upshift. */
 	private function select(float $wheelRpm, float $pedal): int
 	{

@@ -101,16 +101,19 @@ final class CarTumble
 		$this->settled = $this->onWheels = false;
 	}
 
-	public function advance(float $dt, Landscape $land, float $water, float $rollInput = 0.): void
+	public function advance(float $dt, Landscape $land, float $water, float $rollInput = 0., float $gyro = 0.): void
 	{
 		$this->onWheels = false;
 		$steps = max(1, (int)ceil($dt*120));
 		$rollInput = max(-1., min(1., $rollInput));
+		$substep = $dt/$steps;
+		// At redline the arcade gyro halves the remaining pitch and roll rates in one second of free flight.
+		$spinRetention = 2 ** (-$substep*max(0.,min(1.,$gyro)));
 		for($i = 0; $i < $steps && !$this->settled; $i++)
-			$this->integrate($dt/$steps, $land, $water, $rollInput);
+			$this->integrate($substep, $land, $water, $rollInput, $spinRetention);
 	}
 
-	private function integrate(float $dt, Landscape $land, float $water, float $rollInput): void
+	private function integrate(float $dt, Landscape $land, float $water, float $rollInput, float $spinRetention): void
 	{
 		$this->up -= Session::DRIVING_GRAVITY*$dt;
 		$vx = $this->cosYaw*$this->side + $this->sinYaw*$this->ahead;
@@ -156,6 +159,8 @@ final class CarTumble
 		}
 		if(!$contacts)
 		{
+			$this->pitchRate *= $spinRetention;
+			$this->rollRate *= $spinRetention;
 			$this->rollRate += self::STICK_ROLL_ACCELERATION*$rollInput*$dt;
 			Car::dampAirborneSpin($this->pitchRate,$this->rollRate,$dt);
 		}
