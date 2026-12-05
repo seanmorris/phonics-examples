@@ -58,6 +58,24 @@ for($tick=0;$tick<720 && !$blue->carrying && !$race->delivered && !$blue->delive
 	$race->compete($s->car,$last,$s->car->state(),$land,-10.,[],1/60,$tick/60,false);
 }
 check($blue->carrying || $blue->delivered===1,'The defender intercepts the carrier before it scores.');
+// A carrier already on its way home can be intercepted even if the rival missed its pickup.
+$race=$setRound($matchState(0,0,true),[$depot],[0,2500,M_PI,55],[600,460,M_PI,35]);
+$guard=$race->match->objective($s->car->state(),null,$depot,true,$land,-10.,0.);
+check($guard['kind']==='cutoff' && $guard['z']>12. && $guard['z']<120.,'Use an available inside line to defend the depot.');
+
+$away=$s->car->state(); $away['yaw']=0.;
+$chase=$race->match->objective($away,null,$depot,true,$land,-10.,8.);
+check($chase['kind']==='rival' && $chase['z']>$away['z'],'Leave the scoring lane when the carrier drives away.');
+
+// A parked challenger blocks the center of a broad, dry return route. Drive around it with the actual steering.
+$race=$setRound($matchState(0,0,false,true),[$depot],[0,165,0,0.],[0,300,M_PI,40.]);
+$human=$s->car->state(); $clearance=INF;
+for($tick=0;$tick<720 && $race->match->carrying;$tick++) {
+	$race->compete($s->car,$human,$human,$land,-10.,[],1/60,$tick/60,false);
+	$pose=$race->match->now;
+	$clearance=min($clearance,hypot($pose['x'],$pose['z']-165.));
+}
+check($race->match->delivered===1 && $clearance>2.*Car::BODY_HALF_WIDTH,'Evade the challenger and bring the box home.');
 // Both cars enter the same box on this tick. The CPU starts at its rim, the human crosses it later.
 $run=$setRound($matchState(0,0),[$depot,$box],[-4.,90.,0.],[4.,106.,0.]);
 $from=$s->car->state(); $to=$from; $to['z']=130.;

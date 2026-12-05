@@ -14,6 +14,8 @@ final class DeliveryDriver
 	private const FLIGHT_SAMPLES = 32;
 	private ?\Generator $survey = null;
 	private ?array $goal = null;
+	private int $dodgeSide = 0;
+	private float $dodgeHold = 0.;
 	private array $line = [], $runout = [];
 	private int $runoutAt = 0;
 	private int $at = 0, $turnSide = 0;
@@ -98,9 +100,9 @@ final class DeliveryDriver
 				$squared=min($squared,1./max(1.e-8,$bend/$lateral+$vertical));
 				// A shallow rolling straight can be driven through a succession of small hops.
 				// Reserve the detailed touchdown and braking profile near the box, steep banks and corners.
-				$rolling=$this->competitive && $open && abs($rising)<.24 && abs($leaving)<.24
-					&& $this->rollingStraight($samples,$i,$ax,$az,$back);
-				if($rolling) $squared=min(self::TOP_SPEED**2,$lateral/max(.0001,$bend));
+				$rollingLimit=$this->competitive && $bend<.003 && abs($rising)<.32 && abs($leaving)<.32
+					? $this->rollingSpeedSquared($samples,$i,$ax,$az,$back,$rising) : null;
+				if($rollingLimit!==null) $squared=min($rollingLimit,$lateral/max(.0001,$bend));
 				elseif($crest>0. && $bank<.12 && $bend<.004 && $squared<(self::TOP_SPEED-2.)**2) {
 					$fast=min(self::TOP_SPEED,sqrt($lateral/max(.0001,$bend)),2.5*sqrt($squared));
 					$slow=sqrt($squared);
@@ -114,7 +116,7 @@ final class DeliveryDriver
 					}
 				}
 				// A rapid change in camber spins the chassis just before the tires unload.
-				if(!$rolling && $crest*$squared>7.) {
+				if($rollingLimit===null && $crest*$squared>7.) {
 					$twist=max(abs($crossSlope-$samples[$i-1][3])/$back,abs($samples[$i+1][3]-$crossSlope)/$span);
 					if($twist>.004) $squared=min($squared,(.47/$twist)**2);
 				}
@@ -131,22 +133,25 @@ final class DeliveryDriver
 		}
 	}
 
-	private function rollingStraight(array &$samples,int $i,float $ax,float $az,float $back): bool
+	/** Bound a hop using the sampled ground ahead, allowing at most three meters of daylight under the car. */
+	private function rollingSpeedSquared(array &$samples,int $i,float $ax,float $az,float $back,float $grade): ?float
 	{
 		[$x,$z,$h]=$samples[$i];
 		$dx=($x-$ax)/$back; $dz=($z-$az)/$back;
 		// Keep enough room to touch down before the scoring cylinder.
-		if(hypot($x-$this->goal['x'],$z-$this->goal['z'])<200.) return false;
-		$along=0.; $last=min(count($samples)-1,$i+self::FLIGHT_SAMPLES);
+		if(hypot($x-$this->goal['x'],$z-$this->goal['z'])<200.) return null;
+		$origin=$h; $limit=self::TOP_SPEED**2; $along=0.; $last=min(count($samples)-1,$i+self::FLIGHT_SAMPLES);
 		for($j=$i+1;$j<=$last;$j++) {
 			[$px,$pz,$height,$bank]=$samples[$j];
 			$next=($px-$x)*$dx+($pz-$z)*$dz;
-			if($next<=$along || abs(($px-$x)*$dz-($pz-$z)*$dx)>1.5 || abs($bank)>.18
-				|| abs($height-$h)>.24*($next-$along)) return false;
-			if($next>=90.) return true;
+			if($next<=$along || abs(($px-$x)*$dz-($pz-$z)*$dx)>1.5 || abs($bank)>.25
+				|| abs($height-$h)>.32*($next-$along)) return null;
+			$drop=$origin+$grade*$next-$height-3.;
+			if($drop>0.) $limit=min($limit,Session::DRIVING_GRAVITY*$next*$next/(2.*$drop));
+			if($next>=60.) return $limit;
 			$h=$height; $along=$next;
 		}
-		return false;
+		return null;
 	}
 
 	/** Project an unsteered ballistic flight down the sampled corridor and check touchdown and runout. */
@@ -213,6 +218,7 @@ final class DeliveryDriver
 			}
 			$this->runoutAt=0;
 		}
+		$this->dodgeSide=0; $this->dodgeHold=0.;
 		$this->goal=$target; $this->routeFound=false; $this->at=0; $this->line=[]; $this->survey=null;
 		$this->resetSlide(); $this->lastSlideExit=null; $this->backing=false; $this->turnSide=0;
 		$this->turnCheck=null; $this->lastTurnCheck=[];
@@ -254,7 +260,7 @@ final class DeliveryDriver
 		return $this->runout ? array_slice($turn,$matched) : $turn;
 	}
 
-	public function controls(PickupSearch $region, Landscape $land, array $car, ?array $target, float $dt=1/60): array
+	public function controls(PickupSearch $region, Landscape $land, array $car, ?array $target, float $dt=1/60, ?array $challenger=null): array
 	{
 		$wasBoosting=$target===$this->goal && $this->boosting;
 		$this->boosting=false;
@@ -302,10 +308,10 @@ final class DeliveryDriver
 				$turn=abs(self::angle(atan2($bx-$x,$bz-$z)-atan2($x-$ax,$z-$az)));
 				$endSpeed=min($this->line[0][2],sqrt(30./max(.001,$turn)));
 			}
-			return $this->follow($this->runout,$this->runoutAt,$endSpeed,$region,$land,$car,$dt,$wasBoosting,$stop);
+			return $this->follow($this->runout,$this->runoutAt,$endSpeed,$region,$land,$car,$dt,$wasBoosting,$stop,$challenger);
 		}
 		if(!$this->line) return $stop;
-		return $this->follow($this->line,$this->at,0.,$region,$land,$car,$dt,$wasBoosting,$stop);
+		return $this->follow($this->line,$this->at,0.,$region,$land,$car,$dt,$wasBoosting,$stop,$challenger);
 	}
 
 	/** Advance the cursor during flight as well, so touchdown keeps the same surveyed route. */
@@ -326,7 +332,7 @@ final class DeliveryDriver
 	}
 
 	private function follow(array &$line, int &$cursor, float $endSpeed, PickupSearch $region, Landscape $land,
-		array $car, float $dt, bool $wasBoosting, array $stop): array
+		array $car, float $dt, bool $wasBoosting, array $stop, ?array $challenger): array
 	{
 		$last=count($line)-1; $x=$car['x']; $z=$car['z'];
 		[$t,$best]=$this->project($line,$cursor,$x,$z);
@@ -358,6 +364,19 @@ final class DeliveryDriver
 			$boostLimit=min($boostLimit,$nextLimit); $span=hypot($nx-$gx,$nz-$gz);
 			if($span>$look) { $gx+=($nx-$gx)*$look/$span; $gz+=($nz-$gz)*$look/$span; break; }
 			$gx=$nx; $gz=$nz; $look-=$span;
+		}
+		if($challenger!==null && $cursor<$exit && $exit<$last && $car['speed']>7.
+			&& hypot($x-$this->goal['x'],$z-$this->goal['z'])>45.) {
+			[$sx,$sz]=$line[$cursor]; [$ex,$ez]=$line[$exit];
+			$length=max(.01,hypot($ex-$sx,$ez-$sz));
+			$rx=($ez-$sz)/$length; $rz=($sx-$ex)/$length;
+			$offset=$this->dodgeOffset($car,$challenger,$rx,$rz,$dt);
+			if($offset!==0.) {
+				for($i=$cursor;$i<=$exit;$i++) {
+					if(!$this->slideRoom($line,$land,$region->water,$i)) { $offset=0.; break; }
+				}
+				$gx+=$rx*$offset; $gz+=$rz*$offset;
+			}
 		}
 		[$steer,$bearing,$error]=self::pursuit($car,$gx-$x,$gz-$z);
 		$turn=$this->turnControls($region,$car,$gx-$x,$gz-$z,$error,$limit);
@@ -411,6 +430,28 @@ final class DeliveryDriver
 		$this->boosting=empty($line[$cursor]['launch']) && $traction && $charged && abs($error)<.16 && abs($noseError)<.16 && abs($steer)<.35
 			&& min($limit,$boostLimit)-$speed>($wasBoosting ? 2.5 : 6.);
 		return [$this->pedal($speed,$limit,$this->boosting),$steer,false,$this->boosting];
+	}
+
+	/** Shift within the surveyed corridor when the pursuer is on a collision course. */
+	private function dodgeOffset(array $car, array $challenger, float $rightX, float $rightZ, float $dt): float
+	{
+		$this->dodgeHold=max(0.,$this->dodgeHold-$dt);
+		$dx=$challenger['x']-$car['x']; $dz=$challenger['z']-$car['z'];
+		if(abs($dx)<250. && abs($dz)<250.) {
+			$a=$car['yaw']-$car['drift']; $b=$challenger['yaw']-$challenger['drift'];
+			$vx=$challenger['speed']*sin($b)-$car['speed']*sin($a);
+			$vz=$challenger['speed']*cos($b)-$car['speed']*cos($a);
+			$pass=-($dx*$vx+$dz*$vz)/max(1.,$vx*$vx+$vz*$vz);
+			if($pass>0. && $pass<1.9 && hypot($dx+$vx*$pass,$dz+$vz*$pass)<6.) {
+				// Commit through the pass so the other car crossing the centerline cannot reverse the dodge.
+				if($this->dodgeHold===0.) {
+					$side=($dx+$vx*$pass)*$rightX+($dz+$vz*$pass)*$rightZ;
+					$this->dodgeSide=$side>=0. ? -1 : 1;
+				}
+				$this->dodgeHold=.70;
+			}
+		}
+		return $this->dodgeSide*3.9*min(1.,$this->dodgeHold/.30);
 	}
 
 	/** Check each shoulder once when considering a drift at this station. */

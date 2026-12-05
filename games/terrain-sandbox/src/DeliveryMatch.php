@@ -19,7 +19,7 @@ final class DeliveryMatch
 	private float $nextIntercept = 0.;
 	private ?array $contactPoint = null;
 	private ?array $contestedBox = null, $cutoff = null;
-	private float $nextDecision = 0.;
+	private float $nextDecision = 0., $turnDeadline = 0.;
 
 	public function __construct()
 	{
@@ -58,7 +58,10 @@ final class DeliveryMatch
 			$this->cutoff=null;
 			$this->nextDecision=INF; // Retry the pickup on this leg; choose afresh for the next box.
 		}
-		if($playerCarrying) return $this->chase($player,$depot,$land,$water,$time);
+		if($playerCarrying) {
+			if($this->contactPoint===null) $this->turnDeadline=$time+4.;
+			return $this->chase($player,$depot,$land,$water,$time);
+		}
 		$this->contactPoint=$this->intercept=null;
 		if($this->carrying || $box===null) {
 			$this->contestedBox=$this->cutoff=null;
@@ -122,6 +125,11 @@ final class DeliveryMatch
 		return $y>$water+.13 ? ['kind'=>'cutoff','x'=>$x,'z'=>$z,'y'=>$y] : $this->cutoff;
 	}
 
+	private function guardsDepot(array $depot): bool
+	{
+		return $this->cutoff!==null && hypot($this->cutoff['x']-$depot['x'],$this->cutoff['z']-$depot['z'])<150.;
+	}
+
 	/** Estimated seconds including acceleration from the current speed to racing pace. */
 	private static function arrival(float $distance, float $speed): float
 	{
@@ -177,6 +185,12 @@ final class DeliveryMatch
 		$this->contactPoint = ['x'=>$player['x']+$vx*$lead,'z'=>$player['z']+$vz*$lead];
 		$hx=$depot['x']-$player['x']; $hz=$depot['z']-$player['z'];
 		$homeward=($hx*$vx+$hz*$vz)/max(1.,hypot($hx,$hz));
+		// The carrier drives through the pickup before it can turn. Hold a distant defense
+		// during that maneuver; a small detour by the carrier should not waste our head start.
+		if($time<$this->turnDeadline && abs($player['speed'])>12. && $homeward<=5. && $range>900. && $this->guardsDepot($depot) && $this->contestedBox!==null
+			&& hypot($player['x']-$this->contestedBox['x'],$player['z']-$this->contestedBox['z'])<320.) {
+			return $this->intercept=$this->cutoff;
+		}
 		if($homeward>8. && $this->cutoff!==null && hypot($p['x']-$depot['x'],$p['z']-$depot['z'])<280.
 			&& $range<950.) {
 			if(($this->intercept['kind']??null)!=='cutoff' || $time>=$this->nextIntercept) {
@@ -193,8 +207,20 @@ final class DeliveryMatch
 		$closing=-($dx*($vx-$speed*sin($p['yaw']))+$dz*($vz-$speed*cos($p['yaw'])))/max(1.,$range);
 		$closePass=$range<max(150.,min(850.,6.*$closing)) && $lead<5.9;
 		if(!$closePass && $range>180. && $homeward>5.) {
-			$homeGuard=$this->cutoff!==null && hypot($this->cutoff['x']-$depot['x'],$this->cutoff['z']-$depot['z'])<150.
-				&& $dx*$vx+$dz*$vz<0.;
+			// Take the inside route if there is time to get set before the carrier gets home.
+			$carrierDistance=hypot($hx,$hz);
+			if(!$this->guardsDepot($depot) && $range>850. && $carrierDistance>900.) {
+				$ourDistance=hypot($p['x']-$depot['x'],$p['z']-$depot['z']);
+				$carrierTime=$carrierDistance/max(60.,abs($player['speed']));
+				if(self::arrival($ourDistance,$speed)+5. < $carrierTime) {
+					$x=$depot['x']-75.*$hx/$carrierDistance;
+					$z=$depot['z']-75.*$hz/$carrierDistance;
+					$y=$land->height($x,$z);
+					if($y>$water+.4) $this->cutoff=['kind'=>'cutoff','x'=>$x,'z'=>$z,'y'=>$y];
+				}
+			}
+			$homeGuard=$this->guardsDepot($depot)
+				&& ($dx*$vx+$dz*$vz<0. || $range>950.);
 			$goal=$homeGuard ? $this->cutoff : $this->meetingPoint($player,$depot,$land,$water,max(25.,abs($player['speed'])));
 		} else {
 			$bound=$land->recipe()['worldSize']/2-6.;
@@ -249,14 +275,14 @@ final class DeliveryMatch
 			!$reverse && abs($error)<.3 && $p['speed']>5. && $range>12.];
 	}
 
-	public function drive(?PickupSearch $planner, ?array $goal, float $dt, Landscape $land, float $water, array $posts): bool
+	public function drive(?PickupSearch $planner, ?array $goal, float $dt, Landscape $land, float $water, array $posts, ?array $challenger=null): bool
 	{
 		$this->before = $this->now;
 		$direct = $goal!==null && $this->contactPoint!==null ? $this->interceptControls($this->contactPoint,$land,$water) : null;
 		if($direct===null && ($goal['kind'] ?? null)==='cutoff' && hypot($goal['x']-$this->now['x'],$goal['z']-$this->now['z'])<6.)
 			$direct=[0.,0.,true,false];
 		[$pedal,$steer,$brake,$boost] = $direct ?? ($planner !== null
-			? $this->driver->controls($planner,$land,$this->before,$goal,$dt)
+			? $this->driver->controls($planner,$land,$this->before,$goal,$dt,$challenger)
 			: [0.,0.,true,false]);
 		$ok = $this->car->step($dt,$pedal,$steer,$land,$water,$brake,$posts,$boost);
 		if(!$ok || $this->car->tumbleRecoveryDue($dt,$land,true)) {

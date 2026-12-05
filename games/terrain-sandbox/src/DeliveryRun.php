@@ -193,7 +193,7 @@ final class DeliveryRun
 			$this->planner ??= new PickupSearch($land,$water,$this->depot);
 			$goal = $match->objective($to,$this->pickup,$this->depot,$this->carrying,$land,$water,$time);
 		}
-		if(!$match->drive($this->planner,$goal,$dt,$land,$water,$posts))
+		if(!$match->drive($this->planner,$goal,$dt,$land,$water,$posts,$match->carrying ? $to : null))
 			throw new \RuntimeException('The CPU lost its last driveable ground. Delivery match ended.');
 
 		$before = [$from,$match->before];
