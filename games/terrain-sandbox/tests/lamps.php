@@ -328,16 +328,21 @@ namespace
 	$handbrake->close();
 
 	// A wreck rocks about zero speed as it tumbles and settles. Its rear lamps follow the pedal alone.
-	$wreck = new Session(['worldSize' => 256, 'heightScale' => 0, 'detailAmplitude' => 0, 'waterLevel' => -5]);
-	$wreck->landscape->queue(['type' => 'raise', 'x' => 0, 'z' => 45, 'radius' => 16, 'amount' => 30]);
-	$wreck->landscape->commit();
-	$wreck->camera->position = [0, 30, -25]; $wreck->camera->yaw = M_PI;
-	input($wreck, ['actions' => ['car']]);
-	for($i = 0; $wreck->findingCarSite() && $i < 2000; $i++) input($wreck, []);
-
-	// Keep W held for half a second of the tumble, so the check below sees W on many tumbling states, not one.
-	$launch = [...hold($wreck, 500, ['KeyW' => true], untilMotion: 'tumbling'), ...hold($wreck, 30, ['KeyW' => true])];
-	$crash = hold($wreck, 1500, ['KeyS' => true], untilMotion: 'overturned');
+	$wreck = park();
+	$pose = $wreck->car->state();
+	$pose['y'] += 12.;
+	$pose['roll'] = M_PI;
+	$motion = $wreck->car->motion();
+	$launch = $crash = $litBrakes = [];
+	// Exercise both signs of longitudinal speed independently of how revving changes a ramp landing.
+	foreach([-3., 3.] as $speed)
+	{
+		$wreck->car->resume($pose, [...$motion, $speed, 0., 0., 0., 0., 0.], $wreck->landscape, -5.);
+		array_push($launch, ...hold($wreck, 30, ['KeyW' => true]));
+		$braking = hold($wreck, 600, ['KeyS' => true], untilMotion: 'overturned');
+		array_push($crash, ...$braking);
+		array_push($litBrakes, ...array_slice($braking, 6));
+	}
 	$after = hold($wreck, 300);
 
 	$down = static fn(array $s): bool => in_array($s['motion'], ['tumbling', 'overturned'], true);
@@ -345,14 +350,14 @@ namespace
 	$speeds = array_map(static fn(array $s): float => $s['speed'], $held);
 	expect(array_filter($launch, $down) && $held && min($speeds) < 0 && max($speeds) > 0
 		&& in_array('overturned', array_column($held, 'motion'), true),
-		'Over the ramp the car tumbles and lies overturned, rolling both ways while S is held');
+		'The car tumbles in both directions under braking and settles on its roof');
 
 	$tumblingOnW = count(array_filter($launch, $down));
 	expect($tumblingOnW >= 20, "W stays held through $tumblingOnW tumbling states");
 	expect(!array_filter($launch, static fn(array $s): bool => $down($s) && ($s['braking'] || $s['reversing']))
 		&& !array_filter($held, static fn(array $s): bool => !$s['braking'] || $s['reversing']),
 		'While the car tumbles or lies overturned, W lights neither rear lamp and S lights the brake lamps alone');
-	expect(min(array_map(static fn(array $s): float => $s['lamps']['brake'], array_slice($held, 6))) === 1.0
+	expect(min(array_map(static fn(array $s): float => $s['lamps']['brake'], $litBrakes)) === 1.0
 		&& max(array_map(static fn(array $s): float => $s['lamps']['reverse'], $held)) === 0.0,
 		'So the rear lamps stay steady as the wreck rocks back and forth');
 

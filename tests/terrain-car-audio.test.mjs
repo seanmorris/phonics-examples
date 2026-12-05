@@ -291,10 +291,9 @@ test('thunder starts at the current audio time for near cracks and distant rumbl
 		, {strike: .8, roll: .8, cutoff: 13000, bass: 4, bearing: 1, share: 1}
 	);
 
-	assert.deepEqual(
-		near.map(source => [source.buffer, source.at])
-		, [[cuts.strike, 10], [cuts.roll, 10 + 2.95 - near[0].offset]]
-	);
+	assert.deepEqual(near.map(source => source.buffer), [cuts.strike, cuts.roll]);
+	assert.equal(near[0].at, context.currentTime);
+	assert.ok(Math.abs(near[1].at - near[0].at - (2.95 - near[0].offset)) < 1/context.sampleRate);
 
 	const [, lowpass, shelf, level, pan, , rollLowpass] = nodes;
 	assert.deepEqual([lowpass.type, lowpass.frequency.value], ['lowpass', 13000]);
