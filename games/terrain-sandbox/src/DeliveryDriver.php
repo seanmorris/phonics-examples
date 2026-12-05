@@ -11,7 +11,7 @@ final class DeliveryDriver
 
 	private const SPACING = 6., TOP_SPEED = Car::TOP_SPEED_MPH * Car::MPS_PER_MPH;
 	private const BRAKING = .70 * Car::SERVICE_BRAKE;
-	private const FLIGHT_SAMPLES = 22;
+	private const FLIGHT_SAMPLES = 32;
 	private ?\Generator $survey = null;
 	private ?array $goal = null;
 	private array $line = [], $runout = [];
@@ -21,15 +21,28 @@ final class DeliveryDriver
 	private ?\Generator $turnCheck = null;
 	private array $lastTurnCheck = [];
 	private ?array $lastSlideExit = null;
+	private bool $needsGround = true;
 	public string $status = 'Waiting for a package';
+
+	/** Bound cooperative survey work per simulation tick as well as by wall time. */
+	public function __construct(private readonly int $surveyStepsPerTick=96)
+	{
+		if($surveyStepsPerTick<1) throw new \InvalidArgumentException('A survey needs at least one step per tick.');
+	}
 
 	/** Publish speed-profiled ground as the route search yields each verified span. */
 	private function survey(PickupSearch $region, Landscape $land, array $car, array $target): \Generator
 	{
 		$previous=null; $samples=[]; $next=0;
-		$path=$region->drivingLine($car,$target);
+		$path=$region->drivingLine($car,$target,fn() => $this->needsGround);
 		foreach($path as $point) {
-			if($point===null) { yield; continue; }
+			if($point===null) {
+				// A distant shortcut may take many ticks. Release verified ground at a
+				// conservative speed when there is too little road left to keep rolling.
+				if($this->needsGround && isset($samples[$next+2])) $this->publishStation($samples,$next++);
+				yield;
+				continue;
+			}
 			if($previous===null) { $previous=$point; continue; }
 			[$x,$z]=$previous; $exit=$previous['exit'] ?? null; $previous=$point;
 			$dx=$point[0]-$x; $dz=$point[1]-$z; $length=hypot($dx,$dz);
@@ -39,10 +52,10 @@ final class DeliveryDriver
 			for($i=0;$i<$pieces;$i++) {
 				$px=$x+$dx*$i/$pieces; $pz=$z+$dz*$i/$pieces;
 				$height=$land->height($px,$pz);
-				$bank=abs($land->height($px+1.1*$right,$pz+1.1*$back)-$land->height($px-1.1*$right,$pz-1.1*$back))/2.2;
+				$bank=($land->height($px+1.1*$right,$pz+1.1*$back)-$land->height($px-1.1*$right,$pz-1.1*$back))/2.2;
 				$samples[]=[$px,$pz,$height,$bank,$exit];
 				// Release the first stretch promptly, then look far enough ahead to check a landing and its runout.
-				if(isset($samples[$next+($next<8 ? 4 : self::FLIGHT_SAMPLES+2)])) $this->publishStation($samples,$next++);
+				if(isset($samples[$next+($this->needsGround ? 4 : self::FLIGHT_SAMPLES+2)])) $this->publishStation($samples,$next++);
 				yield;
 			}
 		}
@@ -58,7 +71,7 @@ final class DeliveryDriver
 	/** Propagate each new speed restriction backwards only as far as it affects the approach. */
 	private function publishStation(array $samples, int $i): void
 	{
-		[$x,$z,$height,$bank,$exit]=$samples[$i]; $last=count($samples)-1;
+		[$x,$z,$height,$crossSlope,$exit]=$samples[$i]; $bank=abs($crossSlope); $last=count($samples)-1; $launch=false;
 		$squared=$i===$last ? 0. : self::TOP_SPEED**2;
 		$station=0.;
 		if($i>0) {
@@ -84,14 +97,22 @@ final class DeliveryDriver
 					// Check successively longer hops. Stop at the first speed with an unsafe landing.
 					foreach([.25,.50,.75,1.] as $fraction) {
 						$trial=$slow+($fast-$slow)*$fraction;
-						if(!$this->canLand($samples,$i,$rising,$trial,$back)) break;
+						$touchdown=$this->landingStation($samples,$i,$rising,$trial,$back);
+						if($touchdown===null) break;
 						$squared=$trial**2;
+						$launch=$touchdown>=$i+4;
 					}
+				}
+				// A rapid change in camber spins the chassis just before the tires unload.
+				if($crest*$squared>7.) {
+					$twist=max(abs($crossSlope-$samples[$i-1][3])/$back,abs($samples[$i+1][3]-$crossSlope)/$span);
+					if($twist>.004) $squared=min($squared,(.47/$twist)**2);
 				}
 			}
 		}
 		$this->line[]=[$x,$z,sqrt($squared),$station];
 		if($exit!==null) $this->line[$i]['exit']=$exit;
+		if($launch) $this->line[$i]['launch']=true;
 		for($j=$i-1;$j>=0;$j--) {
 			$span=$this->line[$j+1][3]-$this->line[$j][3];
 			$squared+=2.*self::BRAKING*$span;
@@ -101,7 +122,7 @@ final class DeliveryDriver
 	}
 
 	/** Project an unsteered ballistic flight down the sampled corridor and check touchdown and runout. */
-	private function canLand(array $samples, int $i, float $grade, float $speed, float $back): bool
+	private function landingStation(array &$samples, int $i, float $grade, float $speed, float $back): ?int
 	{
 		[$x,$z,$h]=$samples[$i]; [$ax,$az]=$samples[$i-1];
 		$dx=($x-$ax)/$back; $dz=($z-$az)/$back;
@@ -112,7 +133,7 @@ final class DeliveryDriver
 		for($j=$i+1;$j<=$last;$j++) {
 			[$px,$pz,$ground,$bank]=$samples[$j];
 			$along=($px-$x)*$dx+($pz-$z)*$dz;
-			if($bank>.16 || $along<=$previous || abs(($px-$x)*$dz-($pz-$z)*$dx)>1.25) return false;
+			if($along<=$previous || abs(($px-$x)*$dz-($pz-$z)*$dx)>1.25) return null;
 			$clearance=$h+$grade*$along-.5*$drop*$along*$along-$ground;
 			if($clearance<=0.) {
 				$slope=($ground-$previousHeight)/($along-$previous);
@@ -126,16 +147,22 @@ final class DeliveryDriver
 				if(!$smooth && $impact<2.5 && abs($runout-$slope)<.15 && isset($samples[$j+2])) {
 					[$fx,$fz,$fh,$farBank]=$samples[$j+2];
 					$farGrade=($fh-$nh)/max(.02,hypot($fx-$nx,$fz-$nz));
-					$smooth=$farBank<.12 && abs($farGrade)<.12 && abs($farGrade-$runout)<.10
+					$smooth=abs($farBank)<.12 && abs($farGrade)<.12 && abs($farGrade-$runout)<.10
 						&& ($fx-$nx)*$dx+($fz-$nz)*$dz>0. && abs(($fx-$x)*$dz-($fz-$z)*$dx)<1.5;
 				}
-				return $smooth && $nextBank<.14 && abs($slope)<.18 && abs($runout)<.18 && $impact<7.8
+				// Judge bank where the tires will meet the ground. An off-camber
+				// hollow well underneath a flight does not throw the chassis sideways.
+				return $smooth && abs($bank)<.16 && abs($samples[$j-1][3])<.16 && abs($nextBank)<.14
+					&& abs($slope)<.24 && abs($runout)<.24 && $impact<7.8
 					&& ($nx-$px)*$dx+($nz-$pz)*$dz>0.
-					&& abs(($nx-$x)*$dz-($nz-$z)*$dx)<1.5;
+					&& abs(($nx-$x)*$dz-($nz-$z)*$dx)<1.5 ? $j : null;
 			}
+			if($clearance<.4 && abs($bank)>.16) return null;
+			// A deliberate hop must still cross the scoring cylinder.
+			if($this->goal && $clearance>6. && hypot($px-$this->goal['x'],$pz-$this->goal['z'])<12.) return null;
 			$previous=$along; $previousHeight=$ground; $previousClearance=$clearance;
 		}
-		return false;
+		return null;
 	}
 
 	/** Keep driving through a scored site while the next survey starts from a point ahead of the car. */
@@ -177,13 +204,31 @@ final class DeliveryDriver
 		$stop=[$car['speed']>1. ? -1. : 0.,0.,true,false];
 		if($target!==$this->goal) $this->changeLeg($region,$land,$car,$target);
 		if($this->survey!==null) {
+			$speed=abs($car['speed']);
+			$frontier=$this->line ? $this->line[array_key_last($this->line)][3]-$this->line[$this->at][3] : 0.;
+			$this->needsGround=$frontier<max(48.,$speed*$speed/(2.*self::BRAKING)+1.3*$speed+12.);
 			$deadline=hrtime(true)+800000;
-			for($n=0;$n<96 && $this->survey->valid() && hrtime(true)<$deadline;$n++) $this->survey->next();
+			for($n=0;$n<$this->surveyStepsPerTick && $this->survey->valid() && hrtime(true)<$deadline;$n++) $this->survey->next();
 			if(!$this->survey->valid()) {
 				if(!$this->survey->getReturn()) $this->line=[];
 				$this->survey=null;
 				$this->status=$this->line ? ($target['kind']==='drop' ? 'Returning to depot' : 'Driving to pickup') : 'No driveable route';
 			}
+		}
+		if($this->runout && count($this->line)>=2) {
+			$last=array_key_last($this->runout);
+			[$x,$z]=$this->runout[$last];
+			$dx=$car['x']-$x; $dz=$car['z']-$z;
+			$joined=hypot($dx,$dz)<=max(4.,.16*abs($car['speed']));
+			if(!$joined && $last>0 && $this->runoutAt>=$last-1) {
+				[$ax,$az]=$this->runout[$last-1];
+				$joined=$dx*($x-$ax)+$dz*($z-$az)>0.;
+			}
+			if($joined) $this->runout=[];
+		}
+		if($car['motion']==='airborne') {
+			if($this->runout) $this->project($this->runout,$this->runoutAt,$car['x'],$car['z']);
+			elseif($this->line) $this->project($this->line,$this->at,$car['x'],$car['z']);
 		}
 		if($car['motion']!=='driving' || $car['roadHold']>0.) {
 			$this->resetSlide();
@@ -192,27 +237,22 @@ final class DeliveryDriver
 		if($this->runout) {
 			$last=count($this->runout)-1;
 			[$x,$z]=$this->runout[$last];
-			$ready=count($this->line)>=2;
-			if(!$ready || hypot($x-$car['x'],$z-$car['z'])>max(4.,.16*abs($car['speed']))) {
-				$endSpeed=0.;
-				if($ready && $last>0) {
-					[$ax,$az]=$this->runout[$last-1]; [$bx,$bz]=$this->line[1];
-					$turn=abs(self::angle(atan2($bx-$x,$bz-$z)-atan2($x-$ax,$z-$az)));
-					$endSpeed=min($this->line[0][2],sqrt(30./max(.001,$turn)));
-				}
-				return $this->follow($this->runout,$this->runoutAt,$endSpeed,$region,$land,$car,$dt,$wasBoosting,$stop);
+			$endSpeed=0.;
+			if(count($this->line)>=2 && $last>0) {
+				[$ax,$az]=$this->runout[$last-1]; [$bx,$bz]=$this->line[1];
+				$turn=abs(self::angle(atan2($bx-$x,$bz-$z)-atan2($x-$ax,$z-$az)));
+				$endSpeed=min($this->line[0][2],sqrt(30./max(.001,$turn)));
 			}
-			$this->runout=[];
+			return $this->follow($this->runout,$this->runoutAt,$endSpeed,$region,$land,$car,$dt,$wasBoosting,$stop);
 		}
 		if(!$this->line) return $stop;
 		return $this->follow($this->line,$this->at,0.,$region,$land,$car,$dt,$wasBoosting,$stop);
 	}
 
-	private function follow(array &$line, int &$cursor, float $endSpeed, PickupSearch $region, Landscape $land,
-		array $car, float $dt, bool $wasBoosting, array $stop): array
+	/** Advance the cursor during flight as well, so touchdown keeps the same surveyed route. */
+	private function project(array &$line, int &$cursor, float $x, float $z): array
 	{
 		$last=count($line)-1; $best=INF;
-		$x=$car['x']; $z=$car['z'];
 		// Project onto nearby segments so a parallel return path cannot steal the cursor.
 		$t=0.; $segment=$cursor;
 		for($i=max(0,$cursor-2);$i<min($last,$cursor+9);$i++) {
@@ -223,6 +263,14 @@ final class DeliveryDriver
 			if($error<$best) { $best=$error; $segment=$i; $t=$f; }
 		}
 		if($last>0) $cursor=$segment;
+		return [$t,$best];
+	}
+
+	private function follow(array &$line, int &$cursor, float $endSpeed, PickupSearch $region, Landscape $land,
+		array $car, float $dt, bool $wasBoosting, array $stop): array
+	{
+		$last=count($line)-1; $x=$car['x']; $z=$car['z'];
+		[$t,$best]=$this->project($line,$cursor,$x,$z);
 		if($last>0 && $best>22.**2) {
 			// A deflection or recovery has left the surveyed corridor. Replan from the actual car.
 			$this->goal=null; $this->survey=null; $this->line=$this->runout=[];
@@ -301,7 +349,7 @@ final class DeliveryDriver
 			}
 		}
 
-		$this->boosting=$traction && $charged && abs($error)<.16 && abs($noseError)<.16 && abs($steer)<.35
+		$this->boosting=empty($line[$cursor]['launch']) && $traction && $charged && abs($error)<.16 && abs($noseError)<.16 && abs($steer)<.35
 			&& min($limit,$boostLimit)-$speed>($wasBoosting ? 2.5 : 6.);
 		return [$this->pedal($speed,$limit,$this->boosting),$steer,false,$this->boosting];
 	}

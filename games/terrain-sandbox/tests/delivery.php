@@ -428,7 +428,31 @@ foreach([-.23,.23] as $slip) {
 	foreach([['yaw'=>$slip],['wheelContacts'=>2],['nitrous'=>0.],['motion'=>'airborne'],['speed'=>-4.]] as $condition)
 		check(!$driver->controls($map,$flat,$condition+$skid,$goal)[3], 'Recovery boost needs alignment, tire contact, charge and forward motion.');
 }
+// A long jump spans more stations than the driver's local cursor search can see from the launch.
+for($z=2.;$z<=180.;$z+=2.) $driver->controls($map,$flat,['motion'=>'airborne','wheelContacts'=>0,'z'=>$z]+$pose,$goal);
+[$pedal,,$handbrake,$boost]=$driver->controls($map,$flat,['z'=>182.,'speed'=>24.]+$pose,$goal);
+check(!$handbrake && ($pedal>0. || $boost),'Touchdown resumes the surveyed route on the first tick.');
 $flat->close();
+
+// Force one unit of route work per tick on a rolling takeover, with no cached route to the box.
+$open=new Landscape(['worldSize'=>16384,'spacing'=>2,'heightScale'=>.04,'detailAmplitude'=>0,'wallHeight'=>0]);
+$water=-1000.;
+$home=['x'=>0.,'z'=>0.,'y'=>$open->height(0.,0.),'kind'=>'drop'];
+$box=['x'=>0.,'z'=>4000.,'y'=>$open->height(0.,4000.),'kind'=>'pickup'];
+$car=new Car;
+$car->spawn($car->checkedSite($open,$water,0.,0.,0.,[]),$open,$water);
+$car->resume(['speed'=>12.]+$car->state(),$car->motion(),$open,$water);
+$map=new PickupSearch($open,$water,$home);
+$driver=new DeliveryDriver(1);
+for($tick=0;$tick<600;$tick++) {
+	$p=$car->state();
+	[$pedal,$steer,$brake,$boost]=$driver->controls($map,$open,$p,$box);
+	check($p['speed']>1.,'A slow route survey keeps the rolling car moving on verified open ground.');
+	check($car->step(1/60,$pedal,$steer,$open,$water,$brake,nitrousHeld:$boost),'The provisional approach stays driveable.');
+}
+check($driver->status==='Planning off-road route' && $car->state()['z']>150.,
+	'The driver closes distance for ten seconds while the distant route is still being checked.');
+$open->close();
 
 // Start from the real Lab action. Seed the pickup bearing so this exercise always has a mesa in the way.
 $cpu=new Session;

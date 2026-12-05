@@ -92,7 +92,7 @@ final class DriveRegion
 	}
 
 	/** Yield verified waypoints in driving order, with null yields for intermediate search work. */
-	public function drivingPath(array $start, array $end, bool $knownOnly): \Generator
+	public function drivingPath(array $start, array $end, bool $knownOnly, ?\Closure $needsGround=null): \Generator
 	{
 		if($this->level) {
 			$points=[];
@@ -137,20 +137,8 @@ final class DriveRegion
 			}
 			$bends[]=$point;
 		}
-		// Release a short piece of the first proven edge before testing distant shortcuts.
-		// Keep the optimizer free to cut the rest of the corner from the end of this stretch.
 		$line=[$bends[0]];
 		yield $bends[0];
-		if(count($bends)>2) {
-			[$x,$z]=$bends[0]; $dx=$bends[1][0]-$x; $dz=$bends[1][1]-$z;
-			$length=hypot($dx,$dz);
-			if($length>80. && $dx*($end['x']-$x)+$dz*($end['z']-$z)>0.) {
-				$px=$x+$dx*72./$length; $pz=$z+$dz*72./$length;
-				$bends[0]=[$px,$pz,$this->land->height($px,$pz)];
-				$line[]=$bends[0];
-				yield $bends[0];
-			}
-		}
 		// A long verified valley can open onto the box halfway down one of its grid edges.
 		// Keep intermediate departure points so a clear diagonal can bypass the last grid corner.
 		$points=[$bends[0]];
@@ -169,10 +157,16 @@ final class DriveRegion
 			$best=$i+1;
 			// Try the exact scoring site first, regardless of grid distance. A wall or water
 			// rejects it in the coarse pass before we spend time checking the tire tracks.
-			$j=$last;
+			$j=$last; $work=0;
 			while($j>$i+1) {
-				if((yield from $this->coarseEdge($points[$i],$points[$j]))
-					&& (yield from $this->driveEdge($points[$i],$points[$j]))) { $best=$j; break; }
+				$probe=$this->shortcut($points[$i],$points[$j]);
+				foreach($probe as $_) {
+					yield;
+					// The next grid edge is already verified. Use it when a distant
+					// shortcut would otherwise consume the car's braking distance.
+					if(++$work>=32 && $needsGround && $needsGround()) break 2;
+				}
+				if($probe->getReturn()) { $best=$j; break; }
 				$j=min($j-1,$i+8);
 			}
 			if($points[$i]!==$points[$best]) {
@@ -181,6 +175,11 @@ final class DriveRegion
 			}
 		}
 		return $line;
+	}
+
+	private function shortcut(array $a, array $b): \Generator
+	{
+		return (yield from $this->coarseEdge($a,$b)) && (yield from $this->driveEdge($a,$b));
 	}
 
 	/** A coarse flood proposes a route. Check each new span before extending the depot component. */
@@ -375,7 +374,7 @@ final class DriveRegion
 		return null;
 	}
 
-	private function coarseEdge(array $a, array $b): \Generator
+	public function coarseEdge(array $a, array $b): \Generator
 	{
 		[$x,$z,$h] = $a;
 		$dx = $b[0]-$x; $dz = $b[1]-$z;

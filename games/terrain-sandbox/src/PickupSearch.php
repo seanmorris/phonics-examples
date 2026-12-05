@@ -171,7 +171,7 @@ final class PickupSearch
 	}
 
 	/** Try the placement search's existing paths before exploring new ground for a mid-leg takeover. */
-	public function drivingPath(array $car, array $goal): \Generator
+	public function drivingPath(array $car, array $goal, ?\Closure $needsGround=null): \Generator
 	{
 		// Reuse the surveyed way home. The pickup radius lets the driver turn around
 		// off the exact endpoint, so verify both short connections on the actual ground.
@@ -187,32 +187,51 @@ final class PickupSearch
 			}
 		}
 		foreach($this->regions as $region) {
-			$path = yield from $region->drivingPath($car,$goal,true);
+			$path = yield from $region->drivingPath($car,$goal,true,$needsGround);
 			if($path !== null) { $this->lastRegion=$region; return $this->lastPath=$path; }
 		}
-		// A moving takeover may have no cached connection. Follow a short checked stretch
-		// toward the destination while the coarse search connects its far end.
+		// A mid-leg takeover can start away from the cached route. Try the ground toward the box first.
 		$from=[$car['x'],$car['z'],$this->land->height($car['x'],$car['z'])];
 		$dx=$goal['x']-$car['x']; $dz=$goal['z']-$car['z']; $range=hypot($dx,$dz);
-		$starts=[$car];
-		if($range>240. && ($dx*sin($car['yaw'])+$dz*cos($car['yaw']))>.65*$range) {
-			$x=$from[0]+96.*$dx/$range; $z=$from[1]+96.*$dz/$range;
-			$lead=[$x,$z,$this->land->height($x,$z)];
-			if(yield from $this->region(96.)->driveEdge($from,$lead)) {
-				yield $from; yield $lead;
-				array_unshift($starts,['x'=>$x,'z'=>$z,'y'=>$lead[2]]);
+		$region=$this->region(96.); $tip=$from; $start=$car;
+		$bound=$this->land->recipe()['worldSize']/2-6.;
+		$inside=max(abs($car['x']),abs($car['z']),abs($goal['x']),abs($goal['z']))<=$bound;
+		if($inside && $range>1. && $dx*sin($car['yaw'])+$dz*cos($car['yaw'])>.65*$range) {
+			// Check a car-width corridor a few lengths at a time. A moving car
+			// can follow each piece while the next is being probed.
+			for($d=36.;$d<=$range+36.;$d+=36.) {
+				$t=min(1.,$d/$range);
+				$x=$car['x']+$t*$dx; $z=$car['z']+$t*$dz;
+				$lead=[$x,$z,$this->land->height($x,$z)];
+				if(!(yield from $region->driveEdge($tip,$lead))) break;
+				if($tip===$from) yield $from;
+				yield $lead;
+				$tip=$lead; $start=['x'=>$x,'z'=>$z,'y'=>$lead[2]];
+				if($t===1.) {
+					$this->lastRegion=$region;
+					return $this->lastPath=[$from,$lead];
+				}
+				// A clear distant preview lets us keep extending the verified strip.
+				// An obvious wall or bay calls for the graph while this lead is still short.
+				if($d===180. && !(yield from $region->coarseEdge($lead,[$goal['x'],$goal['z'],$goal['y']]))) break;
 			}
 		}
-		foreach($starts as $start) {
+		foreach($tip!==$from ? [$start,$car] : [$car] as $anchor) {
+			// If the leading tip cannot be connected, retrace the verified lead to
+			// the original anchor. The rounded path must never bridge untested ground.
+			if($anchor===$car && $tip!==$from) yield $from;
 			$tried = [];
 			foreach([192.,96.,48.,16.] as $cap) {
 				$region = $this->region($cap); $key = spl_object_id($region);
 				if(isset($tried[$key])) continue;
 				$tried[$key] = true;
-				$path = yield from $region->drivingPath($start,$goal,false);
+				$path = yield from $region->drivingPath($anchor,$goal,false,$needsGround);
 				if($path !== null) {
 					$this->lastRegion=$region;
-					return $this->lastPath=$start===$car ? $path : [$from,...$path];
+					if($tip!==$from) {
+						$path=$anchor===$car ? [$from,$tip,...$path] : [$from,...$path];
+					}
+					return $this->lastPath=$path;
 				}
 			}
 		}
@@ -220,9 +239,9 @@ final class PickupSearch
 	}
 
 	/** Start each straight immediately, reserving just its end until the outgoing direction is known. */
-	private function roundedPath(array $car, array $goal): \Generator
+	private function roundedPath(array $car, array $goal, ?\Closure $needsGround=null): \Generator
 	{
-		$route=$this->drivingPath($car,$goal);
+		$route=$this->drivingPath($car,$goal,$needsGround);
 		$a=$b=null;
 		foreach($route as $c) {
 			if($c===null) { yield; continue; }
@@ -275,9 +294,9 @@ final class PickupSearch
 	}
 
 	/** Continue through the scoring site as far as the same tire-width grade and water checks permit. */
-	public function drivingLine(array $car, array $goal): \Generator
+	public function drivingLine(array $car, array $goal, ?\Closure $needsGround=null): \Generator
 	{
-		$path=yield from $this->roundedPath($car,$goal);
+		$path=yield from $this->roundedPath($car,$goal,$needsGround);
 		if(!$path) return false;
 		$end=$path[array_key_last($path)];
 		for($i=count($path)-2;$i>=0;$i--) {
