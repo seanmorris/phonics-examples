@@ -4246,6 +4246,7 @@ final class Session
 			$this->lamps->resume($p['lamps']); $this->tireDust=new TireDust;
 			if(isset($events['delivery'])) {
 				$this->delivery=DeliveryRun::resume($events['delivery'],$events['sites']);
+				$this->delivery->notice=$events['packageNotice'] ?? null;
 				if($this->delivery->match && isset($events['opponent'],$events['courierMotion']))
 					$this->delivery->match->resume($events['opponent'],$events['courierMotion'],$this->landscape,$this->water->level());
 			}
@@ -4329,6 +4330,20 @@ final class Session
 	/** Sample the checkpoint and lap readout on the live or replay simulation clock. */
 	public function checkpointReadout(?array $events = null): ?array
 	{
+		$delivery = $events === null ? $this->delivery !== null : isset($events['delivery']);
+		if($this->mode === 'car' && $delivery) {
+			$notice = $events === null ? $this->delivery->notice : ($events['packageNotice'] ?? null);
+			if($notice === null) return null;
+			$age = $this->time-$notice['at'];
+			if($age < 0. || $age >= CheckpointHud::duration(false,false)) return null;
+			$readout = ['title'=>'PACKAGE '.strtoupper($notice['kind']), 'age'=>$age];
+			if($notice['kind'] === 'delivered') {
+				$count = $events === null ? $this->delivery->delivered : $events['delivery']['delivered'];
+				$goal = $events === null ? ($this->delivery->match ? DeliveryMatch::TO_WIN : null) : ($events['delivery']['match']['goal'] ?? null);
+				$readout['progress'] = $goal === null ? (string)$count : $count.'/'.$goal;
+			}
+			return $readout;
+		}
 		$signal = $events['duelClock']['standing'] ?? '';
 		$remaining = isset($events['duelClock']['green']) ? $events['duelClock']['green'] - $this->time : null;
 		$sinceGreen = $remaining === null ? ($events['duelClock']['time'] ?? 0.) : max(0.,-$remaining);
@@ -4389,7 +4404,7 @@ final class Session
 				}
 			}
 		} else {
-			if($this->mode !== 'car' || ($events === null ? $this->delivery : ($events['delivery'] ?? null))) return null;
+			if($this->mode !== 'car') return null;
 			$split = $events === null ? $this->journeyClock?->split : ($events['journeyClock']['split'] ?? null);
 			if(!$split) return null;
 			$at = $split['at'];

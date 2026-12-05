@@ -20,6 +20,8 @@ final class DeliveryRun
 
 	public bool $carrying = false;
 	public int $delivered = 0;
+	/** Last local possession or delivery event on the simulation clock. */
+	public ?array $notice = null;
 	public ?array $depot = null;
 	private ?array $pickup = null;
 	private array $collectedSmoke = [];
@@ -169,6 +171,7 @@ final class DeliveryRun
 		}
 
 		if(self::siteEntry($from,$to,$target,$this->carrying ? self::DROP_RADIUS : self::PICKUP_RADIUS) === null) return null;
+		$this->notice = ['kind'=>$this->carrying ? 'delivered' : 'acquired','at'=>$time];
 		if($this->carrying) $this->delivered++;
 		else $this->collectedSmoke[] = [$this->pickup, (int)floor($time * self::PUFFS_PER_SECOND)];
 		$this->carrying = !$this->carrying;
@@ -206,6 +209,7 @@ final class DeliveryRun
 			if(!$this->carrying && !$match->carrying) return null;
 			$this->carrying = !$this->carrying;
 			$match->carrying = !$this->carrying;
+			$this->notice = ['kind'=>$this->carrying ? 'stolen' : 'lost','at'=>$time];
 			$message = $this->carrying ? 'You stole the box! Return to the red depot.' : 'CPU stole the box! Chase it down.';
 			return $this->carrying ? 0 : 1;
 		};
@@ -230,6 +234,7 @@ final class DeliveryRun
 			$this->carrying = $cpu === null || ($player !== null && ($player < $cpu
 				|| ($player === $cpu && ($this->delivered+$match->delivered)%2 === 0)));
 			$match->carrying = !$this->carrying;
+			if($this->carrying) $this->notice = ['kind'=>'acquired','at'=>$time];
 			$this->collectedSmoke[] = [$this->pickup,(int)floor($time*self::PUFFS_PER_SECOND)];
 			$this->pickup = null;
 			return $this->carrying ? 'You have the box. Return to the red depot!' : 'CPU has the box. Hit its car to steal it!';
@@ -238,7 +243,10 @@ final class DeliveryRun
 		$i = $this->carrying ? 0 : 1;
 		if(self::siteEntry($before[$i],$after[$i],$this->depot,self::DROP_RADIUS,$start,$end) === null) return null;
 		$this->carrying = $match->carrying = false;
-		if($i === 0) return ++$this->delivered === DeliveryMatch::TO_WIN ? 'You win the delivery match!' : 'You delivered! Finding the next box…';
+		if($i === 0) {
+			$this->notice = ['kind'=>'delivered','at'=>$time];
+			return ++$this->delivered === DeliveryMatch::TO_WIN ? 'You win the delivery match!' : 'You delivered! Finding the next box…';
+		}
 		return ++$match->delivered === DeliveryMatch::TO_WIN ? 'CPU wins the delivery match.' : 'CPU delivered. Finding the next box…';
 	}
 

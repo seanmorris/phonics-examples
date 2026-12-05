@@ -31,6 +31,7 @@ final class DemoEvents
 			'journeyClock'=>$s->journeyClock ? get_object_vars($s->journeyClock) : null,
 			'race'=>$race,'target'=>$s->navigationTarget($vehicle),
 			'sites'=>$s->delivery?->beacons($s->time) ?? [],
+			'packageNotice'=>$s->delivery?->notice,
 			'delivery'=>$s->delivery ? ['delivered'=>$s->delivery->delivered,'carrying'=>$s->delivery->carrying,'target'=>$s->delivery->target()] : null,
 			'beachBalls'=>$s->balloons->beachBalls->states(),'balloons'=>$s->balloons->targets(),'slots'=>$s->balloons->readySlots(),'shots'=>$shots,'range'=>$range,
 			'contacts'=>$s->mode === 'car' ? $s->car->dustContacts : []];
@@ -151,6 +152,8 @@ final class DemoEvents
 
 	private static function valid(string $key, mixed $v): bool
 	{
+		if($key==='packageNotice') return $v===null || (is_array($v)
+			&& in_array($v['kind'] ?? null,['acquired','stolen','lost','delivered'],true) && self::vector([$v['at'] ?? null],1));
 		if($key==='courierMotion') {
 			if($v===null) return true;
 			if(!is_string($v) || strlen($v)>200) return false;
@@ -311,11 +314,20 @@ final class DemoEvents
 		return $key==='driver' && is_bool($v);
 	}
 
-	public static function import(mixed $changes, int $samples): self
+	private static function legacyPackageEvent(array $before,array $after): ?string
+	{
+		if($after['delivered']>$before['delivered']) return 'delivered';
+		if($before['carrying'] === $after['carrying']) return null;
+		if(!$after['carrying']) return !empty($after['match']['cpuCarrying']) ? 'lost' : null;
+		return !empty($before['match']['cpuCarrying']) ? 'stolen' : 'acquired';
+	}
+
+	public static function import(mixed $changes, int $samples, ?\Closure $sampleClock=null): self
 	{
 		if(!is_array($changes) || !array_is_list($changes)) throw new \InvalidArgumentException('Invalid demo events.');
 		$events = new self;
 		$previous = 0;
+		$explicitNotices = false;
 		foreach($changes as $change) {
 			if(!is_array($change) || !array_is_list($change) || count($change)!==2 || !is_int($change[0])
 				|| $change[0]<$previous || $change[0]>=$samples || !is_string($change[1])) throw new \InvalidArgumentException('Invalid demo event order.');
@@ -324,6 +336,17 @@ final class DemoEvents
 			if(!is_array($delta)) throw new \InvalidArgumentException('Invalid demo event.');
 			foreach($delta as $key=>$value)
 				if(!self::valid((string)$key,$value)) throw new \InvalidArgumentException('Invalid demo event field.');
+			// Earlier tapes stored possession and score. Reconstruct notices on import so seeks use the same clock.
+			if(array_key_exists('packageNotice',$delta)) $explicitNotices=true;
+			if(!$explicitNotices && $sampleClock!==null && array_key_exists('delivery',$delta)) {
+				$before=$events->last['delivery'] ?? null;
+				$after=$delta['delivery'];
+				$kind=$before!==null && $after!==null ? self::legacyPackageEvent($before,$after) : null;
+				if($kind!==null || ($after===null && isset($events->last['packageNotice']))) {
+					$delta['packageNotice']=$kind===null ? null : ['kind'=>$kind,'at'=>$sampleClock($previous)];
+					$encoded=json_encode($delta,JSON_THROW_ON_ERROR);
+				}
+			}
 			// Older recordings used boarding time until they recorded an actual start-gate crossing.
 			if(isset($delta['journeyClock']['start']) && !preg_grep('~/start$~D',array_keys($delta['journeyClock']['passed']))) {
 				$delta['journeyClock']['start'] = null;

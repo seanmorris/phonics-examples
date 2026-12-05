@@ -60,6 +60,7 @@ $cross = static fn($a,$b) => $s->delivery->step($s->landscape,-10,$a,$b,$s->time
 check($cross(['y'=>20]+$from,['y'=>20]+$to) === null, 'Passing overhead leaves the box');
 check($cross($from,['recoveries'=>1]+$to) === null, 'Vehicle recovery cannot collect a box');
 check($cross($from,$to) !== null && $s->delivery->carrying && $s->navigationTarget() === $depot && $s->delivery->sites() === [$depot], 'Collecting removes only the box and points straight back to the depot');
+check($s->checkpointReadout()===['title'=>'PACKAGE ACQUIRED','age'=>0.], 'Collecting a loose box announces acquisition');
 $beacons = $s->delivery->beacons($s->time);
 check($beacons === [$depot,['kind'=>'smoke','puffs'=>36]+$pickup], 'At collection the complete plume stays at the missing box');
 $action('pause');
@@ -73,6 +74,7 @@ $site = $s->car->checkedSite($s->landscape,-10,$drop['x'],$drop['z'],0,[]);
 $s->car->spawn($site,$s->landscape,-10);
 $s->step(1/60);
 check($s->delivery->delivered === 1 && !$s->delivery->carrying, 'Drive into the drop to complete delivery');
+check($s->checkpointReadout()['title']==='PACKAGE DELIVERED' && $s->checkpointReadout()['progress']==='1', 'Open-ended runs show the completed total');
 $second = $next('pickup');
 check($s->delivery->sites() === [$depot,$second] && $second !== $pickup, 'The original depot stays marked for a different second package');
 $air = static fn(array $site, float $x, float $y, float $z) => [

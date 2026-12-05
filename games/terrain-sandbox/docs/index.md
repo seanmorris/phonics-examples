@@ -211,6 +211,8 @@ Every pickup must be at least one mile from the depot in a straight line. If the
 
 Pickups need a dry, car-width route to the depot. The search tries 630 ft links, then retries at 315 ft to catch distant bends and at a finer scale near the depot. Where the height bounds establish a dry, gentle crossing, the search can skip detailed sampling. Elsewhere it checks both tire tracks and the center every 6.6 ft. If there is no reachable cover, drive to another position to search again. Editing the terrain or changing the water level triggers a fresh route check.
 
+A prompt below the arrow tells you when you acquire, lose, steal, or deliver the package. A delivery shows your score and the match target beneath it, or your running total in an open-ended run.
+
 The smoke rises about 361 ft. The HUD shows yards to the pickup or depot and keeps a delivery count until you choose **End package run** or leave the car. Ending the run restores checkpoint navigation on a course.
 
 ## Ride the water

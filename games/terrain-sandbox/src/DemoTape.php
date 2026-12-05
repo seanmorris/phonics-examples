@@ -163,7 +163,7 @@ final class DemoTape
 			$lastWorld = (int)$world;
 			$tape->end = $t;
 		}
-		$tape->events = DemoEvents::import($data['cues'] ?? [],$tape->count());
+		$tape->events = DemoEvents::import($data['cues'] ?? [],$tape->count(),fn(int $i) => $tape->row($i)[4]);
 		return $tape;
 	}
 

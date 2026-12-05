@@ -99,9 +99,11 @@ check($run->match->status(0)['winner']==='cpu' && !$s->navigationTarget(),'No mo
 $run=$setRound($matchState(1,1,true),[$depot],[0,180,0,9.],[0,90,0]);
 for($i=0;$i<1800 && !$run->match->carrying;$i++) $s->step(1/60);
 check($run->match->carrying && !$run->carrying && $run->match->now['z']>170.,'CPU hunts the human and steals on contact.');
+check($s->checkpointReadout()['title']==='PACKAGE LOST','The local carrier sees the theft immediately.');
 $record = new DemoEvents;
 check($record->capture($s,$s->car->state(),0,100000),'Record the live theft.');
 $events=DemoEvents::import($record->export(),1)->at(0,$s->time,'car');
+check($s->checkpointReadout($events)===$s->checkpointReadout(),'The theft notice survives a recording round trip.');
 $restored=DeliveryRun::resume($events['delivery'],$events['sites']);
 $restored->match->resume($events['opponent'],$events['courierMotion'],$land,-10.);
 check($restored->match->carrying && $restored->match->delivered===1 && abs($restored->match->now['speed']-$run->match->now['speed'])<.001,'Replay restores the carrier, rival velocity and score.');
@@ -111,10 +113,32 @@ check($restored->match->contact->motion()[3]===1,'Taking control in a collision 
 $run=$setRound($matchState(2,2,false,true),[$depot],[0,78,0,30.],[0,87,0,3.]);
 for($i=0;$i<120 && !$run->carrying;$i++) $s->step(1/60);
 check($run->carrying && !$run->match->carrying && $s->navigationTarget()===$depot,'The player can win back the same box.');
+check($s->checkpointReadout()['title']==='PACKAGE STOLEN','Taking the rival’s box replaces the lost prompt.');
 $place($s->car,0.,15.,M_PI,30.);
 for($i=0;$i<40 && $run->delivered<3;$i++) $s->step(1/60);
 check($run->delivered===3 && $run->match->delivered===2 && $s->message==='You win the delivery match!','Only the carrier scores, and three ends the match.');
 
+$win=$s->checkpointReadout();
+check($win['title']==='PACKAGE DELIVERED' && $win['progress']==='3/3','The winning delivery still displays the player’s score.');
+$act('pause'); $s->step(5.);
+check($s->checkpointReadout()===$win,'Pausing holds the delivery message and its wipe.');
+$act('pause');
+for($i=0;$i<=240;$i++) $s->step(1/60);
+check($s->checkpointReadout()===null,'A completed match clears its announcement.');
+
+// A saved run can begin mid-delivery or seek over either direction of a steal.
+$states=[$matchState(0,0),$matchState(0,0,true),$matchState(0,0,false,true),$matchState(0,0,true),$matchState(1,0)];
+$cues=[];
+foreach($states as $i=>$state) {
+	$state['match']+=['goal'=>DeliveryMatch::TO_WIN,'winner'=>null];
+	$cues[]=[$i,json_encode(['delivery'=>$state])];
+}
+$legacy=DemoEvents::import($cues,count($cues),static fn(int $i)=>$i*10.);
+foreach([4=>'delivered',1=>'acquired',3=>'stolen',2=>'lost'] as $i=>$kind) {
+	$frame=$legacy->at($i,$i*10.+1.,'car');
+	check($frame['packageNotice']['kind']===$kind && (float)$frame['packageNotice']['at']===$i*10.,'Legacy seeking recovers the event and its original time.');
+}
+check(!isset($legacy->at(0,0.,'car')['packageNotice']),'Starting a run has no possession prompt.');
 // Off-center impacts exercise the thief's roll, pitch and yaw assist for either seat.
 $impact = static function(?int $thief) use ($place,$land): array {
 	$a=new Car; $b=new Car; $pair=new CarContact;

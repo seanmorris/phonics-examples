@@ -753,7 +753,7 @@ $engine->start(
 			$carrying = $sample === null ? $session->delivery->carrying : $events['delivery']['carrying'];
 			$clock = ['score'=>$score.':'.$deliveryMatch['cpuScore'],'standing'=>match($deliveryMatch['winner']) {
 				'player'=>'YOU WIN', 'cpu'=>'CPU WINS',
-				default=>$carrying ? 'RETURN TO DEPOT' : ($deliveryMatch['cpuCarrying'] ? 'STEAL THE PACKAGE' : 'FIRST TO 3'),
+				default=>$carrying ? 'RETURN TO DEPOT' : ($deliveryMatch['cpuCarrying'] ? 'STEAL THE PACKAGE' : 'FIRST TO '.$deliveryMatch['goal']),
 			}];
 		}
 		$split = $session->checkpointReadout($sample === null ? null : $events);
@@ -946,6 +946,7 @@ $engine->start(
 			if($split !== null)
 				$status['checkpointAnnouncement'] = $split['title']
 					. (isset($split['numeral']) ? ' '.$split['numeral'] : '')
+					. (isset($split['progress']) ? ' '.$split['progress'] : '')
 					. (isset($split['seconds']) ? ' '.CheckpointHud::clock($split['seconds']) : '')
 					. (isset($split['place']) ? ' '.$split['place'].CheckpointHud::suffix($split['place']) : '')
 					. (isset($split['caption']) ? ' '.$split['caption'] : '');

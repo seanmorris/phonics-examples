@@ -2492,7 +2492,11 @@ export function activate({module, canvas, session, services})
 			updateRace(race, state, finishTimer !== null);
 			const label = state.checkpointAnnouncement ?? '';
 
-			if(label !== announcement.textContent) announcement.textContent = label;
+			if(label !== announcement.textContent)
+			{
+				announcement.textContent = label;
+				frame.classList.toggle('has-package-notice', label.startsWith('PACKAGE '));
+			}
 		}
 	});
 
@@ -4144,6 +4148,8 @@ function markup(journeyMarkup, grassMarkup)
 		.terrain-panel[open]~.terrain-hud{max-width:calc(100% - var(--lab-width) - 48px)}
 	}
 	.terrain-control-hints{position:absolute;top:12px;left:12px;display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px;box-sizing:border-box;max-width:min(max(235px,36%),calc(100% - 24px));padding:6px 9px;font-size:15px;background:#102822d9;border-radius:6px;color:#edf4ee;pointer-events:none}
+	.has-package-notice .terrain-control-hints{max-width:min(max(235px,36%),calc(50% - clamp(124px,27cqh,250px) - 18px))}
+	@container terrain-view (max-width:560px){.has-package-notice .terrain-control-hints{visibility:hidden}}
 	.terrain-control-hints>span{max-width:100%}
 	.terrain-hint-button{display:inline-block;vertical-align:middle;background-image:var(--hint-buttons);background-repeat:no-repeat}
 	@keyframes terrain-finish-pulse{50%{opacity:.4}}

@@ -11,7 +11,7 @@ final class CheckpointHud
 	private array $font, $texture = [], $vao = [], $buffer = [];
 	private int $instances = 0, $timerInstances = 0, $rightInset = 0, $width = 0, $height = 0;
 	private ?float $seconds = -1.;
-	private ?int $numeral = null;
+	private int|string|null $number = null;
 	private string $title = '';
 	private string $caption = '';
 	private ?int $place = null;
@@ -208,13 +208,13 @@ GLSL);
 	{
 		glBindVertexArray($this->vao[self::SPLIT]);
 		$seconds = isset($split['seconds']) ? (float)$split['seconds'] : null;
-		$numeral = $split['numeral'] ?? null;
+		$number = $split['numeral'] ?? $split['progress'] ?? null;
 		$go = $split['title'] === 'GO!';
 		$word = $go || $split['title'] === 'YOU WIN';
-		if($this->seconds !== $seconds || $this->numeral !== $numeral || $this->title !== $split['title']
+		if($this->seconds !== $seconds || $this->number !== $number || $this->title !== $split['title']
 			|| $this->caption !== ($split['caption'] ?? '') || $this->place !== ($split['place'] ?? null)) {
 			$width = $this->width; $height = $this->height;
-			$this->title = $split['title']; $this->seconds = $seconds; $this->numeral = $numeral;
+			$this->title = $split['title']; $this->seconds = $seconds; $this->number = $number;
 			$this->caption = $split['caption'] ?? '';
 			$this->place = $split['place'] ?? null;
 			// The countdown occupies the arrow's position so the start banner stays readable below it.
@@ -225,8 +225,8 @@ GLSL);
 			$bytes = $word ? '' : $this->line($this->title,$y,$titleHeight,0);
 			// GO! takes the digit's place. The win message takes the place of the whole finish readout.
 			if($this->title !== 'YOU WIN') $y += $titleHeight+$gap;
-			if($word || $numeral !== null || $seconds !== null) {
-				$value = $seconds !== null ? self::clock($seconds) : ($word ? $this->title : (string)$numeral);
+			if($word || $number !== null || $seconds !== null) {
+				$value = $seconds !== null ? self::clock($seconds) : ($word ? $this->title : (string)$number);
 				$bytes .= $this->line($value,$y,$clockHeight,1);
 				$y += $clockHeight+$gap;
 			}
@@ -246,8 +246,8 @@ GLSL);
 			$beat = min(4,(int)floor(max(0.,$age-.24)/.16));
 			glUniform4f($this->program->location('checkpointPhase'),1.,
 				$reducedMotion ? 1. : min(1.,$age/self::CLOCK_WIPE), $reducedMotion || $beat%2===0 ? 1. : 0.,1.);
-		} elseif($numeral !== null) {
-			$first = $numeral === 3;
+		} elseif(isset($split['numeral'])) {
+			$first = $number === 3;
 			glUniform4f($this->program->location('checkpointPhase'),
 				$reducedMotion || !$first ? 1. : min(1.,$age/self::LABEL_WIPE),
 				$reducedMotion ? 1. : max(0.,min(1.,($age-($first ? self::CLOCK_START : 0.))/self::CLOCK_WIPE)),1.,1.);

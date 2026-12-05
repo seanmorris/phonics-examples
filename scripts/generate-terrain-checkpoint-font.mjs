@@ -8,9 +8,10 @@ const rows = [];
 let x = padding, y = padding, rowHeight = 0;
 
 // Keep both sizes in one texture so the HUD can draw every letter and digit in one batch.
-const labels = 'CHECKPOINTFINISH LAP#0123456789 READY GO POS OF YOU WIN CPU WINS TIE DNF stndrh';
+const labels
+	= 'CHECKPOINTFINISH LAP#0123456789 READY GO POS OF YOU WIN CPU WINS TIE DNF stndrh PACKAGE ACQUIRED LOST STOLEN DELIVERED';
 
-for(const [name, letters] of [['small', labels], ['font', '0123456789:.GO!YOU WIN']])
+for(const [name, letters] of [['small', labels], ['font', '0123456789:.GO!YOU WIN/']])
 {
 	const file = 'cruisin-php-menu-' + name;
 	const font = JSON.parse(await readFile(new URL(file + '.json', root)));
@@ -19,7 +20,15 @@ for(const [name, letters] of [['small', labels], ['font', '0123456789:.GO!YOU WI
 
 	for(const char of new Set(letters))
 	{
-		const g = font.chars.find(g => g.id === char.codePointAt(0));
+		let g = font.chars.find(g => g.id === char.codePointAt(0));
+		let source = sheet;
+
+		if(char === '/' && !g)
+		{
+			// The original face lacks the slash. Use the matching glyph from the extended Cruisin' sheet.
+			source = PNG.sync.read(await readFile(new URL('./assets/terrain-checkpoint-slash.png', import.meta.url)));
+			g = {x: 0, y: 0, width: source.width, height: source.height, xoffset: 2, yoffset: 7, xadvance: 48};
+		}
 
 		if(x + g.width + padding > width)
 		{
@@ -29,7 +38,7 @@ for(const [name, letters] of [['small', labels], ['font', '0123456789:.GO!YOU WI
 		}
 
 		glyphs[name][char] = [x, y, g.width, g.height, g.xoffset, g.yoffset, g.xadvance];
-		rows.push({sheet, g, x, y});
+		rows.push({sheet: source, g, x, y});
 		rowHeight = Math.max(rowHeight, g.height);
 		x += g.width + 2 * padding;
 	}
