@@ -10,6 +10,7 @@ final class DeliveryDriver
 	use DriverControls;
 
 	private const SPACING = 6., TOP_SPEED = 56., BRAKING = 6.;
+	private const FLIGHT_SAMPLES = 12;
 	private ?\Generator $survey = null;
 	private ?array $goal = null;
 	private array $line = [], $runout = [];
@@ -18,6 +19,7 @@ final class DeliveryDriver
 	private bool $backing = false, $boosting = false;
 	private ?\Generator $turnCheck = null;
 	private array $lastTurnCheck = [];
+	private ?array $lastSlideExit = null;
 	public string $status = 'Waiting for a package';
 
 	/** Publish speed-profiled ground as the route search yields each verified span. */
@@ -28,7 +30,7 @@ final class DeliveryDriver
 		foreach($path as $point) {
 			if($point===null) { yield; continue; }
 			if($previous===null) { $previous=$point; continue; }
-			[$x,$z]=$previous; $previous=$point;
+			[$x,$z]=$previous; $exit=$previous['exit'] ?? null; $previous=$point;
 			$dx=$point[0]-$x; $dz=$point[1]-$z; $length=hypot($dx,$dz);
 			if($length<.02) continue;
 			$pieces=(int)ceil($length/self::SPACING);
@@ -37,22 +39,25 @@ final class DeliveryDriver
 				$px=$x+$dx*$i/$pieces; $pz=$z+$dz*$i/$pieces;
 				$height=$land->height($px,$pz);
 				$bank=abs($land->height($px+1.1*$right,$pz+1.1*$back)-$land->height($px-1.1*$right,$pz-1.1*$back))/2.2;
-				$samples[]=[$px,$pz,$height,$bank];
-				// Four samples beyond a crest establish the landing grade. Until then it is the braking frontier.
-				if(isset($samples[$next+4])) $this->publishStation($samples,$next++);
+				$samples[]=[$px,$pz,$height,$bank,$exit];
+				// Release the first stretch promptly, then look far enough ahead to check a landing and its runout.
+				if(isset($samples[$next+($next<8 ? 4 : self::FLIGHT_SAMPLES+2)])) $this->publishStation($samples,$next++);
 				yield;
 			}
 		}
 		if($previous===null || !$path->getReturn()) return false;
-		$samples[]=[...$previous,0.];
-		while($next<count($samples)) $this->publishStation($samples,$next++);
+		$samples[]=[$previous[0],$previous[1],$previous[2],0.,null];
+		while($next<count($samples)) {
+			$this->publishStation($samples,$next++);
+			yield;
+		}
 		return true;
 	}
 
 	/** Propagate each new speed restriction backwards only as far as it affects the approach. */
 	private function publishStation(array $samples, int $i): void
 	{
-		[$x,$z,$height,$bank]=$samples[$i]; $last=count($samples)-1;
+		[$x,$z,$height,$bank,$exit]=$samples[$i]; $last=count($samples)-1;
 		$squared=$i===$last ? 0. : self::TOP_SPEED**2;
 		$station=0.;
 		if($i>0) {
@@ -69,17 +74,64 @@ final class DeliveryDriver
 				$landingGrade=($lh-$height)/max(.02,hypot($lx-$x,$lz-$z));
 				$open=$bend<.004 && $bank<.12 && abs($landingGrade-$leaving)<.07;
 				$vertical=$crest>=0. ? $crest/($open ? 10.5 : 5.) : -$crest/15.;
-				$lateral=max(3.,7.-9.*$bank);
+				$lateral=max(3.,($exit===null ? 7. : 9.8)-12.*$bank);
 				$squared=min($squared,1./max(1.e-8,$bend/$lateral+$vertical));
+				if($crest>0. && $bank<.12 && $bend<.004 && $squared<(self::TOP_SPEED-2.)**2) {
+					$fast=min(self::TOP_SPEED,sqrt($lateral/max(.0001,$bend)),1.5*sqrt($squared));
+					$mid=.5*($fast+sqrt($squared));
+					// The car may still be accelerating at takeoff. Check a shorter hop as well.
+					if($this->canLand($samples,$i,$rising,$mid,$back)) {
+						$squared=$this->canLand($samples,$i,$rising,$fast,$back) ? $fast**2 : $mid**2;
+					}
+				}
 			}
 		}
 		$this->line[]=[$x,$z,sqrt($squared),$station];
+		if($exit!==null) $this->line[$i]['exit']=$exit;
 		for($j=$i-1;$j>=0;$j--) {
 			$span=$this->line[$j+1][3]-$this->line[$j][3];
 			$squared+=2.*self::BRAKING*$span;
 			if($this->line[$j][2]**2 <= $squared) break;
 			$this->line[$j][2]=sqrt($squared);
 		}
+	}
+
+	/** Project an unsteered ballistic flight down the sampled corridor and check touchdown and runout. */
+	private function canLand(array $samples, int $i, float $grade, float $speed, float $back): bool
+	{
+		[$x,$z,$h]=$samples[$i]; [$ax,$az]=$samples[$i-1];
+		$dx=($x-$ax)/$back; $dz=($z-$az)/$back;
+		$horizontal=$speed/sqrt(1.+$grade**2);
+		$drop=Session::DRIVING_GRAVITY/($horizontal*$horizontal);
+		$previous=0.; $previousHeight=$h; $previousClearance=0.;
+		$last=min(count($samples)-2,$i+self::FLIGHT_SAMPLES);
+		for($j=$i+1;$j<=$last;$j++) {
+			[$px,$pz,$ground,$bank]=$samples[$j];
+			$along=($px-$x)*$dx+($pz-$z)*$dz;
+			if($bank>.12 || $along<=$previous || abs(($px-$x)*$dz-($pz-$z)*$dx)>1.25) return false;
+			$clearance=$h+$grade*$along-.5*$drop*$along*$along-$ground;
+			if($clearance<=0.) {
+				$slope=($ground-$previousHeight)/($along-$previous);
+				[$nx,$nz,$nh,$nextBank]=$samples[$j+1];
+				$runout=($nh-$ground)/max(.02,hypot($nx-$px,$nz-$pz));
+				// Solve for contact within this interval. Using the far sample overstates the impact.
+				$relativeGrade=$grade-$drop*$previous-$slope;
+				$impact=$horizontal*sqrt($relativeGrade**2+2.*$drop*$previousClearance);
+				// A light touchdown can ride over a small ripple on the way onto the flat.
+				$smooth=abs($runout-$slope)<.065;
+				if(!$smooth && $impact<2.5 && abs($runout-$slope)<.15 && isset($samples[$j+2])) {
+					[$fx,$fz,$fh,$farBank]=$samples[$j+2];
+					$farGrade=($fh-$nh)/max(.02,hypot($fx-$nx,$fz-$nz));
+					$smooth=$farBank<.12 && abs($farGrade)<.12 && abs($farGrade-$runout)<.10
+						&& ($fx-$nx)*$dx+($fz-$nz)*$dz>0. && abs(($fx-$x)*$dz-($fz-$z)*$dx)<1.5;
+				}
+				return $smooth && $nextBank<.12 && abs($slope)<.14 && abs($runout)<.14 && $impact<5.2
+					&& ($nx-$px)*$dx+($nz-$pz)*$dz>0.
+					&& abs(($nx-$x)*$dz-($nz-$z)*$dx)<1.5;
+			}
+			$previous=$along; $previousHeight=$ground; $previousClearance=$clearance;
+		}
+		return false;
 	}
 
 	/** Keep driving through a scored site while the next survey starts from a point ahead of the car. */
@@ -91,7 +143,7 @@ final class DeliveryDriver
 			$this->runoutAt=0;
 		}
 		$this->goal=$target; $this->at=0; $this->line=[]; $this->survey=null;
-		$this->resetSlide(); $this->backing=false; $this->turnSide=0;
+		$this->resetSlide(); $this->lastSlideExit=null; $this->backing=false; $this->turnSide=0;
 		$this->turnCheck=null; $this->lastTurnCheck=[];
 		if($target===null) {
 			$this->status='Waiting for a package';
@@ -208,22 +260,42 @@ final class DeliveryDriver
 		$catch=$speed>10. && abs($car['drift'])>($wasBoosting ? .028 : .065)
 			&& abs($noseError)<.16 && abs($noseError)+.02<abs($error);
 		// The bottle pulls the velocity toward the front wheels. Unwind the steering on a slide exit.
-		if($traction && $charged && $catch && $speed+Car::BOOST_ACCEL*$dt<min($limit,$boostLimit)) {
+		if(!$this->slideSide && $traction && $charged && $catch && $speed+Car::BOOST_ACCEL*$dt<min($limit,$boostLimit)) {
 			$this->resetSlide();
 			$this->boosting=true;
 			return [0.,0.,false,true];
 		}
 
 		// Set up a short handbrake drift only where both the entry and exit have lateral room.
-		$room=$traction && $speed>=24. && $best<4. && $cursor<$exit && $exit<$last
+		$room=$traction && $speed>=13. && $best<9. && $cursor<$exit && $exit<$last
 			&& $this->slideRoom($line,$land,$region->water,$cursor) && $this->slideRoom($line,$land,$region->water,$exit);
 		$outgoing=$error;
-		if($room) {
-			[$ax,$az]=$line[$exit]; [$bx,$bz]=$line[$exit+1];
-			$outgoing+=max(-.30,min(.30,.70*self::angle(atan2($bx-$ax,$bz-$az)-$bearing)));
+		$bend=$line[$exit]['exit'] ?? $line[$cursor]['exit'] ?? null;
+		if($room && $bend!==null) {
+			// One committed slide toward the exit tangent; ordinary grip carries the wide entry.
+			$outgoing=self::angle($bend[2]-($car['yaw']-$car['drift']));
+			$nearExit=hypot($bend[0]-$x,$bend[1]-$z)<max(17.,1.55*$speed);
+			$room=$this->slideSide || $this->catchingSlide || ($nearExit && $this->lastSlideExit!==$bend);
 		}
-		$slide=$this->slideControls($car,$dt,$steer,$error,$outgoing,min($limit,$boostLimit),$room);
-		if($slide!==null && !$slide[3]) return $slide;
+		elseif($room) {
+			[$ax,$az]=$line[$exit]; [$bx,$bz]=$line[$exit+1];
+			$heading=atan2($bx-$ax,$bz-$az);
+			[$sx,$sz]=$line[$cursor]; [$nx,$nz]=$line[$cursor+1];
+			$room=abs(self::angle($heading-atan2($nx-$sx,$nz-$sz)))>.08;
+			$outgoing+=max(-.30,min(.30,.70*self::angle($heading-$bearing)));
+		}
+		$slide=$this->slideControls($car,$dt,$steer,$error,$outgoing,min($limit,$boostLimit),$room,13.,4.6);
+		if($slide!==null) {
+			if(!$slide[3]) {
+				if($slide[2] && $bend!==null) $this->lastSlideExit=$bend;
+				return $slide;
+			}
+			if($traction && $charged && $speed+Car::BOOST_ACCEL*$dt<min($limit,$boostLimit)+1.5
+				&& abs(self::angle($outgoing-$car['drift']))<abs($outgoing)) {
+				$this->boosting=true;
+				return [0.,.35*$steer,false,true];
+			}
+		}
 
 		$this->boosting=$traction && $charged && abs($error)<.16 && abs($noseError)<.16 && abs($steer)<.35
 			&& min($limit,$boostLimit)-$speed>($wasBoosting ? 2.5 : 6.);

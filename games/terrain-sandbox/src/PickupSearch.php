@@ -15,6 +15,7 @@ final class PickupSearch
 	private float $range;
 	private float $plateauRise;
 	private const GOLDEN_ANGLE = 2.39996323;
+	private const MAX_CORNER_TRIM = 42.;
 	private array $recent = [];
 	private array $observer = [], $sightLines = [];
 
@@ -218,10 +219,65 @@ final class PickupSearch
 		return null;
 	}
 
+	/** Start each straight immediately, reserving just its end until the outgoing direction is known. */
+	private function roundedPath(array $car, array $goal): \Generator
+	{
+		$route=$this->drivingPath($car,$goal);
+		$a=$b=null;
+		foreach($route as $c) {
+			if($c===null) { yield; continue; }
+			if($b===null) { yield $c; $b=$c; continue; }
+			$dx=$c[0]-$b[0]; $dz=$c[1]-$b[1]; $length=hypot($dx,$dz);
+			if($length<.02) continue;
+			if($a!==null) {
+				$arc=yield from $this->cornerArc($a,$b,$c);
+				foreach($arc as $point) yield $point;
+			}
+			// Both neighboring corners can reserve at most 40% of the same straight.
+			$reserve=min(self::MAX_CORNER_TRIM,.4*$length)/$length;
+			$x=$c[0]-$dx*$reserve; $z=$c[1]-$dz*$reserve;
+			yield [$x,$z,$this->land->height($x,$z)];
+			$a=$b; $b=$c;
+		}
+		if($b!==null) yield $b;
+		return $route->getReturn();
+	}
+
+	/** Round a grid bend only if the inside route passes the same tire-width tests as the original. */
+	private function cornerArc(array $a, array $b, array $c): \Generator
+	{
+		$ix=$b[0]-$a[0]; $iz=$b[1]-$a[1]; $in=hypot($ix,$iz);
+		$ox=$c[0]-$b[0]; $oz=$c[1]-$b[1]; $out=hypot($ox,$oz);
+		$ix/=$in; $iz/=$in; $ox/=$out; $oz/=$out;
+		$turn=atan2($ix*$oz-$iz*$ox,$ix*$ox+$iz*$oz);
+		if(abs($turn)<.08 || abs($turn)>2.45) return [$b];
+		$tangent=tan(.5*abs($turn)); $cut=min(.4*$in,.4*$out,self::MAX_CORNER_TRIM,40.*$tangent);
+		$side=$turn<=>0.; $grid=$this->region(96.);
+		// If the open line cuts a bank, try a tighter arc nearer the surveyed vertex.
+		for(;$cut>=3.;$cut*=.5) {
+			$radius=$cut/$tangent; $pieces=(int)ceil(abs($turn)*$radius/6.);
+			$x=$b[0]-$ix*$cut; $z=$b[1]-$iz*$cut;
+			$arc=[[$x,$z,$this->land->height($x,$z)]];
+			for($j=1;$j<=$pieces;$j++) {
+				$angle=$j*$turn/$pieces;
+				$along=$side*$radius*sin($angle); $across=$side*$radius*(1.-cos($angle));
+				$px=$x+$ix*$along-$iz*$across; $pz=$z+$iz*$along+$ix*$across;
+				$point=[$px,$pz,$this->land->height($px,$pz)];
+				if(!(yield from $grid->driveEdge($arc[$j-1],$point))) continue 2;
+				$arc[]=$point;
+				yield;
+			}
+			$exit=[$b[0]+$ox*$cut,$b[1]+$oz*$cut,atan2($ox,$oz)];
+			for($i=0;$i<$pieces;$i++) $arc[$i]['exit']=$exit;
+			return $arc;
+		}
+		return [$b];
+	}
+
 	/** Continue through the scoring site as far as the same tire-width grade and water checks permit. */
 	public function drivingLine(array $car, array $goal): \Generator
 	{
-		$path=yield from $this->drivingPath($car,$goal);
+		$path=yield from $this->roundedPath($car,$goal);
 		if(!$path) return false;
 		$end=$path[array_key_last($path)];
 		for($i=count($path)-2;$i>=0;$i--) {

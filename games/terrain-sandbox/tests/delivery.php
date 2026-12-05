@@ -344,6 +344,51 @@ $crestRun = static function(float $rise): array {
 check($gentleSpeed>100.*Car::MPS_PER_MPH && $sharpSpeed<.8*$gentleSpeed && max($gentleOffset,$sharpOffset)<2.
 	&& $cliffOffset>85.,'The preview of the slope and landing determines whether to carry speed, slow down or go around.');
 
+// Drive the real controls and suspension through a turn or crest. Measure the maneuver before scoring.
+$driveLeg=static function(Landscape $land, float $water, float $goalX, float $goalZ): array {
+	$home=['x'=>0.,'z'=>-576.,'y'=>$land->height(0.,-576.),'kind'=>'drop'];
+	$goal=['x'=>$goalX,'z'=>$goalZ,'y'=>$land->height($goalX,$goalZ),'kind'=>'pickup'];
+	$car=new Car; $car->spawn($car->checkedSite($land,$water,0.,-576.,0.,[]),$land,$water);
+	$driver=new DeliveryDriver; $map=new PickupSearch($land,$water,$home);
+	$lastSlide=-1000; $caught=false; $flew=false; $landed=false; $apex=0.;
+	for($i=0;$i<6000;$i++) {
+		$p=$car->state();
+		check(!$p['recoveries'] && !in_array($p['motion'],['tumbling','overturned'],true),'The delivery car stays upright.');
+		if(hypot($p['x']-$goalX,$p['z']-$goalZ)<6.) break;
+		if(abs($p['z'])<6.) $apex=max($apex,$p['speed']);
+		if(abs($p['z'])<80. && $p['motion']==='airborne') $flew=true;
+		if($flew && $p['wheelContacts']>=3 && abs($p['z'])<100.) $landed=true;
+		[$pedal,$wheel,$brake,$boost]=$driver->controls($map,$land,$p,$goal);
+		if($brake && $p['speed']>10. && abs($wheel)>.1 && $p['drift']*$goalX>0.) $lastSlide=$i;
+		if($boost && !$brake && $i-$lastSlide<30 && abs($p['drift'])>.02) $caught=true;
+		check($car->step(1/60,$pedal,$wheel,$land,$water,$brake,nitrousHeld:$boost),'The off-road line stays dry.');
+	}
+	check($i<6000,'The driver completes the leg.');
+	$land->close();
+	return [$caught,$apex,$landed];
+};
+foreach([-1,1] as $side) {
+	// The flooded inside of the L forces a turn. A dry shoulder gives a handbrake slide room to finish.
+	$land=new Landscape(['worldSize'=>4096,'spacing'=>2,'heightScale'=>0,'detailAmplitude'=>0]);
+	foreach([[[0,4,-606],[0,4,0]],[[0,4,0],[$side*810,4,0]]] as $points)
+		$land->queue(['type'=>'road','points'=>$points,'width'=>46,'shoulder'=>2]);
+	$land->commit();
+	[$caught]=$driveLeg($land,1.,$side*710.,0.);
+	check($caught,'The CPU initiates the slide into the turn, releases the handbrake and spends nitrous to catch it.');
+}
+$apex=[];
+foreach([0.,.23] as $bank) {
+	$land=new Landscape(['worldSize'=>4096,'spacing'=>2,'heightScale'=>0,'detailAmplitude'=>0]);
+	$land->queue(['type'=>'road','width'=>16,'shoulder'=>2,
+		'points'=>[[0,0,-310],[0,0,-110],[0,.4,-57],[0,6.2,-8],[0,7.2,0],[0,7.2,12],[0,7.2,90],[0,7.2,430]],
+		'banks'=>[0,0,0,0,$bank,$bank,$bank,0]]);
+	$land->commit();
+	[, $speed,$landed]=$driveLeg($land,-6.,0.,384.);
+	if($bank===0.) check($landed,'The driver takes air and regains tire contact on the level landing.');
+	$apex[]=$speed;
+}
+check($apex[0]>60.*Car::MPS_PER_MPH && $apex[0]>1.25*$apex[1], 'The same launch permits more speed when the landing is flat.');
+
 // Near cruising speed, the only reason to spend nitrous here is to catch a slide in the exit direction.
 $flat=new Landscape(['worldSize'=>8192,'heightScale'=>0,'detailAmplitude'=>0]);
 $home=['x'=>0.,'z'=>0.,'y'=>0.,'kind'=>'drop'];

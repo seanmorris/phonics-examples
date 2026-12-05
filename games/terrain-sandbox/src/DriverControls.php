@@ -29,12 +29,13 @@ trait DriverControls
 	}
 
 	/** Rotate the body toward the outgoing line, then use the bottle while the tires still have sideslip. */
-	private function slideControls(array $car,float $dt,float $steer,float $error,float $outgoing,float $limit,bool $room): ?array
+	private function slideControls(array $car,float $dt,float $steer,float $error,float $outgoing,float $limit,bool $room,
+		float $entrySpeed=24., float $entryLoad=7.): ?array
 	{
 		$speed=$car['speed']; $slip=$car['drift'];
 		$side=$error <=> 0.;
 		$this->slideTime=max(0.,$this->slideTime-$dt);
-		if(!$room || $speed<24. || abs($error)>.80 || $speed>$limit+8.) {
+		if(!$room || $speed<$entrySpeed || abs($error)>.80 || $speed>$limit+8.) {
 			if($this->slideSide) $this->slideTime=.30;
 			$this->slideSide=0; $this->catchingSlide=false;
 			return null;
@@ -47,7 +48,7 @@ trait DriverControls
 		// Begin a pulse only when steering alone would ask the tires for substantial lateral acceleration.
 		if(!$this->slideSide && $this->slideTime<=0. && abs($error)>.04 && $outgoing*$side>.075
 			&& $steer*$side<0. && $car['nitrous']>.065
-			&& $speed*$speed*tan(abs($steer)*Car::steeringLimit($speed))/Car::WHEELBASE>7.) {
+			&& $speed*$speed*tan(abs($steer)*Car::steeringLimit($speed))/Car::WHEELBASE>$entryLoad) {
 			$this->slideSide=$side; $this->slideTime=.5;
 		}
 		if(!$this->slideSide) return null;
