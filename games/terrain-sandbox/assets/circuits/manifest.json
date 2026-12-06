@@ -1,12 +1,13 @@
 {
   "circuits": [
     {"file": "canyon.json.gz", "name": "Canyon", "rivals": [{"car": "srt-viper"}, {"car": "mclaren-f1"}, {"car": "jaguar-xj220"}]},
+    {"file": "karst-bay.json.gz", "name": "Karst Bay", "rivals": [{"car": "supra-a80", "paint": "#1b6fa8"}]},
     {"file": "limestone.json.gz", "name": "Limestone", "rivals": [{"car": "jaguar-xj220", "paint": "#1e6b4a"}, {"car": "mustang-gt"}]},
     {"file": "arctic-meltwater.json.gz", "name": "Arctic Meltwater", "rivals": [{"car": "mclaren-f1", "paint": "#d9e4ea", "tint": "#0c1a24"}, {"car": "supra-a80", "paint": "#1b6fa8"}]},
     {"file": "red-mesas.json.gz", "name": "Red Mesas", "rivals": [{"car": "mustang-gt"}, {"car": "srt-viper", "paint": "#d8b26a"}, {"car": "testarossa", "paint": "#16181c"}]},
     {"file": "salt-pans.json.gz", "name": "Salt Pans", "rivals": [{"car": "supra-a80", "paint": "#f2f0e6"}, {"car": "mclaren-f1"}, {"car": "srt-viper"}, {"car": "jaguar-xj220", "paint": "#16181c"}]},
-    {"file": "cinder-highlands.json.gz", "name": "Cinder Highlands", "rivals": [{"car": "testarossa", "paint": "#16181c"}, {"car": "mclaren-f1", "paint": "#b3182a"}, {"car": "mustang-gt", "paint": "#c9a227"}]},
     {"file": "river-valley.json.gz", "name": "River Valley", "rivals": [{"car": "srt-viper", "paint": "#c9a227"}, {"car": "jaguar-xj220"}]},
+    {"file": "cinder-highlands.json.gz", "name": "Cinder Highlands", "rivals": [{"car": "testarossa", "paint": "#16181c"}, {"car": "mclaren-f1", "paint": "#b3182a"}, {"car": "mustang-gt", "paint": "#c9a227"}]},
     {"file": "wooded-foothills.json.gz", "name": "Wooded Foothills", "rivals": [{"car": "mustang-gt", "paint": "#234d2c"}]},
     {"file": "chalk-headlands.json.gz", "name": "Chalk Headlands", "rivals": [{"car": "jaguar-xj220"}, {"car": "supra-a80", "paint": "#f2f0e6"}]},
     {"file": "high-desert-steppe.json.gz", "name": "High Desert Steppe", "rivals": [{"car": "mclaren-f1"}]},
@@ -14,7 +15,6 @@
     {"file": "terrace-farms.json.gz", "name": "Terrace Farms", "rivals": [{"car": "testarossa", "paint": "#e8e4d8"}]},
     {"file": "heather-moor.json.gz", "name": "Heather Moor", "rivals": [{"car": "jaguar-xj220", "paint": "#6a4a82"}, {"car": "srt-viper"}, {"car": "mustang-gt", "paint": "#234d2c"}]},
     {"file": "autumn-folds.json.gz", "name": "Autumn Folds", "rivals": [{"car": "mustang-gt", "paint": "#c2571a"}, {"car": "mclaren-f1", "paint": "#16181c"}, {"car": "supra-a80"}]},
-    {"file": "mountain-ridges.json.gz", "name": "Mountain Ridges", "rivals": [{"car": "mclaren-f1", "paint": "#b3182a", "tint": "#101418"}, {"car": "jaguar-xj220"}]},
-    {"file": "karst-bay.json.gz", "name": "Karst Bay", "rivals": [{"car": "supra-a80", "paint": "#1b6fa8"}]}
+    {"file": "mountain-ridges.json.gz", "name": "Mountain Ridges", "rivals": [{"car": "mclaren-f1", "paint": "#b3182a", "tint": "#101418"}, {"car": "jaguar-xj220"}]}
   ]
 }
