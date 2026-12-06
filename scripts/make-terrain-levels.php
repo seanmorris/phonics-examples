@@ -220,7 +220,7 @@ $journeys = [
 			'C' => [75 => ['coverage' => 30, 'wind' => 17]],
 			'D' => [80 => ['coverage' => 12, 'wind' => 14]],
 			'E' => [80 => ['coverage' => 34, 'wind' => 16]],
-			'F' => [85 => ['coverage' => 24, 'wind' => 25, 'blowSand' => 28]],
+			'F' => [85 => ['coverage' => 24, 'wind' => 25, 'blowSand' => 12]],
 		],
 	],
 ];
