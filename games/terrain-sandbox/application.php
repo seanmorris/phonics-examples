@@ -628,6 +628,18 @@ $engine->start(
 		// paving, the scene must take up the new land, so the loading screen is drawn over the world's frames below.
 		if($frontMenu->covers())
 		{
+			// Nothing behind the menu is heard either: the engine of a demo that was left, or of the car before it.
+			if($lastSound !== [0,0,0])
+			{
+				$carSound(...CarEngineSound::controls(0,0,0));
+				$lastSound = [0,0,0];
+			}
+			// A demo that has stopped lets go of its world and graphics now, not when the menu next uncovers.
+			if($playback && $liveSession->demo->playhead === null)
+			{
+				$playback->close();
+				$playback = null;
+			}
 			$engine->device->resize($width, $height);
 			try { $frontMenu->render($width, $height, $reducedMotion); }
 			catch(\Throwable $error)
