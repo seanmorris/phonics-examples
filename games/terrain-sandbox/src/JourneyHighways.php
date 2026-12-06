@@ -109,6 +109,22 @@ final class JourneyHighways
 		return ($this->generated[$active] ?? null)===$active->revision() ? null : $active;
 	}
 
+	/** Distances beyond this window's boundary on the actual onward pavement, by exit and landing. */
+	public function signEndpoints(string $id, Landscape $land): array
+	{
+		$ends=$this->network->endpoints[$id];
+		foreach($this->network->nodes[$id]['exits'] as $slot=>$child) {
+			$source=$this->customSource($child,$id,$land);
+			$window=$this->windows[$child] ?? null;
+			if($source===null) $tails=$this->prepared[$child]['junctions'] ?? (($window['source'] ?? null)===null ? ($window['junctions'] ?? []) : []);
+			elseif($window && $window['source']?->get()===$source && $window['revision']===$source->revision())
+				$tails=$window['junctions'];
+			else continue;
+			if($tails) $ends['onwardJunctions'][$slot+1]=$tails;
+		}
+		return $ends;
+	}
+
 	/** Build each stage before boarding. Keep its editable splines, not its terrain or tire samples. */
 	public function prepare(Landscape $departure,?array $departureViews,callable $stage,callable $report): \Generator
 	{
@@ -125,9 +141,10 @@ final class JourneyHighways
 						$roads[]=gzdeflate(json_encode($road,JSON_PRESERVE_ZERO_FRACTION|JSON_THROW_ON_ERROR),1);
 						yield;
 					}
+					$junctions=$this->windows[$id]['junctions'] ?? [];
 					$stops=$this->windows[$id]['checkpoints'] ?? JourneySigns::checkpointList(
-						yield from JourneySigns::layout($land,$this->network->endpoints[$id],true));
-					$this->prepared[$id]=['roads'=>$roads,'views'=>$views,'checkpoints'=>$stops];
+						yield from JourneySigns::layout($land,$this->network->endpoints[$id],true,$junctions));
+					$this->prepared[$id]=['roads'=>$roads,'views'=>$views,'checkpoints'=>$stops,'junctions'=>$junctions];
 				}
 				if($first) { $departureViews=$views; $this->generated[$departure]=$departure->revision(); }
 			} finally { if(!$first) $land->close(); }
@@ -198,6 +215,12 @@ final class JourneyHighways
 			$land->commit();
 			$this->generated[$land]=$land->revision();
 			$checkpoints=$this->prepared[$id]['checkpoints'];
+			if(!isset($this->prepared[$id]['junctions'])) {
+				// Older packaged surveys only stored stops. Measure their continuation once.
+				$junctions=[];
+				yield from JourneySigns::layout($land,$this->network->endpoints[$id],true,$junctions);
+				$this->prepared[$id]['junctions']=$junctions;
+			}
 			return $this->prepared[$id]['views'];
 		}
 		$r=$land->recipe();
@@ -256,8 +279,9 @@ final class JourneyHighways
 		unset($view);
 		if(!$custom) $this->generated[$land]=$land->revision();
 		unset($this->windows[$id]);
-		$checkpoints=JourneySigns::checkpointList(yield from JourneySigns::layout($land,$this->network->endpoints[$id],true));
-		$this->windows[$id]=['roads'=>$land->roadRecords(),'checkpoints'=>$checkpoints,'source'=>$custom ? \WeakReference::create($custom) : null,'revision'=>$custom?->revision()];
+		$junctions=[];
+		$checkpoints=JourneySigns::checkpointList(yield from JourneySigns::layout($land,$this->network->endpoints[$id],true,$junctions));
+		$this->windows[$id]=['roads'=>$land->roadRecords(),'checkpoints'=>$checkpoints,'junctions'=>$junctions,'source'=>$custom ? \WeakReference::create($custom) : null,'revision'=>$custom?->revision()];
 		if(count($this->windows)>6) unset($this->windows[array_key_first($this->windows)]);
 		return $base['views'];
 	}

@@ -843,7 +843,7 @@ final class Session
 
 	public function journeySquare(): ?string { return $this->square; }
 	public function journeyViewpoints(): array { return $this->journeyViews; }
-	public function journeyEndpoints(): ?array { return $this->network?->endpoints[$this->square] ?? null; }
+	public function journeyEndpoints(): ?array { return $this->square===null ? null : $this->driveHighways?->signEndpoints($this->square,$this->landscape); }
 	public function preparedJourneyRoads(string $stage,?array &$checkpoints=null): ?array
 	{
 		if($this->nextSquare!==$stage || !$this->onwardReady) return null;
@@ -2646,7 +2646,7 @@ final class Session
 						$this->preparedViews=yield from $highways->build($next,$stage,from:$this->square,active:$this->landscape);
 						if($checkpoint!==null) {
 							$signs=new JourneySigns;
-							yield from $signs->prepare($next,$this->network->endpoints[$stage]);
+							yield from $signs->prepare($next,$highways->signEndpoints($stage,$next));
 							$pose=$signs->approach($checkpoint);
 							$highWater=$next->recipe()['waterLevel']+$this->water->heightRange()[1]-$this->water->level();
 							if(!$pose || !$this->car->checkedSite($next,$highWater,$pose[0],$pose[1],$pose[2],[]))
@@ -3319,7 +3319,7 @@ final class Session
 						yield from $this->roadEditor->prepareCatalog($next);
 					}
 					$signs = new JourneySigns;
-					yield from $signs->prepare($next, $this->network->endpoints[$child]);
+					yield from $signs->prepare($next, $highways->signEndpoints($child,$next));
 					$this->onwardSigns=$signs;
 					$this->onwardReady=$next;
 				} finally {

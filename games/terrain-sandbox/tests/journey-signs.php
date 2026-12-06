@@ -46,6 +46,12 @@ foreach(['start','finish'] as $kind) {
 	expectSign(isset($label['front']) && isset($label['back'])===($kind==='finish'),'The finish has a printed face on both sides.');
 	foreach($label as $uv) expectSign($uv[0]<$uv[1],'The lettering reads left to right on every printed face.');
 }
+foreach(['junction','stage','finishLine'] as $panel) {
+	$corners=array_slice($mesh['corners'],...$ranges[$panel]);
+	$tags=array_map(static fn($i)=>$mesh['vertices'][$i]['tag'],$corners);
+	expectSign(count(array_keys($tags,10,true))===6 && max($tags)===10,
+		'The mileage row is printed on the two front-face triangles with no overlaid glyph polygons.');
+}
 unset($mesh);
 
 $leaf=['start'=>false,'finishes'=>[0]];

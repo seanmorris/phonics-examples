@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace TerrainSandbox;
 
-use TerrainPhonics\{Edits,Landscape};
+use TerrainPhonics\Landscape;
 
 /** Advance warnings on the drivable spline. An instance follows one road between junctions, or one closed lap. */
 final class RoadWarnings
@@ -510,9 +510,10 @@ final class RoadWarnings
 	private function shoulder(float $at,int $travel,array $roads,int $symbol=0,array $turnPosts=[]): ?array
 	{
 		$p=$this->pose($at); [$x,,$z]=$p['position']; [$tx,$tz]=$p['heading']; $tx*=$travel; $tz*=$travel;
+		$halfFace=$symbol===0 ? 1.325 : self::FACE_WIDTH/2.;
 		foreach([1,-1] as $side) {
-			$offset=$side*($p['width']/2.+2.5); $sx=$x-$tz*$offset; $sz=$z+$tx*$offset;
-			if(($turnPosts && !self::clearFooting($sx,$sz,$symbol,$turnPosts)) || Edits::onRoad($sx,$sz,$roads)) continue;
+			$offset=$side*($p['width']/2.+max(2.5,$halfFace+.35)); $sx=$x-$tz*$offset; $sz=$z+$tx*$offset;
+			if(($turnPosts && !self::clearFooting($sx,$sz,$symbol,$turnPosts)) || !CurveSigns::clearOfPavement($roads,$sx,$sz,$halfFace)) continue;
 			return [$sx,$sz,$tx,$tz];
 		}
 		return null;

@@ -97,7 +97,7 @@ foreach([[RoadWarnings::CURVE,55,0],[RoadWarnings::HAIRPIN,160,0],[RoadWarnings:
 		$track=warningCourse($second ? [[$mirror*$first,18.],[$mirror*$second,150.]] : [[$mirror*$first,150.]]);
 		$signs=warnings($track,$kind);
 		check(count($signs)===1,'One forward-facing diamond warns of the approach to a bend or pair of bends.');
-		$forward=array_values(array_filter($signs,static fn($s)=>abs($s[0]+8.5)<.1 && abs($s[1]+RoadWarnings::LEAD)<6.1));
+		$forward=array_values(array_filter($signs,static fn($s)=>abs($s[0]+9.)<.1 && abs($s[1]+RoadWarnings::LEAD)<6.1));
 		check(count($forward)===1 && $forward[0][4]===$mirror*$kind,'The first turn controls mirroring on the right shoulder 400 feet before the bend.');
 		$track->close();
 	}
@@ -165,9 +165,30 @@ check(count(warnings($tightLap,RoadWarnings::CURVE))===1,'A continuous run of li
 $tightLap->close();
 $race=warningCourse(array_fill(0,4,[90,420.]),true);
 $diamonds=warnings($race,RoadWarnings::CURVE);
-check(count($diamonds)===4 && count(array_filter($diamonds,static fn($s)=>abs($s[0]+8.5)<.1 && abs($s[1]+RoadWarnings::LEAD)<7.))===1,
+check(count($diamonds)===4 && count(array_filter($diamonds,static fn($s)=>abs($s[0]+9.)<.1 && abs($s[1]+RoadWarnings::LEAD)<7.))===1,
 	'A closed circuit signs every corner in the driving direction, including across the lap seam.');
 $race->close();
+
+// Intertwined arms can cover the outside chevrons, or graze a diamond whose post is still on grass.
+$weave=new Landscape(['worldSize'=>1024]);
+$weave->queue(bend(60.,1)); $weave->commit();
+$original=sites($weave); [$x,$z,$tx,$tz]=$original[intdiv(count($original),2)];
+$weave->queue(pavement([$x-12*$tx,0.,$z-12*$tz],[$x+12*$tx,0.,$z+12*$tz])); $weave->commit();
+$visible=sites($weave);
+check(count($visible)>0 && count($visible)<count($original),'Omit the chevrons swallowed by the crossing arm and keep the clear stretch.');
+foreach($visible as [$x,$z,$tx,$tz])
+	for($d=-1.92;$d<=1.93;$d+=.24)
+		check(!\TerrainPhonics\Edits::onRoad($x-$tz*$d,$z+$tx*$d,$weave->roads()),'The whole chevron clears both roads.');
+$weave->close();
+
+$grazing=warningCourse([[75.,220.]]);
+[$x,$z,$tx,$tz]=warnings($grazing,RoadWarnings::CURVE)[0];
+// A narrow parallel arm clips the diamond's edge without covering its footing.
+$grazing->queue(['width'=>4.]+pavement([$x-3.5,0.,$z-40.],[$x-3.5,0.,$z+40.])); $grazing->commit();
+check(!\TerrainPhonics\Edits::onRoad($x,$z,$grazing->roads()) && \TerrainPhonics\Edits::onRoad($x-2.65,$z,$grazing->roads()),'The original footing clears the joining road but its face overlaps.');
+$warning=warnings($grazing,RoadWarnings::CURVE);
+check(count($warning)===1 && $warning[0][0]>0.,'Use the clear shoulder across from the overlapping arm.');
+$grazing->close();
 
 $merge=new Landscape(['worldSize'=>1024]);
 foreach([[[-95.,0.,-450.],[0.,0.,0.]],[[95.,0.,-450.],[0.,0.,0.]],[[0.,0.,0.],[0.,0.,450.]]] as [$a,$b])

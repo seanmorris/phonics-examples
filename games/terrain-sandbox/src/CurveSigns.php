@@ -16,12 +16,12 @@ final class CurveSigns
 	public static function sites(Landscape $land): \Generator
 	{
 		$run = []; $side = 0; $angle = 0.; $last = null; $width = null;
-		foreach($land->roads() as $road) {
-			if($road['material'] !== 'road') continue;
+		$roads=array_filter($land->roads(),static fn($road)=>$road['material']==='road');
+		foreach($roads as $road) {
 			$samples = $road['_road']['samples'];
 			$first = $samples[0];
 			if($last !== null && ($width !== $road['width'] || hypot($last[0]-$first[0],$last[2]-$first[2]) > .01)) {
-				yield from self::row($run,$angle,$side);
+				yield from self::row($run,$angle,$side,$roads);
 				$run = []; $angle = 0.; $side = 0;
 			}
 			$width = $road['width'];
@@ -33,7 +33,7 @@ final class CurveSigns
 				$turn = atan2($a[3]*$b[4]-$a[4]*$b[3], $a[3]*$b[3]+$a[4]*$b[4]);
 				$next = abs($turn)*self::MAX_RADIUS >= $length ? ($turn > 0 ? 1 : -1) : 0;
 				if($next !== $side) {
-					yield from self::row($run,$angle,$side);
+					yield from self::row($run,$angle,$side,$roads);
 					$run = []; $angle = 0.; $side = $next;
 				}
 				if($side === 0) continue;
@@ -46,11 +46,11 @@ final class CurveSigns
 			}
 			$last = $samples[array_key_last($samples)];
 		}
-		yield from self::row($run,$angle,$side);
+		yield from self::row($run,$angle,$side,$roads);
 	}
 
 	/** Measure spacing on the outside shoulder, which travels farther around a turn than the centerline. */
-	private static function row(array $run, float $angle, int $side): \Generator
+	private static function row(array $run, float $angle, int $side,array $roads): \Generator
 	{
 		if($angle < self::MIN_TURN || count($run) < 2) return;
 		$length = $run[array_key_last($run)][4];
@@ -68,7 +68,33 @@ final class CurveSigns
 			$tx = $atx+($btx-$atx)*$t; $tz = $atz+($btz-$atz)*$t;
 			$norm = hypot($tx,$tz);
 			if($norm < 1e-8) continue;
-			yield [$x,$z,$tx/$norm,$tz/$norm,$side];
+			// Keep the row on the outside of the bend. Leave a gap where another arm crosses it.
+			yield self::clearOfPavement($roads,$x,$z,1.92) ? [$x,$z,$tx/$norm,$tz/$norm,$side] : null;
 		}
+	}
+
+	/** The disk enclosing the sign face must clear every paved ribbon, including round road ends. */
+	public static function clearOfPavement(array $roads,float $x,float $z,float $halfFace): bool
+	{
+		foreach($roads as $road) {
+			$g=$road['_road'];
+			[$west,$north,$east,$south]=$g['bounds'];
+			if($x+$halfFace<$west || $x-$halfFace>$east || $z+$halfFace<$north || $z-$halfFace>$south) continue;
+			$cell=$g['gridSize']; $reach=$g['half']+$halfFace;
+			// The grid indexes segment starts within one cell. Include adjoining buckets for narrow roads.
+			$step=min($road['stationSpacing'] ?? 4.,$road['width']/4.);
+			$pad=max(0.,$reach+$step-$cell);
+			for($ix=(int)floor(($x-$pad)/$cell);$ix<=floor(($x+$pad)/$cell);$ix++)
+			for($iz=(int)floor(($z-$pad)/$cell);$iz<=floor(($z+$pad)/$cell);$iz++) {
+				foreach($g['grid']["$ix,$iz"] ?? [] as $i) {
+					[$ax,,$az]=$g['samples'][$i];
+					[$bx,,$bz]=$g['samples'][$i+1] ?? $g['samples'][$i];
+					$dx=$bx-$ax; $dz=$bz-$az;
+					$t=max(0.,min(1.,(($x-$ax)*$dx+($z-$az)*$dz)/max(1.e-12,$dx*$dx+$dz*$dz)));
+					if(($x-$ax-$t*$dx)**2+($z-$az-$t*$dz)**2 <= $reach*$reach) return false;
+				}
+			}
+		}
+		return true;
 	}
 }

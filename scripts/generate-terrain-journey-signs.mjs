@@ -12,7 +12,7 @@ const font = {loadSystemFonts:false,fontFiles:[fileURLToPath(new URL('HWYGOTH.TT
 const width=1024, height=1000, atlas=Buffer.alloc(width*height*4);
 const glyphs={}, ranges={}, mounts={}, vertices=[], indices=[];
 const greenScale=2, panelBottom=4.85;
-const tag={frame:1, post:2, base:3, foot:4, face:5, hardware:6, gateLabel:7, gateCheck:8, balloon:9, digit:16};
+const tag={frame:1, post:2, base:3, foot:4, face:5, hardware:6, gateLabel:7, gateCheck:8, balloon:9, mileage:10};
 
 function render(svg,fit) {
 	return new Resvg(svg,{font,fitTo:fit ? {mode:'width',value:fit} : {mode:'original'}}).render();
@@ -82,16 +82,16 @@ function quad(corners,normal,rect,part) {
 	const [a,b,c,d]=corners.map((p,i)=>vertex(p,normal,uv[i],part));
 	indices.push(a,b,c,a,c,d);
 }
-function panel(rect,mid,bottom,w,z=-.56,normalZ=-1) {
+function panel(rect,mid,bottom,w,z=-.56,normalZ=-1,part=tag.face) {
 	const h=w*rect[3]/rect[2];
 	// Left and right are as seen by a driver facing this side of the gantry.
 	const left=mid+normalZ*w/2, right=mid-normalZ*w/2;
-	quad([[left,bottom,z],[right,bottom,z],[right,bottom+h,z],[left,bottom+h,z]],[0,0,normalZ],rect,tag.face);
+	quad([[left,bottom,z],[right,bottom,z],[right,bottom+h,z],[left,bottom+h,z]],[0,0,normalZ],rect,part);
 }
-function gantryPanel(rect,mid,w,fitWidth) {
+function gantryPanel(rect,mid,w,fitWidth,part=tag.face) {
 	const originalHeight=w*rect[3]/rect[2], rearHeight=.90*originalHeight;
 	const width=w*greenScale, height=originalHeight*greenScale, center=mid*greenScale;
-	panel(rect,center,panelBottom,width);
+	panel(rect,center,panelBottom,width,-.56,-1,part);
 	panel(wrongWay,center,panelBottom+(height-rearHeight)/2,rearHeight*wrongWay[2]/wrongWay[3],.56,1);
 	return {fitWidth,span:2*Math.abs(center)+width,top:panelBottom+height,lift:(height-originalHeight)/2};
 }
@@ -120,9 +120,7 @@ for(let i=0;i<gate.readUInt32LE(4);i+=3) {
 
 function mileageMesh(rect) {
 	indices.push(...bracket);
-	mounts.mile=gantryPanel(rect,0,10.5,10.5);
-	// One quad per printed token. The instance supplies the number and singular/plural unit.
-	for(let i=0;i<8;i++) quad([[0,0,-.575],[1,0,-.575],[1,1,-.575],[0,1,-.575]],[0,0,-1],[0,0,1,1],tag.digit+i);
+	mounts.mile=gantryPanel(rect,0,10.5,10.5,tag.mileage);
 }
 range('junction',()=>mileageMesh(junction));
 range('stage',()=>mileageMesh(stage));

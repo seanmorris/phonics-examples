@@ -5,6 +5,8 @@ $package = getenv('PHONICS_TERRAIN_ROOT') ?: dirname(__DIR__, 3) . '/packages/te
 require_once $package . '/autoload.php';
 require_once dirname(__DIR__) . '/autoload.php';
 
+use TerrainPhonics\Landscape;
+use TerrainSandbox\JourneySigns;
 use TerrainSandbox\MenuLaunch;
 use TerrainSandbox\MenuLevels;
 use TerrainSandbox\MenuRelief;
@@ -123,8 +125,25 @@ foreach($levels['journeys'] as $level)
 				check($row['state']['azimuth'] === $climate->initial['azimuth'] && $row['state']['elevation'] === $climate->initial['elevation'],
 					"The sun keeps its bearing and height through $square");
 		}
-		foreach(['B', 'C'] as $exit)
+		$survey=new JourneySigns;
+		iterator_count($survey->prepare($session->landscape,$session->journeyEndpoints()));
+		foreach(['B', 'C'] as $slot=>$exit)
+		{
 			check($highways->completedRoads($exit, 'A', $session->landscape) !== null, 'Both forks reuse their packaged roads on approach');
+			$next=new Landscape($highways->recipe($exit));
+			iterator_count($highways->build($next,$exit));
+			$signs=new JourneySigns;
+			iterator_count($signs->prepare($next,$highways->signEndpoints($exit,$next)));
+			$marks=static fn($sites,$square)=>array_values(array_filter($sites,static fn($s)=>$s['kind']==='mile' && $s['square']===$square));
+			$before=$marks($survey->sites,$slot+1); $after=$marks($signs->sites,0);
+			check(count($before)===3 && count($after)===3,"All three signs are present on approach to $exit and after the handoff");
+			foreach($before as $i=>$sign) {
+				check($sign['caption']==='junction' && $after[$i]['caption']==='junction'
+					&& abs($sign['remaining']-$after[$i]['remaining'])<.15,
+					"Both windows measure the full road to the junction in $exit at quarter ".($i+1));
+			}
+			$next->close();
+		}
 	}
 	$session->close();
 }

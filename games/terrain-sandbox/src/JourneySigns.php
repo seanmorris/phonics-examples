@@ -58,7 +58,7 @@ final class JourneySigns
 	}
 
 	/** Signed panels are scenery. Yield during long road scans so rebuilding a window can share the frame budget. */
-	public static function layout(Landscape $land,?array $endpoints=null,bool $timingOnly=false): \Generator
+	public static function layout(Landscape $land,?array $endpoints=null,bool $timingOnly=false,?array &$junctionsBeyondEdge=null): \Generator
 	{
 		$recipe=$land->recipe(); $join=$recipe['join'] ?? null;
 		if(!$join && $endpoints===null) return yield from RoadWarnings::wrongWaySigns($land);
@@ -151,6 +151,19 @@ final class JourneySigns
 				// disconnected fragments of a hidden road do not get their own set of quarter marks.
 				if(max(abs($first[0]-$cx),abs($first[2]-$cz))<$half-.1
 					|| (abs($last[0]-($cx+$half))>.1 && !JourneyRoad::atTurnaround($last[0],$cx+$half))) continue;
+				$edge=end($ranges)[1];
+				// A parent's east edge and the child's translated landing are the same pavement.
+				// Match each landing by its lateral position within the named square, in millimeters.
+				$landing=(int)round(($last[2]-$cz)*1000.);
+				$beyond=null;
+				if(abs($last[0]-($cx+$half))<.1) {
+					$beyond=$endpoints['onwardJunctions'][$square][$landing] ?? null;
+					if($square===0 && $junctionsBeyondEdge!==null) foreach($junctions as $junction) {
+						if($junction+.001<$edge) continue;
+						$junctionsBeyondEdge[$landing]=max(0.,$junction-$edge);
+						break;
+					}
+				}
 				$total=0.;
 				foreach($ranges as [$from,$to]) $total+=$to-$from;
 				foreach([1,2,3] as $quarter) {
@@ -160,7 +173,7 @@ final class JourneySigns
 						if($offset<=$to-$from) break;
 						$offset-=$to-$from;
 					}
-					$station=$from+$offset; $goal=end($ranges)[1]; $caption='stage';
+					$station=$from+$offset; $goal=$edge+($beyond ?? 0.); $caption=$beyond===null ? 'stage' : 'junction';
 					// The journey's last landscape counts down to the finish line and says so.
 					if(isset($finishAt[$square])) { $goal=$finishAt[$square]; $caption='finishLine'; }
 					foreach($junctions as $junction) if($junction>$station) {
