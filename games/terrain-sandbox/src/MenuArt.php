@@ -27,9 +27,9 @@ final class MenuArt
 	public const RED = 0, NAVY = 1, PLUM = 2, CLEAR = 3;
 	/**
 	 * Shapes: a triangle, a pair of chevrons, a ten-segment slider, a disk, a key cap, a direction pad and a
-	 * controller's four face buttons with one lit.
+	 * controller's four face buttons with one lit, and a plain rectangle.
 	 */
-	public const TRIANGLE = 0, CHEVRONS = 1, SLIDER = 2, DISK = 3, KEY = 4, PAD = 5, FACE = 6;
+	public const TRIANGLE = 0, CHEVRONS = 1, SLIDER = 2, DISK = 3, KEY = 4, PAD = 5, FACE = 6, RECTANGLE = 7;
 
 	private const QUAD = <<<'GLSL'
 #version 300 es
@@ -255,7 +255,7 @@ GLSL;
 	private int $quadCount = 0;
 	/** Page pixels to clip space: scale X and Y, then offset X and Y. */
 	private array $view = [0., 0., 0., 0.];
-	private float $scale = 1., $time = 0.;
+	private float $scale = 1., $time = 0., $veil = 0.;
 	private array $canvas = [1, 1];
 	public readonly int $art;
 
@@ -334,6 +334,7 @@ GLSL;
 		$left = ($width - self::WIDTH * $this->scale) / 2; $top = ($height - self::HEIGHT * $this->scale) / 2;
 		$this->view = [2 * $this->scale / $width, -2 * $this->scale / $height, 2 * $left / $width - 1, 1 - 2 * $top / $height];
 		$this->time = $time;
+		$this->veil = 0.;
 		$this->boxes = $this->shapes = [];
 		$this->quads = '';
 		$this->quadCount = 0;
@@ -349,12 +350,7 @@ GLSL;
 	 */
 	public function backdrop(float $wash, float $side): void
 	{
-		[$width, $height] = $this->canvas;
-		glViewport(0, 0, $width, $height);
-		glDisable(GL_DEPTH_TEST);
-		glDisable(GL_CULL_FACE);
-		glEnable(GL_BLEND);
-		glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		[$width, $height] = $this->prepare();
 		// The art covers the canvas whatever its shape. The page keeps its 16:9 frame inside it.
 		$w = $width / $this->scale; $h = $height / $this->scale;
 		$cover = max($w / self::WIDTH, $h / self::HEIGHT);
@@ -371,6 +367,22 @@ GLSL;
 		glBindTexture(GL_TEXTURE_2D, $this->textures[0]);
 		glBindVertexArray($this->vao[0]);
 		glDrawArrays(GL_TRIANGLES, 0, 6);
+	}
+
+	/**
+	 * Set the whole canvas as the target, blending premultiplied colors without depth.
+	 * @return array{int, int} The canvas's width and height in pixels.
+	 */
+	private function prepare(): array
+	{
+		[$width, $height] = $this->canvas;
+		glViewport(0, 0, $width, $height);
+		glDisable(GL_DEPTH_TEST);
+		glDisable(GL_CULL_FACE);
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+
+		return [$width, $height];
 	}
 
 	/**
@@ -454,21 +466,39 @@ GLSL;
 	}
 
 	/**
-	 * Queue the logo or the PRESS START prompt from the title overlay.
-	 * @param string $name 'logo' or 'start'.
+	 * Queue a picture from the atlas: the logo or the PRESS START prompt from the title overlay, or the SEAN MORRIS
+	 * card and its glint.
+	 * @param string $name 'logo', 'start', 'sean' or 'seanGlint'.
 	 * @param float $x Left edge in page pixels.
 	 * @param float $y Top edge.
 	 * @param float $w Width; the height follows the picture's shape.
+	 * @param array{float, float} $span The part of its width to draw, as fractions from its left edge.
 	 * @return float The height it is drawn at.
 	 */
-	public function picture(string $name, float $x, float $y, float $w, float $alpha = 1.): float
+	public function picture(string $name, float $x, float $y, float $w, float $alpha = 1., array $span = [0., 1.]): float
 	{
 		$rect = $this->atlas['images'][$name];
 		$h = $w * $rect[3] / $rect[2];
-		$this->quad($x, $y, $w, $h, $rect, [$alpha, $alpha, $alpha, $alpha]);
+		[$from, $to] = [max(0., $span[0]), min(1., $span[1])];
+		if($to > $from) $this->quad($x + $from * $w, $y, ($to - $from) * $w, $h,
+			[$rect[0] + $from * $rect[2], $rect[1], ($to - $from) * $rect[2], $rect[3]], [$alpha, $alpha, $alpha, $alpha]);
 
 		return $h;
 	}
+
+	/** Fill the canvas with black instead of the title art, as behind the SEAN MORRIS card. */
+	public function blank(): void
+	{
+		$this->prepare();
+		glClearColor(0., 0., 0., 1.);
+		glClear(GL_COLOR_BUFFER_BIT);
+	}
+
+	/**
+	 * Darken the whole canvas over everything else drawn this frame, as the title fades in from black.
+	 * @param float $alpha 0 leaves the frame as drawn, 1 covers it in black.
+	 */
+	public function veil(float $alpha): void { $this->veil = max(0., min(1., $alpha)); }
 
 	/** Where the title overlay holds a picture, as [left, top, width, height] fractions of the overlay. */
 	public function overlayRect(string $name): array
@@ -563,6 +593,23 @@ GLSL;
 			glBindBuffer(GL_ARRAY_BUFFER, $this->buffer[0]);
 			glBufferData(GL_ARRAY_BUFFER, strlen($this->quads), $this->quads, GL_DYNAMIC_DRAW);
 			glDrawArrays(GL_TRIANGLES, 0, 6 * $this->quadCount);
+		}
+
+		if($this->veil > 0)
+		{
+			// One black rectangle over the whole canvas.
+			$p = $this->shape;
+			$p->use();
+			glBindVertexArray($this->vao[0]);
+			$half = [$this->canvas[0] / $this->scale / 2 + 8, $this->canvas[1] / $this->scale / 2 + 8];
+			glUniform4f($p->location('uView'), ...$this->view);
+			glUniform4f($p->location('uRect'), self::WIDTH / 2, self::HEIGHT / 2, ...$half);
+			glUniform2f($p->location('uCenter'), self::WIDTH / 2, self::HEIGHT / 2);
+			glUniform2f($p->location('uHalf'), ...$half);
+			glUniform1i($p->location('uKind'), self::RECTANGLE);
+			glUniform4f($p->location('uOptions'), 1., 0., .75 / $this->scale, $this->veil);
+			glUniform3f($p->location('uColor'), 0., 0., 0.);
+			glDrawArrays(GL_TRIANGLES, 0, 6);
 		}
 
 		glBindVertexArray(0);

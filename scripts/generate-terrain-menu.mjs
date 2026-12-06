@@ -47,6 +47,13 @@ const overlay = PNG.sync.read(await readFile(new URL('menu/title-overlay.png', a
 for(const [name, [left, top, w, h]] of Object.entries({logo: [90, 15, 1025, 357], start: [570, 850, 530, 76]}))
 	images[name] = [...place(overlay, [left, top], w, h), w, h, left, top];
 
+// The SEAN MORRIS card from moving-boxes-2 (app/intro/LogoSplash.js), rendered from its HTML and CSS at five times
+// its 512 by 288 screen: the shown logo above the glint that sweeps it first. Only the lettering ships, not its font.
+const logo = PNG.sync.read(await readFile(new URL('menu/sean-morris.png', assets)));
+
+for(const [name, top] of Object.entries({sean: 0, seanGlint: logo.height / 2}))
+	images[name] = [...place(logo, [0, top], logo.width, logo.height / 2), logo.width, logo.height / 2, 0, top];
+
 const height = y + rowHeight + padding;
 const pixels = Buffer.alloc(width * height * 4);
 

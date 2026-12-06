@@ -5,7 +5,7 @@ namespace TerrainSandbox;
 use Phonics\Engine;
 
 /**
- * The front menu: the title, then Single Player, Multiplayer or the Landscape Lab. Single Player chooses a circuit
+ * The front menu: the SEAN MORRIS card, the title, then Single Player, Multiplayer or the Landscape Lab. Single Player chooses a circuit
  * or a journey, then a car and a track, and starts the race. Multiplayer opens the race lobby.
  *
  * It covers the canvas while it shows. Up and down move between rows, left and right change a row's value, and a
@@ -47,6 +47,13 @@ final class FrontMenu
 	private const HEAD = 34., INSET = 7.;
 	/** Frames of the world drawn behind the loading screen after the cars are placed, so the land is there when it lifts. */
 	private const SETTLE = 24;
+	/**
+	 * The SEAN MORRIS card's timeline in seconds, as moving-boxes-2's LogoSplash runs it: black, then a glint sweeps
+	 * across the name, then the name shows until the card ends and the title fades in from black.
+	 */
+	private const SWEEP = .5, SHOWN = 1.25, CARD = 5., DAWN = .75;
+	/** Where the card's lettering sits on the page: moving-boxes-2's 512 by 288 screen, scaled to this one. */
+	private const SEAN = ['x' => 158.75 * 2.5, 'y' => 94. * 2.5, 'w' => 194.484375 * 2.5];
 	/** Whether the menu covers the canvas. */
 	public bool $shown = false;
 	/** Paint colors the player chose, by car ID, as VehicleModel::paint() returns them. */
@@ -55,7 +62,7 @@ final class FrontMenu
 	public array $glass = [];
 	private string $screen = 'title', $event = 'circuit', $message = '', $announced = '', $theme = 'keyboard';
 	private int $focus = 0, $car = 0, $track = 0, $route = 0, $laps = 2, $rival = 1;
-	private float $clock = 0., $entered = 0., $flash = -10., $wash = 0., $side = 0.;
+	private float $clock = 0., $entered = 0., $flash = -10., $wash = 0., $side = 0., $dawn = -10.;
 	private bool $reduced = false;
 	/** When each selector last changed and which way, for its arrow's nudge. */
 	private array $nudge = [];
@@ -108,9 +115,9 @@ final class FrontMenu
 
 	/**
 	 * Show the menu over the canvas and freeze the world behind it.
-	 * @param string $screen 'title' when the game opens, 'main' when coming back from a race.
+	 * @param string $screen 'logo' when the game opens, 'main' when coming back from a race.
 	 */
-	public function open(Session $session, string $screen = 'title'): void
+	public function open(Session $session, string $screen = 'logo'): void
 	{
 		$this->shown = true;
 		$this->launch = null;
@@ -214,6 +221,7 @@ final class FrontMenu
 
 	private function confirm(Session $session): void
 	{
+		if($this->screen === 'logo') { $this->dawn(); return; }
 		if($this->screen === 'title') { $this->go('main'); return; }
 		$row = $this->rows()[$this->focus] ?? null;
 
@@ -270,6 +278,13 @@ final class FrontMenu
 		}
 	}
 
+	/** Leave the SEAN MORRIS card for the title, which fades in from black. */
+	private function dawn(): void
+	{
+		$this->go('title');
+		$this->dawn = $this->clock;
+	}
+
 	private function back(): void
 	{
 		$from = $this->screen;
@@ -287,7 +302,9 @@ final class FrontMenu
 	public function update(Engine $engine, Session $session, float $elapsed, array $pad = []): bool
 	{
 		if(!$this->shown) return false;
-		$dt = min(.25, max(0., $elapsed));
+		// The card plays while the game starts, when frames can be slow or stall. Its clock steps a fifteenth of a
+		// second at most, so a long frame slows the glint instead of skipping it.
+		$dt = min($this->screen === 'logo' ? 1 / 15 : .25, max(0., $elapsed));
 		$this->clock += $dt;
 		$frame = $engine->input->uiFrame(false, true);
 		$this->theme = (string)($frame['theme'] ?? 'keyboard');
@@ -318,13 +335,17 @@ final class FrontMenu
 		// A race agreed in the lobby starts without the menu.
 		if($session->trial !== null) { $session->paused = false; $this->hide(); return true; }
 
-		if(!in_array($this->screen,['lobby','delivery'],true)) $this->buildPictures($elapsed);
+		// The pictures are built while the menu waits, but not under the card, which needs its frames.
+		if(!in_array($this->screen,['lobby','delivery','logo'],true)) $this->buildPictures($elapsed);
+		if($this->screen === 'logo' && $this->clock - $this->entered >= self::CARD) $this->dawn();
+		// The card and the title take any key, button or click.
+		$opening = in_array($this->screen, ['logo', 'title'], true);
 
 		$down = [];
 		foreach(['up', 'down', 'left', 'right', 'confirm', 'back'] as $i => $name)
 			if(!empty($frame['buttons'][$name]) || (is_numeric($pad[$i] ?? null) && $pad[$i] >= .5)) $down[$name] = true;
 		// SDL calls Start "pause". On the title screen it activates the prompt once, just like A.
-		if($this->screen === 'title' && (!empty($frame['buttons']['pause']) || ($pad[6] ?? 0) >= .5)) $down['confirm'] = true;
+		if($opening && (!empty($frame['buttons']['pause']) || ($pad[6] ?? 0) >= .5)) $down['confirm'] = true;
 		// A button that opened the menu must be let go before it counts here.
 		$this->blocked = array_intersect_key($this->blocked ?? $down, $down);
 		$pressed = [];
@@ -352,7 +373,7 @@ final class FrontMenu
 			$x = ($event['x'] - ($this->size[0] - MenuArt::WIDTH * $scale) / 2) / $scale;
 			$y = ($event['y'] - ($this->size[1] - MenuArt::HEIGHT * $scale) / 2) / $scale;
 			$press = ($event['action'] ?? '') === 'down';
-			if($this->screen === 'title') { if($press) $pressed[] = 'confirm'; continue; }
+			if($opening) { if($press) $pressed[] = 'confirm'; continue; }
 
 			foreach($this->hits as $hit)
 			{
@@ -365,7 +386,7 @@ final class FrontMenu
 			}
 		}
 
-		if($this->screen === 'title' && ($anyKey || $pressed)) $pressed = ['confirm'];
+		if($opening && ($anyKey || $pressed)) $pressed = ['confirm'];
 
 		foreach(array_unique($pressed) as $name)
 		{
@@ -387,6 +408,7 @@ final class FrontMenu
 		if(!$this->shown) return;
 		$row = $this->rows()[$this->focus] ?? null;
 		$text = match(true) {
+			$this->screen === 'logo' => 'Sean Morris.',
 			$this->screen === 'title' => 'Cruisin PHP. Press any key or press Start on your controller.',
 			$this->screen === 'loading' => 'Loading.',
 			$this->screen === 'select' => match($row) {
@@ -752,6 +774,15 @@ final class FrontMenu
 		$this->art->begin($width, $height, $reducedMotion ? 0. : $this->clock);
 		$pictures = [0, 0];
 
+		if($this->screen === 'logo')
+		{
+			$this->art->blank();
+			$this->seanCard($this->clock - $this->entered);
+			$this->art->flush();
+
+			return;
+		}
+
 		if($this->screen === 'select')
 		{
 			// Each model is drawn at its panel's size on the canvas.
@@ -778,6 +809,8 @@ final class FrontMenu
 		$rate = $reducedMotion ? 1. : .12;
 		$this->wash += (($this->screen === 'select' ? 1. : 0.) - $this->wash) * $rate;
 		$this->side += (($this->screen === 'title' ? 0. : 1.) - $this->side) * $rate;
+		// Coming from the card, the title fades in from black.
+		if($this->screen === 'title') $this->art->veil(1 - ($this->clock - $this->dawn) / self::DAWN);
 		$this->art->backdrop($this->wash, $this->side);
 		$this->hits = [];
 
@@ -798,6 +831,38 @@ final class FrontMenu
 		$this->art->flush();
 		// Drawn over the world: one more of its frames has been seen.
 		if($this->launch?->done) $this->settle--;
+	}
+
+	/**
+	 * Draw the SEAN MORRIS card as it stands this many seconds in: nothing, then the glint sweeping a slit across the
+	 * name, then the whole name. With reduced motion the glint is left out.
+	 */
+	private function seanCard(float $at): void
+	{
+		['x' => $x, 'y' => $y, 'w' => $w] = self::SEAN;
+
+		if($at >= self::SHOWN) { $this->art->picture('sean', $x, $y, $w); return; }
+		if($at < self::SWEEP || $this->reduced) return;
+
+		// A slit 15 percent of the name's width runs from its left to past its right, eased as CSS eases it.
+		$left = -.25 + 1.35 * self::ease(($at - self::SWEEP) / (self::SHOWN - self::SWEEP));
+		$this->art->picture('seanGlint', $x, $y, $w, span: [$left, $left + .15]);
+	}
+
+	/** CSS's "ease" timing, cubic-bezier(.25, .1, .25, 1), at a fraction of the time. */
+	private static function ease(float $time): float
+	{
+		$time = max(0., min(1., $time));
+		$bezier = static fn(float $t, float $a, float $b): float => 3 * (1 - $t) ** 2 * $t * $a + 3 * (1 - $t) * $t ** 2 * $b + $t ** 3;
+		[$low, $high] = [0., 1.];
+
+		for($i = 0; $i < 24; $i++)
+		{
+			$mid = ($low + $high) / 2;
+			if($bezier($mid, .25, .25) < $time) $low = $mid; else $high = $mid;
+		}
+
+		return $bezier(($low + $high) / 2, .1, 1.);
 	}
 
 	/** Release the GL objects, as when the context is lost or the game closes. They are made again on the next draw. */
