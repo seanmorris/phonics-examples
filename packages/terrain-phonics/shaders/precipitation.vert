@@ -19,7 +19,8 @@ void main()
 	// Snow fills a cube 64 meters across around the eye, and rain one 48 meters across.
 	float size=snow ? 64. : 48.;
 	vec2 drift=snow ? .45*vec2(sin(uFall.x*.8+seed.y*28.),cos(uFall.x*.8+seed.x*35.)) : vec2(0.);
-	vec3 anchor=vec3(uWeatherOffset.x+drift.x,-uFall.x*(snow ? 1.5 : 16.),uWeatherOffset.y+drift.y);
+	// Snow falls at 1.5 meters a second and rain at 9, as heavy rain does.
+	vec3 anchor=vec3(uWeatherOffset.x+drift.x,-uFall.x*(snow ? 1.5 : 9.),uWeatherOffset.y+drift.y);
 	vec3 local=mod(seed*size+anchor-uEye+.5*size,size)-.5*size;
 	float dist=length(local);
 	float height=uEye.y+local.y;
@@ -41,7 +42,7 @@ void main()
 		// A streak is the path a drop covers in the thirtieth of a second the eye registers it: its fall and the wind,
 		// less the eye's own motion, so rain slants toward a moving car. A streak stays about a pixel wide, and how
 		// near it is shows in how bright it is.
-		vec3 axis=vec3(uDrift.x-uWind.x,16.+uDrift.y,uDrift.z-uWind.y)/60.;
+		vec3 axis=vec3(uDrift.x-uWind.x,9.+uDrift.y,uDrift.z-uWind.y)/60.;
 		vec3 side=normalize(cross(local,axis)+vec3(1e-5,0.,0.));
 		vAlpha*=mix(.5,.12,depth);
 		local+=side*clamp(.003,.0004*uView.y*pixel,.001*uView.y*pixel)*vCorner.x+axis*vCorner.y;

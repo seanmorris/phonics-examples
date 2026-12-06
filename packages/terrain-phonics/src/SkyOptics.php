@@ -15,21 +15,46 @@ use Phonics\Render\Program;
 final class SkyOptics
 {
 	/** Texture units kept for these pictures. Nothing else in the package binds them. */
-	public const TABLE_UNIT = 20, GALAXY_UNIT = 21, RAYS_UNIT = 22, RING_UNIT = 23;
+	public const TABLE_UNIT = 20, GALAXY_UNIT = 21, RAYS_UNIT = 22, RING_UNIT = 23, BOW_UNIT = 24, DEPTH_UNIT = 25;
 	/** The table's columns and rows, and the galaxy picture's width and height. */
 	private const TABLE = [1024, 3], GALAXY = [1024, 256];
 	/** How far off, in meters, anything must be for rays to show in front of it. */
 	private const RAYS_BEGIN = 1200.;
-	/**
-	 * How far off, in meters, the sheet of rain stands that a bow is drawn beyond. One sheet, not several at growing
-	 * distances: a second pass over the screen cost as much again for a difference that was hard to see.
-	 */
+	/** How far off, in meters, a bow's rain is asked whether cloud shades it. */
 	private const RAIN = 800.;
+	/**
+	 * A bow fades toward land that stands close behind it. It begins this many meters off, and this depth of rain
+	 * shows about two thirds of it: half at about 920 meters (3,000 feet), all of it by 3,700 meters (2.3 miles). The
+	 * bow itself is drawn once, into a picture a third of the canvas's size each way.
+	 *
+	 * Where the depth of the picture being drawn can be copied into a texture, one pass reads how far off each pixel
+	 * is and adds that share of the bow. Where it cannot, the bow is laid down as sheets of rain at growing
+	 * distances, each tested against the depth: three at full detail and two at economical, because each sheet covers
+	 * the screen once and that is most of what a bow costs.
+	 */
+	private const BOW_SHEETS = 3, BOW_BEGIN = 150., BOW_DEPTH = 1200., BOW_SHRINK = 3;
+	/**
+	 * The two bands of the view a bow's light falls in, as degrees from the point opposite the sun: the first bow with
+	 * the light it spills inward, then the second bow. The table holds no light between them or outside them, at any
+	 * strength a bow can be shown, so a pass that draws only the bands loses none of a bow's soft edges.
+	 */
+	public const BOW_BANDS = [[20.5, 44.2], [48.8, 62.5]];
+	/** How many pieces the outline of a bow's part of the screen is measured in, and rainbow-ring.vert's strip has. */
+	private const BOX_STEPS = 24, RING_PIECES = 64;
 
 	private array $table = [], $galaxy = [], $vao = [];
 	/** The spoke picture and its ring averages: texture, framebuffer, width and height each. */
 	private array $spokes = [], $ring = [];
+	/** The rainbow's picture: texture, framebuffer, width and height. */
+	private array $bowPicture = [];
+	/** The copy of the scene's depth a bow reads: texture, framebuffer, width and height. */
+	private array $sceneDepth = [];
+	/** Whether each target's depth could be copied, by its framebuffer and size, once that has been tried. */
+	private array $copies = [];
+	/** The framebuffer the frame is being drawn into, as prepare() found it. */
+	private int $parent = 0;
 	private ?Program $spokeProgram = null, $ringProgram = null, $rayProgram = null, $bowProgram = null;
+	private ?Program $sheetProgram = null, $depthProgram = null;
 	private bool $closed = false, $unsupported = false;
 	/** What each program was last given, so nothing is sent twice. */
 	private \WeakMap $sent;
@@ -40,6 +65,8 @@ final class SkyOptics
 	private array $rays = [];
 	/** This frame's rainbow, or empty: its strength as shown, the second bow's share, and the sunlight's color. */
 	private array $bow = [];
+	/** How many sheets this frame's rainbow is drawn in. */
+	private int $sheets = self::BOW_SHEETS;
 	private array $sun = [0., 1., 0.];
 
 	/**
@@ -83,6 +110,7 @@ final class SkyOptics
 	): void {
 		$this->rays = $this->bow = [];
 		$this->sun = $sun;
+		$this->sheets = $economical ? 2 : self::BOW_SHEETS;
 
 		if($this->closed) return;
 
@@ -96,10 +124,11 @@ final class SkyOptics
 
 		if(($ice || $this->bow) && !$this->table) $this->loadTable();
 
-		if(($galaxy && !$this->galaxy && !$this->unsupported) || $this->rays)
+		if(($galaxy && !$this->galaxy && !$this->unsupported) || $this->rays || $this->bow)
 		{
 			$parent = glGetIntegerv(GL_FRAMEBUFFER_BINDING);
 			$parent = is_array($parent) ? (int)$parent[0] : $parent;
+			$this->parent = (int)$parent;
 			glDisable(GL_DEPTH_TEST);
 			glDisable(GL_CULL_FACE);
 			glDisable(GL_SCISSOR_TEST);
@@ -112,6 +141,8 @@ final class SkyOptics
 			if($galaxy && !$this->galaxy && !$this->unsupported) $this->drawGalaxy();
 
 			if($this->rays) $this->drawSpokes($camera, $width, $height, $weather, $economical);
+
+			if($this->bow) $this->drawBow($camera, $width, $height, $weather);
 
 			glBindVertexArray(0);
 			glBindFramebuffer(GL_FRAMEBUFFER, $parent);
@@ -311,6 +342,79 @@ final class SkyOptics
 		}
 
 		return ['texture' => $texture[0], 'framebuffer' => $framebuffer[0], 'width' => $width, 'height' => $height];
+	}
+
+	/**
+	 * Draw the rainbow's picture: the whole bow as it shows against the sky, a third of the canvas's size each way.
+	 *
+	 * @param Camera $camera Camera defining the viewpoint and projection.
+	 * @param int $width Render target width in pixels.
+	 * @param int $height Render target height in pixels.
+	 * @param WeatherRenderer $weather The weather prepared for this frame, which knows the cloud deck.
+	 * @return void No value. The frame has no bow if the picture cannot be made.
+	 */
+	private function drawBow(Camera $camera, int $width, int $height, WeatherRenderer $weather): void
+	{
+		$root = dirname(__DIR__) . '/shaders/';
+		$size = [
+			max(1, intdiv($width + self::BOW_SHRINK - 1, self::BOW_SHRINK))
+			, max(1, intdiv($height + self::BOW_SHRINK - 1, self::BOW_SHRINK))
+		];
+
+		if($this->bowPicture && [$this->bowPicture['width'], $this->bowPicture['height']] !== $size)
+		$this->releaseBow();
+
+		$this->bowPicture = $this->bowPicture ?: $this->target(
+			self::BOW_UNIT
+			, $size[0]
+			, $size[1]
+			, GL_RGBA8
+			, false
+			, GL_CLAMP_TO_EDGE
+		);
+
+		if(!$this->bowPicture)
+		{
+			$this->bow = [];
+
+			return;
+		}
+
+		[$strength, $second, $tint] = $this->bow;
+		[$forward, $right, $up] = $camera->basis();
+
+		$p = $this->bowProgram ??= new Program(
+			file_get_contents($root . 'overlay.vert')
+			, str_replace(
+				'// WEATHER'
+				, file_get_contents($root . 'weather.glsl')
+				, file_get_contents($root . 'rainbow.frag')
+			)
+		);
+
+		glBindFramebuffer(GL_FRAMEBUFFER, $this->bowPicture['framebuffer']);
+		glViewport(0, 0, ...$size);
+		$p->use();
+		$weather->bind($p);
+		glActiveTexture(GL_TEXTURE0 + self::TABLE_UNIT);
+		glBindTexture(GL_TEXTURE_2D, $this->table[0]);
+
+		if(!isset($this->sent[$p]))
+		{
+			glUniform1i($p->location('uSkyTable'), self::TABLE_UNIT);
+			glUniform1f($p->location('uDepth'), 0.);
+			$this->sent[$p] = true;
+		}
+
+		glUniform3f($p->location('uForward'), ...$forward);
+		glUniform3f($p->location('uRight'), ...$right);
+		glUniform3f($p->location('uUp'), ...$up);
+		glUniform3f($p->location('uEye'), ...$camera->position);
+		glUniform3f($p->location('uSun'), ...$this->sun);
+		glUniform2f($p->location('uScreen'), $width / max(1, $height), tan($camera->fov / 2));
+		glUniform3f($p->location('uBowTint'), ...$tint);
+		glUniform3f($p->location('uBow'), $strength, $second, self::RAIN);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
 	}
 
 	/**
@@ -545,46 +649,306 @@ final class SkyOptics
 			glDrawArrays(GL_TRIANGLES, 0, 3);
 		}
 
-		if($this->bow)
-		{
-			[$strength, $second, $tint] = $this->bow;
+		// Everything a bow can light lies within the outer band's far edge of the point opposite the sun.
+		$bands = $this->bow && ($this->bow[1] ?? 0.) > 0. ? self::BOW_BANDS : [self::BOW_BANDS[0]];
+		$axis = [-$this->sun[0], -$this->sun[1], -$this->sun[2]];
+		$across = self::unit([$axis[2], 0., -$axis[0]]);
+		$over = [
+			$across[1] * $axis[2] - $across[2] * $axis[1]
+			, $across[2] * $axis[0] - $across[0] * $axis[2]
+			, $across[0] * $axis[1] - $across[1] * $axis[0]
+		];
 
-			$p = $this->bowProgram ??= new Program(
-				file_get_contents($root . 'overlay.vert')
-				, str_replace(
-					'// WEATHER'
-					, file_get_contents($root . 'weather.glsl')
-					, file_get_contents($root . 'rainbow.frag')
-				)
+		$lens = [$aspect, tan($camera->fov / 2)];
+		$frame = [$axis, $across, $over];
+		$box = $this->bow && $this->bowPicture
+			? self::bowBox([$forward, $right, $up], $frame, $lens, end($bands)[1], [$width, $height])
+			: null;
+
+		$copied = $box !== null && $this->copyDepth($width, $height, $box);
+
+		if($copied)
+		{
+			$p = $this->depthProgram ??= new Program(
+				file_get_contents($root . 'rainbow-ring.vert')
+				, file_get_contents($root . 'rainbow-depth.frag')
 			);
 
 			$p->use();
-			$weather->bind($p);
-			glActiveTexture(GL_TEXTURE0 + self::TABLE_UNIT);
-			glBindTexture(GL_TEXTURE_2D, $this->table[0]);
+			glActiveTexture(GL_TEXTURE0 + self::BOW_UNIT);
+			glBindTexture(GL_TEXTURE_2D, $this->bowPicture['texture']);
+			glActiveTexture(GL_TEXTURE0 + self::DEPTH_UNIT);
+			glBindTexture(GL_TEXTURE_2D, $this->sceneDepth['texture']);
 
 			if(!isset($this->sent[$p]))
 			{
-				glUniform1i($p->location('uSkyTable'), self::TABLE_UNIT);
+				glUniform1i($p->location('uBowPicture'), self::BOW_UNIT);
+				glUniform1i($p->location('uSceneDepth'), self::DEPTH_UNIT);
+				glUniform2f($p->location('uBowDepth'), self::BOW_BEGIN, self::BOW_DEPTH);
 				$this->sent[$p] = true;
 			}
 
 			glUniform3f($p->location('uForward'), ...$forward);
 			glUniform3f($p->location('uRight'), ...$right);
 			glUniform3f($p->location('uUp'), ...$up);
-			glUniform3f($p->location('uEye'), ...$camera->position);
-			glUniform3f($p->location('uSun'), ...$this->sun);
-			glUniform2f($p->location('uScreen'), $aspect, tan($camera->fov / 2));
-			glUniform3f($p->location('uBowTint'), ...$tint);
+			glUniform2f($p->location('uScreen'), ...$lens);
+
+			glUniform3f($p->location('uAxis'), ...$axis);
+			glUniform3f($p->location('uAcross'), ...$across);
+			glUniform3f($p->location('uOver'), ...$over);
+			glUniform2f($p->location('uPixel'), 1 / max(1, $width), 1 / max(1, $height));
+
+			// The bands stand where the bow begins, so nothing nearer is touched or even looked at.
+			glUniform1f($p->location('uDepth'), $depth(self::BOW_BEGIN));
+			glUniform2f($p->location('uDepthMap'), $scale, $matrix[14]);
+
 			glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ONE, GL_ZERO, GL_ONE);
 
-			glUniform1f($p->location('uDepth'), $depth(self::RAIN));
-			glUniform3f($p->location('uBow'), $strength, $second, self::RAIN);
-			glDrawArrays(GL_TRIANGLES, 0, 3);
+			foreach($bands as [$inner, $outer])
+			{
+				glUniform2f($p->location('uBand'), deg2rad($inner), deg2rad($outer));
+				glDrawArrays(GL_TRIANGLE_STRIP, 0, 2 * self::RING_PIECES + 2);
+			}
+		}
+
+		if($box !== null && !$copied)
+		{
+			$p = $this->sheetProgram ??= new Program(
+				file_get_contents($root . 'overlay.vert')
+				, file_get_contents($root . 'rainbow-sheet.frag')
+			);
+
+			$p->use();
+			glActiveTexture(GL_TEXTURE0 + self::BOW_UNIT);
+			glBindTexture(GL_TEXTURE_2D, $this->bowPicture['texture']);
+
+			if(!isset($this->sent[$p]))
+			{
+				glUniform1i($p->location('uBowPicture'), self::BOW_UNIT);
+				glUniform2f($p->location('uBowDepth'), self::BOW_BEGIN, self::BOW_DEPTH);
+				// Each sheet sets its own depth for every pixel, so the triangle's own does not matter.
+				glUniform1f($p->location('uDepth'), 0.);
+				$this->sent[$p] = true;
+			}
+
+			glBlendFuncSeparate(GL_ONE_MINUS_DST_COLOR, GL_ONE, GL_ZERO, GL_ONE);
+
+			for($sheet = 0; $sheet < $this->sheets; $sheet++)
+			{
+				glUniform4f($p->location('uSheet'), $sheet, $this->sheets, $scale, $matrix[14]);
+				glDrawArrays(GL_TRIANGLES, 0, 3);
+			}
 		}
 
 		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 		glActiveTexture(GL_TEXTURE0);
+	}
+
+	/**
+	 * Scale a direction to length one.
+	 *
+	 * @param array{0:float,1:float,2:float} $v The direction.
+	 * @return array{0:float,1:float,2:float} The same direction, one long.
+	 */
+	private static function unit(array $v): array
+	{
+		$length = sqrt($v[0] ** 2 + $v[1] ** 2 + $v[2] ** 2) ?: 1.;
+
+		return [$v[0] / $length, $v[1] / $length, $v[2] / $length];
+	}
+
+	/**
+	 * Tell which part of the screen a bow's light can fall in: the box around everything within an angle of the
+	 * point opposite the sun.
+	 *
+	 * The edge of that part is a cone about the eye, which shows on screen as an oval, or as an open curve running off
+	 * the screen where the cone passes beside the eye. Points round the cone are placed on the screen and boxed. Where
+	 * the curve runs off, the box is carried to the screen's edge on that side.
+	 *
+	 * @param array $camera The camera's forward, right and up directions.
+	 * @param array $frame The direction opposite the sun, and two more square to it and to each other.
+	 * @param array{0:float,1:float} $lens The picture's width over its height, and the tangent of half the view angle.
+	 * @param float $degrees The cone's angle from the point opposite the sun.
+	 * @param array{0:int,1:int} $size Render target width and height in pixels.
+	 * @return ?array{0:int,1:int,2:int,3:int} Left, bottom, right and top in pixels, or null with none of it on screen.
+	 */
+	private static function bowBox(array $camera, array $frame, array $lens, float $degrees, array $size): ?array
+	{
+		[$forward, $right, $up] = $camera;
+		[$axis, $across, $over] = $frame;
+		[$aspect, $tan] = $lens;
+		[$width, $height] = $size;
+
+		$along = cos(deg2rad($degrees));
+		$out = sin(deg2rad($degrees));
+		$low = [INF, INF];
+		$high = [-INF, -INF];
+		$before = null;
+
+		for($i = 0; $i <= self::BOX_STEPS; $i++)
+		{
+			$turn = 2 * M_PI * $i / self::BOX_STEPS;
+			$a = $out * cos($turn);
+			$b = $out * sin($turn);
+
+			$ray = [
+				$axis[0] * $along + $across[0] * $a + $over[0] * $b
+				, $axis[1] * $along + $across[1] * $a + $over[1] * $b
+				, $axis[2] * $along + $across[2] * $a + $over[2] * $b
+			];
+
+			// Across and up as the screen measures them, times how far ahead the point is, and that distance.
+			$point = [
+				($ray[0] * $right[0] + $ray[1] * $right[1] + $ray[2] * $right[2]) / ($aspect * $tan)
+				, ($ray[0] * $up[0] + $ray[1] * $up[1] + $ray[2] * $up[2]) / $tan
+				, $ray[0] * $forward[0] + $ray[1] * $forward[1] + $ray[2] * $forward[2]
+			];
+
+			if($before !== null && ($before[2] > 1e-4) !== ($point[2] > 1e-4))
+			{
+				// Between these two the curve passes beside the eye and runs off the screen, this way.
+				$t = ($before[2] - 1e-4) / ($before[2] - $point[2]);
+
+				foreach([0, 1] as $k)
+				{
+					$side = $before[$k] + $t * ($point[$k] - $before[$k]);
+
+					if($side < 0) $low[$k] = -INF;
+
+					if($side > 0) $high[$k] = INF;
+				}
+			}
+
+			if($point[2] > 1e-4)
+			foreach([0, 1] as $k)
+			{
+				$low[$k] = min($low[$k], $point[$k] / $point[2]);
+				$high[$k] = max($high[$k], $point[$k] / $point[2]);
+			}
+
+			$before = $point;
+		}
+
+		// A little more all round covers the curve bulging between the points.
+		$x = [max(-1., $low[0] - .03), min(1., $high[0] + .03)];
+		$y = [max(-1., $low[1] - .03), min(1., $high[1] + .03)];
+
+		if($x[0] >= $x[1] || $y[0] >= $y[1]) return null;
+
+		return [
+			(int)floor(($x[0] * .5 + .5) * $width)
+			, (int)floor(($y[0] * .5 + .5) * $height)
+			, (int)ceil(($x[1] * .5 + .5) * $width)
+			, (int)ceil(($y[1] * .5 + .5) * $height)
+		];
+	}
+
+	/**
+	 * Copy the depth of the picture being drawn into a texture a bow can read.
+	 *
+	 * A pass cannot read the depth of the picture it is drawing into, only be tested against it. The copy is what
+	 * lets one pass know how far off each pixel is. Not every browser and target allows it: the two depths must be
+	 * stored the same way, and no call tells how a canvas stores its own. So the first copy from each target is
+	 * followed by one question to the driver, and its answer is kept.
+	 *
+	 * @param int $width Render target width in pixels.
+	 * @param int $height Render target height in pixels.
+	 * @param array{0:int,1:int,2:int,3:int} $box The part to copy: its left, bottom, right and top in pixels. The
+	 * rest of the texture keeps whatever an earlier frame left there.
+	 * @return bool Whether the texture now holds this frame's depth there.
+	 */
+	private function copyDepth(int $width, int $height, array $box): bool
+	{
+		$target = $this->parent . ':' . $width . 'x' . $height;
+
+		if(($this->copies[$target] ?? null) === false || !function_exists('glBlitFramebuffer')) return false;
+
+		if($this->sceneDepth && [$this->sceneDepth['width'], $this->sceneDepth['height']] !== [$width, $height])
+		$this->releaseDepth();
+
+		if(!$this->sceneDepth)
+		{
+			$texture = $framebuffer = [];
+			glGenTextures(1, $texture);
+			glActiveTexture(GL_TEXTURE0 + self::DEPTH_UNIT);
+			glBindTexture(GL_TEXTURE_2D, $texture[0]);
+			// The one way of storing depth a canvas's own was found to match.
+			glTexStorage2D(GL_TEXTURE_2D, 1, GL_DEPTH24_STENCIL8, $width, $height);
+
+			// Depth is read pixel for pixel. A depth texture set to blend its neighbors reads as nothing at all.
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+			glGenFramebuffers(1, $framebuffer);
+			glBindFramebuffer(GL_FRAMEBUFFER, $framebuffer[0]);
+			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, $texture[0], 0);
+			$complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) === GL_FRAMEBUFFER_COMPLETE;
+			glBindFramebuffer(GL_FRAMEBUFFER, $this->parent);
+
+			$this->sceneDepth = [
+				'texture' => $texture[0]
+				, 'framebuffer' => $framebuffer[0]
+				, 'width' => $width
+				, 'height' => $height
+			];
+
+			if(!$complete)
+			{
+				$this->releaseDepth();
+
+				return $this->copies[$target] = false;
+			}
+		}
+
+		$known = $this->copies[$target] ?? null;
+
+		// Errors from earlier in the frame are not this copy's. Zero is no error.
+		if($known === null) while(glGetError() !== 0);
+
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, $this->parent);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, $this->sceneDepth['framebuffer']);
+		glBlitFramebuffer(...$box, ...$box, ...[GL_DEPTH_BUFFER_BIT, GL_NEAREST]);
+		glBindFramebuffer(GL_FRAMEBUFFER, $this->parent);
+
+		return $this->copies[$target] = $known ?? glGetError() === 0;
+	}
+
+	/**
+	 * Release the copy of the scene's depth, which is made again at another size when the canvas changes.
+	 *
+	 * @return void No value.
+	 */
+	private function releaseDepth(): void
+	{
+		if($this->sceneDepth)
+		{
+			$texture = [$this->sceneDepth['texture']];
+			$framebuffer = [$this->sceneDepth['framebuffer']];
+			glDeleteTextures(1, $texture);
+			glDeleteFramebuffers(1, $framebuffer);
+		}
+
+		$this->sceneDepth = [];
+	}
+
+	/**
+	 * Release the rainbow's picture, which is made again at another size when the canvas changes.
+	 *
+	 * @return void No value.
+	 */
+	private function releaseBow(): void
+	{
+		if($this->bowPicture)
+		{
+			$texture = [$this->bowPicture['texture']];
+			$framebuffer = [$this->bowPicture['framebuffer']];
+			glDeleteTextures(1, $texture);
+			glDeleteFramebuffers(1, $framebuffer);
+		}
+
+		$this->bowPicture = [];
 	}
 
 	/**
@@ -618,10 +982,14 @@ final class SkyOptics
 
 		$this->closed = true;
 		$this->releaseSpokes();
+		$this->releaseBow();
+		$this->releaseDepth();
 		$this->spokeProgram?->close();
 		$this->ringProgram?->close();
 		$this->rayProgram?->close();
 		$this->bowProgram?->close();
+		$this->sheetProgram?->close();
+		$this->depthProgram?->close();
 
 		if($this->table) glDeleteTextures(1, $this->table);
 

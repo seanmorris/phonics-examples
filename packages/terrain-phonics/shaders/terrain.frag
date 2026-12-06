@@ -397,13 +397,20 @@ void main()
 	#ifdef TERRAIN_WEATHER
 	if(wet>0.) {
 		vec3 toEye=normalize(-vRelative);
-		float glint=max(0.,dot(reflect(-uSunDirection,n),toEye));
 		// The film of water mirrors a little of the sky, mostly where the eye looks along the surface. It never
 		// gives back more than three fifths of the sky's light the surface lost by getting wet, so wet ground and wet
 		// pavement are darker than dry under even light, however dark they are to begin with. The sun's glint on
 		// the film is separate and can be brighter.
 		vec3 sheen=min(ambient*.14*pow(1.-max(0.,dot(n,toEye)),5.),.27*dry*ambient);
-		lit+=wet*(1.-uGroundCover.y)*(sheen+direct*shadow*facing*.32*pow(glint,36.));
+		// The sun shows in the film as a streak along the ground toward it, as on any wet road: narrow from side to
+		// side, drawn out toward the eye because the surface is seen at a shallow angle, and brighter the shallower
+		// that angle is. A wide round patch under the sun, which this once was, reads as dust, not water. The film
+		// lies flat on pavement. Rough ground holds too little of it to show more than a trace.
+		vec3 halfway=normalize(uSunDirection+toEye);
+		float mirror=6.4*pow(max(0.,dot(n,halfway)),260.);
+		float shallow=.02+.98*pow(1.-max(0.,dot(toEye,halfway)),5.);
+		float streak=mirror*shallow*mix(.04,1.,clamp(road,0.,1.));
+		lit+=wet*(1.-uGroundCover.y)*(sheen+direct*shadow*facing*streak);
 	}
 	#endif
 	lit += terrainNightMaterial(albedo, mix(lightingNormal,n,painted), uNightAmbient);
