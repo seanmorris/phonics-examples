@@ -81,6 +81,10 @@ $routes=new JourneyNetwork("A coast -> B,C\nB coast -> D\nC coast\nD coast");
 $opening=layout($land,$routes->endpoints['A']);
 expectSign(kinds($opening,'start')===$starts && kinds($opening,'finish')===[$finishes[1]],
 	'The terminal branch finishes while the onward branch continues without a banner.');
+$onward=array_column(array_filter(kinds($opening,'mile'),fn($site)=>$site['square']===1),'caption');
+$terminal=array_column(array_filter(kinds($opening,'mile'),fn($site)=>$site['square']===2),'caption');
+expectSign($onward===['stage','stage','stage'] && $terminal===['finishLine','finishLine','finishLine'],
+	'Only the landscape the journey ends in counts down to the finish line. One that leads on counts down to its own end.');
 expectSign($routes->endpoints['B']===['start'=>false,'finishes'=>[1]] && $routes->endpoints['C']===$leaf,
 	'Previewing a later stage starts no new journey, and a terminal preview keeps its finish.');
 foreach([$west,$north,$south] as $i=>$square) {
@@ -93,7 +97,12 @@ foreach([$west,$north,$south] as $i=>$square) {
 			expectSign(abs($x-($start[0]+$site['fraction']*16384))<.02,'Quarter distances exclude the transition strip.');
 			expectSign($site['caption']==='junction' && abs($site['remaining']-(distance($site['position'],$a)+distance($a,$bend)+distance($bend,$split)))<.05,
 				'Mileage to the junction includes the slope and the bend across road records.');
-		} else expectSign($site['caption']==='stage','A final landscape counts down to its own end.');
+		} else {
+			// Each arm's last stretch is straight, from its bend to the edge, with the finish 96 m short of it.
+			$gate=$finishes[$i-1]['position'];
+			expectSign($site['caption']==='finishLine' && ($site['position'][0]<5500. || abs($site['remaining']-distance($site['position'],$gate))<.05),
+				'A final landscape counts down to its finish line.');
+		}
 	}
 }
 $exits=kinds($signs,'exits')[0]; $fork=kinds($signs,'fork')[0];

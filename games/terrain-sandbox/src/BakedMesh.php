@@ -13,8 +13,8 @@ namespace TerrainSandbox;
 final class BakedMesh
 {
 	private const STRIDE = 28;
-	/** Largest decompressed file the sandbox reads, in bytes. */
-	public const MAX_BYTES = 4194304;
+	/** Largest decompressed file the sandbox reads, in bytes: 6 MiB, which the journey signs' atlas needs most of. */
+	public const MAX_BYTES = 6291456;
 	public readonly int $indexCount;
 	private array $vao = [], $buffers = [], $texture = [];
 

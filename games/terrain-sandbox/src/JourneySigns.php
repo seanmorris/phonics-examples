@@ -82,7 +82,7 @@ final class JourneySigns
 		// fork, but a fork ends the incoming run, so successive splits never multiply routes.
 		foreach($starts as $root=>$a) {
 			if(isset($incoming[$a]) && count($outgoing[$a])===1) continue;
-			$run=$visits=$junctions=[]; $length=0.; $id=$root;
+			$run=$visits=$junctions=$finishAt=[]; $length=0.; $id=$root;
 			while(!isset($run[$id])) {
 				$road=$roads[$id]['_road'];
 				$run[$id]=$length;
@@ -121,14 +121,17 @@ final class JourneySigns
 			if($endpoints['start'] && !isset($incoming[$a]) && abs($startX-($squares[0][0]-$half))<1.
 				&& abs($startZ)<=$recipe['worldSize']*.5 && $roads[$root]['material']==='road')
 				$sites['start:'.$a]=['kind'=>'start','square'=>0]+$checkpoint($inset,$gantries);
-			if(!$next && $roads[$id]['material']==='road' && !isset($sites['finish:'.$b])) {
+			if(!$next && $roads[$id]['material']==='road') {
 				[$endX,,$endZ]=$roads[$id]['points'][array_key_last($roads[$id]['points'])];
 				foreach($endpoints['finishes'] as $square) {
 					[$cx,$cz]=$squares[$square];
 					$bulb=JourneyRoad::atTurnaround($endX,$cx+$half);
 					if((!$bulb && abs($endX-($cx+$half))>=1.) || abs($endZ-$cz)>$half) continue;
 					$offset=$bulb ? min(JourneyRoad::FINISH_GATE,$length*.5) : $inset;
-					$sites['finish:'.$b]=['kind'=>'finish','square'=>$square]+$checkpoint($length-$offset);
+					// Every approach to a finish counts its miles down to the line, whichever approach raised the gate.
+					$finishAt[$square]=$length-$offset;
+					if(!isset($sites['finish:'.$b]))
+						$sites['finish:'.$b]=['kind'=>'finish','square'=>$square]+$checkpoint($length-$offset);
 					break;
 				}
 			}
@@ -158,6 +161,8 @@ final class JourneySigns
 						$offset-=$to-$from;
 					}
 					$station=$from+$offset; $goal=end($ranges)[1]; $caption='stage';
+					// The journey's last landscape counts down to the finish line and says so.
+					if(isset($finishAt[$square])) { $goal=$finishAt[$square]; $caption='finishLine'; }
 					foreach($junctions as $junction) if($junction>$station) {
 						$goal=$junction; $caption='junction'; break;
 					}
@@ -166,7 +171,7 @@ final class JourneySigns
 					$key=$square.'/'.$quarter;
 					if(isset($miles[$key][$record]) && $miles[$key][$record]['at'] >= $local) continue;
 					$site=['kind'=>'mile','square'=>$square,'fraction'=>$fraction,
-						'remaining'=>$goal-$station,'caption'=>$caption]+$checkpoint($station);
+						'remaining'=>max(0.,$goal-$station),'caption'=>$caption]+$checkpoint($station);
 					$miles[$key][$record]=['at'=>$local,'run'=>$run,'site'=>$site];
 				}
 			}

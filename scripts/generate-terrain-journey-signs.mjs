@@ -8,7 +8,8 @@ import {Resvg} from '@resvg/resvg-js';
 const assets = new URL('../games/terrain-sandbox/assets/',import.meta.url);
 const source = new URL('roads/journey/',assets);
 const font = {loadSystemFonts:false,fontFiles:[fileURLToPath(new URL('HWYGOTH.TTF',source))]};
-const width=1024, height=768, atlas=Buffer.alloc(width*height*4);
+// The lowest rows hold the finish-line mileage panel, added below the atlas the other signs filled.
+const width=1024, height=1000, atlas=Buffer.alloc(width*height*4);
 const glyphs={}, ranges={}, mounts={}, vertices=[], indices=[];
 const greenScale=2, panelBottom=4.85;
 const tag={frame:1, post:2, base:3, foot:4, face:5, hardware:6, gateLabel:7, gateCheck:8, balloon:9, digit:16};
@@ -25,13 +26,16 @@ function paste(image,x,y,from=0,w=image.width) {
 }
 
 const read=name=>fs.readFile(new URL(name,source),'utf8');
-const base=(await read('miles-to-junction-sign.svg')).replace(/<text\b[^>]*\bid="text8"[\s\S]*?<\/text>/,'');
-// These two lines sit below the distance row, centered in the text area beside the branching arrows.
-function mileage(lines,x) {
+// Each mileage artwork comes with sample lettering, which is taken out and set again here in the game's own font.
+const blank=async name=>(await read(name)).replace(/<text\b[^>]*\bid="text8"[\s\S]*?<\/text>/,'');
+const base=await blank('miles-to-junction-sign.svg'), flags=await blank('miles-to-finish-sign.svg');
+// These two lines sit below the distance row, centered in the text area beside the branching arrows or the flags.
+function mileage(art,lines,x,y=4) {
 	const caption=lines.map((s,i)=>'<text x="50.8" y="'+(20.1+8*i)+'" text-anchor="middle" font-family="Highway Gothic" font-size="8.45" fill="#f9f9f9">'+s+'</text>').join('');
-	return paste(render(base.replace('</svg>',caption+'</svg>'),500),x,4);
+	return paste(render(art.replace('</svg>',caption+'</svg>'),500),x,y);
 }
-const junction=mileage(['TO NEXT','JUNCTION'],4), stage=mileage(['TO STAGE','END'],516);
+const junction=mileage(base,['TO NEXT','JUNCTION'],4), stage=mileage(base,['TO STAGE','END'],516);
+const finishLine=mileage(flags,['TO FINISH','LINE'],4,770);
 const left=paste(render(await read('left-lane-exit-sign.svg'),500),4,245);
 const right=paste(render(await read('right-lane-exit-sign.svg'),500),516,245);
 const fork=paste(render(await read('fork-sign.svg'),224),4,536);
@@ -122,6 +126,7 @@ function mileageMesh(rect) {
 }
 range('junction',()=>mileageMesh(junction));
 range('stage',()=>mileageMesh(stage));
+range('finishLine',()=>mileageMesh(finishLine));
 range('exits',()=>{
 	indices.push(...bracket);
 	gantryPanel(left,-4.08,7.8,16);
@@ -234,7 +239,8 @@ const header=Buffer.alloc(16), indexBytes=Buffer.alloc(2*indices.length);
 [vertices.length,indices.length,width,height].forEach((v,i)=>header.writeUInt32LE(v,i*4));
 indices.forEach((v,i)=>indexBytes.writeUInt16LE(v,2*i));
 const mesh=Buffer.concat([header,...vertices,indexBytes,atlas]);
-if(mesh.length>4*1024*1024) throw Error('Journey signs exceed the baked mesh upload limit');
+// BakedMesh::MAX_BYTES in the sandbox.
+if(mesh.length>6*1024*1024) throw Error('Journey signs exceed the baked mesh upload limit');
 const meta=Buffer.from(JSON.stringify({finishOffset:(finishY-printY)/height,ranges,glyphs,mounts,greenScale,panelBottom,atlasWidth:width,glyphV:(glyphY+.5)/height,glyphHeight:(glyphHeight-1)/height})+'\n');
 const check=process.argv.includes('--check');
 for(const [name,bytes,packed] of [['journey-signs.mesh.bin.gz',mesh,true],['journey-signs.json',meta,false]]) {

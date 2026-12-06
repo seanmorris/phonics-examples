@@ -16,7 +16,8 @@ const GATE_LABEL = 1, GATE_FRAME = 2, GATE_SQUARE = 3, GATE_CAP = 4, GATE_POST =
  */
 function readGateMesh(string $file): array
 {
-	$data = gzdecode(file_get_contents($file), 4194304);
+	// BakedMesh::MAX_BYTES. Not every test that reads a mesh loads the sandbox's classes.
+	$data = gzdecode(file_get_contents($file), 6291456);
 	$header = unpack('Vvertices/Vindices/Vwidth/Vheight', $data);
 	$vertices = [];
 	for($i = 0; $i < $header['vertices']; $i++)
