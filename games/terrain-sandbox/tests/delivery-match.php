@@ -171,6 +171,33 @@ foreach([4=>'delivered',1=>'acquired',3=>'stolen',2=>'lost'] as $i=>$kind) {
 	check($frame['packageNotice']['kind']===$kind && (float)$frame['packageNotice']['at']===$i*10.,'Legacy seeking recovers the event and its original time.');
 }
 check(!isset($legacy->at(0,0.,'car')['packageNotice']),'Starting a run has no possession prompt.');
+// Replay a sideswipe in both modes, starting once with each carrier. Drive the player
+// alongside Blue, leave a small gap for half a second, then rub the same flank again.
+foreach([false,true] as $twoGoals) {
+	$state=$matchState(0,0,$twoGoals,!$twoGoals)+['twoGoals'=>$twoGoals];
+	$homes=[$depot];
+	if($twoGoals) $homes[]=$site('drop',0,900)+['team'=>'blue'];
+	$yaw=$twoGoals ? M_PI/4 : 0.;
+	$run=$setRound($state,$homes,[5*cos($yaw),300-5*sin($yaw),$yaw],[0,300,$yaw]);
+	$time=0.;
+	$sideswipe=static function(float $offset) use ($run,$s,$land,$place,&$time): void {
+		$cpu=$run->match->now;
+		$from=$s->car->state();
+		$place($s->car,$cpu['x']+$offset*cos($cpu['yaw']),$cpu['z']-$offset*sin($cpu['yaw']),$cpu['yaw']);
+		$time+=1/60;
+		$run->compete($s->car,$from,$s->car->state(),$land,-10.,[],1/60,$time,false);
+	};
+	$sideswipe(1.85);
+	$firstNotice=$run->notice;
+	check($run->carrying!==$twoGoals && $firstNotice['kind']===($twoGoals ? 'lost' : 'stolen'),'The first hit transfers possession.');
+	for($i=0;$i<30;$i++) $sideswipe(2.5);
+	$run->match->resume($run->match->pose(1.),$run->match->recordedMotion(),$land,-10.);
+	$sideswipe(1.85);
+	check($run->carrying!==$twoGoals && $run->notice===$firstNotice,'A rebound in the same sideswipe preserves the first transfer, including on demo takeover.');
+	$sideswipe(4.25);
+	$sideswipe(1.85);
+	check($run->carrying===$twoGoals && $run->match->carrying!==$twoGoals && $run->notice['at']>$firstNotice['at'],'After the cars break clear a fresh hit can win the box back.');
+}
 // Off-center impacts exercise the thief's roll, pitch and yaw assist for either seat.
 $impact = static function(?int $thief) use ($place,$land): array {
 	$a=new Car; $b=new Car; $pair=new CarContact;

@@ -68,6 +68,19 @@ final class CarContact
 			+ self::HALF[2]*abs(self::dot($axes[2],$direction));
 	}
 
+	/** A car-width gap along either chassis's axes makes the next delivery hit a fresh steal. */
+	private static function clearForNextSteal(array $first,array $second): bool
+	{
+		$a = array_chunk(VehicleModel::basis($first),3);
+		$b = array_chunk(VehicleModel::basis($second),3);
+		$between = self::offset(self::center($second,$b),self::center($first,$a),-1.);
+		foreach([...$a,...$b] as $axis) {
+			$gap = abs(self::dot($between,$axis))-self::radius($a,$axis)-self::radius($b,$axis);
+			if($gap >= 2*Car::BODY_HALF_WIDTH) return true;
+		}
+		return false;
+	}
+
 	/** Closest point to $near on the supporting face, edge or corner normal to $direction. */
 	private static function support(array $center,array $axes,array $direction,array $near): array
 	{
@@ -267,7 +280,14 @@ final class CarContact
 		// but never count the free yaw that a single impact can leave behind.
 		if($this->touchGap !== null) {
 			$this->touchGap += $dt;
-			if(!$near || $this->touchGap > .15) {
+			$clear = !$near || $this->touchGap > .15;
+			if($this->steadyBody !== null) {
+				// A jolt can open a narrow gap for many ticks while the same two cars trade paint.
+				// On a swept hit, check the approach so a genuinely separate second hit counts immediately.
+				$clear = $hit === null ? self::clearForNextSteal($a1,$b1)
+					: ($hit[3] > 0. && self::clearForNextSteal($a0,$b0));
+			}
+			if($clear) {
 				$this->touchGap = $this->steadyBody = null;
 				$this->rubTime = 0.;
 				$this->follower = null;
