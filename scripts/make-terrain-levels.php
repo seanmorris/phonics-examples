@@ -80,13 +80,8 @@ $circuits = [
 		, 'sky' => ['solarMinute' => 1350, 'exposure' => 1.3, 'nightGlow' => .6, 'moonPhase' => 2, 'starBrightness' => 150, 'starTwinkle' => 60
 			, 'shootingStars' => 17]
 		, 'weather' => ['milkyWay' => 200]],
-	// A tropical morning sun shower in thick mist: the sun in the east behind the start line, broken cloud, drizzle on a
-	// soaked road, and a soft double rainbow ahead. The landform's mist layer is thickened from 0.16 to 0.45 per mile.
-	'tepui-highlands' => ['preset' => 'tepui-highlands'
-		, 'sky' => ['azimuth' => 85, 'elevation' => 28, 'exposure' => 1.05]
-		, 'weather' => ['coverage' => 58, 'kind' => 'rain', 'intensity' => 15, 'rainbow' => 90, 'rainbowSecond' => 65
-			, 'sunRays' => 45, 'rayShadow' => 56, 'raySpread' => 135, 'fogBanks' => 85], 'wet' => 100
-		, 'layers' => [['name' => 'Cloud forest', 'color' => '#e2e7e6', 'bottom' => 0, 'top' => 2300 * FOOT, 'density' => .45 / 1.609344, 'enabled' => true]]],
+	// Keeps its landform's own sky: a clear late morning with the sun 40 degrees up, and no weather.
+	'tepui-highlands' => ['preset' => 'tepui-highlands'],
 	// The Lab lists this landscape as Terrace Farms. Its preset keeps the ID it was made with.
 	// A golden evening: the landform's western sun lowered to 12 degrees and enlarged, a little cloud, and its valley
 	// mist thickened from 0.12 to 0.25 per mile.
