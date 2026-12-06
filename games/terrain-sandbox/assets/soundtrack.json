@@ -1,77 +1,5 @@
 [
   {
-    "id": "1588229",
-    "src": "music/1588229_Peak-Shiawase-Remix.mp3",
-    "title": "Peak Shiawase Remix",
-    "duration": 240.248163,
-    "sourceTrim": {
-      "end": 240.22
-    },
-    "artist": "NayzeeGD",
-    "cover": "music/covers/1588229.jpg"
-  },
-  {
-    "id": "709578",
-    "src": "music/709578_Dimension.mp3",
-    "title": "Dimension",
-    "duration": 192.026122,
-    "artist": "Creo",
-    "cover": "music/covers/709578.jpg"
-  },
-  {
-    "id": "1562043",
-    "src": "music/1562043_Exzy-amp-Zjony---Tokyo-Dri.mp3",
-    "title": "Tokyo Drift 東京ドリフト",
-    "duration": 103.836735,
-    "sourceTrim": {
-      "end": 103.82
-    },
-    "artist": "EXZEN-sama & Zjongelas",
-    "cover": "music/covers/1562043.jpg"
-  },
-  {
-    "id": "621134",
-    "src": "music/621134_TheFatRat---Unity.mp3",
-    "title": "Unity",
-    "duration": 242.285714,
-    "sourceTrim": {
-      "end": 242.24
-    },
-    "artist": "TheFatRat",
-    "cover": "music/covers/621134.jpg"
-  },
-  {
-    "id": "1136538",
-    "src": "music/1136538_Ghost-Nova.mp3",
-    "title": "Ghost Nova",
-    "duration": 213.211429,
-    "sourceTrim": {
-      "end": 213.18
-    },
-    "artist": "JAMATAR",
-    "album": "Midorisuki",
-    "cover": "music/covers/1136538.jpg"
-  },
-  {
-    "id": "510853",
-    "src": "music/510853_Dr-Phonics---Code-Red%20(2).mp3",
-    "title": "Code-Red",
-    "duration": 198.713469,
-    "sourceTrim": {
-      "start": 0.41
-    },
-    "artist": "Dr-Phonics",
-    "cover": "music/covers/510853.jpg"
-  },
-  {
-    "id": "1000934",
-    "src": "music/1000934_Trailer-Park-Boys---The-Ki.mp3",
-    "title": "The Kittyman Sea Shanty (RMX)",
-    "duration": 82.550125,
-    "artist": "Irishtoner",
-    "cover": "music/covers/1000934.jpg"
-  },
-  {
     "id": "1048360",
     "src": "music/1048360_Creo---Drift.mp3",
     "title": "Drift",
@@ -232,5 +160,77 @@
     },
     "artist": "xkouhai",
     "cover": "music/covers/1344194.jpg"
+  },
+  {
+    "id": "1588229",
+    "src": "music/1588229_Peak-Shiawase-Remix.mp3",
+    "title": "Peak Shiawase Remix",
+    "duration": 240.248163,
+    "sourceTrim": {
+      "end": 240.22
+    },
+    "artist": "NayzeeGD",
+    "cover": "music/covers/1588229.jpg"
+  },
+  {
+    "id": "709578",
+    "src": "music/709578_Dimension.mp3",
+    "title": "Dimension",
+    "duration": 192.026122,
+    "artist": "Creo",
+    "cover": "music/covers/709578.jpg"
+  },
+  {
+    "id": "1562043",
+    "src": "music/1562043_Exzy-amp-Zjony---Tokyo-Dri.mp3",
+    "title": "Tokyo Drift 東京ドリフト",
+    "duration": 103.836735,
+    "sourceTrim": {
+      "end": 103.82
+    },
+    "artist": "EXZEN-sama & Zjongelas",
+    "cover": "music/covers/1562043.jpg"
+  },
+  {
+    "id": "621134",
+    "src": "music/621134_TheFatRat---Unity.mp3",
+    "title": "Unity",
+    "duration": 242.285714,
+    "sourceTrim": {
+      "end": 242.24
+    },
+    "artist": "TheFatRat",
+    "cover": "music/covers/621134.jpg"
+  },
+  {
+    "id": "1136538",
+    "src": "music/1136538_Ghost-Nova.mp3",
+    "title": "Ghost Nova",
+    "duration": 213.211429,
+    "sourceTrim": {
+      "end": 213.18
+    },
+    "artist": "JAMATAR",
+    "album": "Midorisuki",
+    "cover": "music/covers/1136538.jpg"
+  },
+  {
+    "id": "510853",
+    "src": "music/510853_Dr-Phonics---Code-Red%20(2).mp3",
+    "title": "Code-Red",
+    "duration": 198.713469,
+    "sourceTrim": {
+      "start": 0.41
+    },
+    "artist": "Dr-Phonics",
+    "cover": "music/covers/510853.jpg"
+  },
+  {
+    "id": "1000934",
+    "src": "music/1000934_Trailer-Park-Boys---The-Ki.mp3",
+    "title": "The Kittyman Sea Shanty (RMX)",
+    "duration": 82.550125,
+    "artist": "Irishtoner",
+    "cover": "music/covers/1000934.jpg"
   }
 ]

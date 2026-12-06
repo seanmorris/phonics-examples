@@ -53,8 +53,8 @@ test('streamed songs show their ID3 credits, clear the minimap, and remember the
 	expect(requested.size).toBeLessThanOrEqual(1);
 	await view.focus();
 	await page.keyboard.press('Control');
-	await expect(credit).toContainText('Peak Shiawase Remix');
-	await expect(credit).toContainText('NayzeeGD');
+	await expect(credit).toContainText('Drift');
+	await expect(credit).toContainText('Creo');
 	await expect.poll(() => credit.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
 	await expect(credit).toHaveCSS('height', '128px');
 	await expect(credit.locator('img')).toHaveCSS('width', '96px');
@@ -67,8 +67,8 @@ test('streamed songs show their ID3 credits, clear the minimap, and remember the
 	const explore = () => labPage(page, 'Drive');
 	await explore();
 	await next.click();
-	await expect(credit).toContainText('Dimension');
-	await expect(credit).toContainText('Creo');
+	await expect(credit).toContainText('Slaughterhouse');
+	await expect(credit).toContainText('HypercubeRecords');
 
 	/** Index in the catalog of the song whose credit the page holds, shown or hidden. */
 	const playing = async() => {
@@ -108,7 +108,7 @@ test('streamed songs show their ID3 credits, clear the minimap, and remember the
 	await page.keyboard.press('m');
 	await expect(map).toBeHidden();
 	await next.click();
-	await expect(credit).toContainText('Tokyo Drift 東京ドリフト');
+	await expect(credit).toContainText('Shiawase VIP (Vorlex Remix)');
 	await expect(credit).toBeVisible();
 	expect((await space()).left).toBeCloseTo(12, 0);
 	await page.setViewportSize({width: 520,height: 440});

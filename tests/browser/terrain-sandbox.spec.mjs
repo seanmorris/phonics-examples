@@ -1396,16 +1396,16 @@ test('Back and the shoulders step the soundtrack without using nitrous or changi
 	};
 
 	await buttons([8,true], [5,true]);
-	await expect(title).toHaveText('Dimension');
+	await expect(title).toHaveText('Slaughterhouse');
 	await drive();
-	await expect(title).toHaveText('Dimension');
+	await expect(title).toHaveText('Slaughterhouse');
 	await buttons([5,false]);
 	await drive();
 
 	await buttons([5,true]);
-	await expect(title).toHaveText('Tokyo Drift 東京ドリフト');
+	await expect(title).toHaveText('Shiawase VIP (Vorlex Remix)');
 	await buttons([5,false], [4,true]);
-	await expect(title).toHaveText('Dimension');
+	await expect(title).toHaveText('Slaughterhouse');
 
 	await buttons([8,false]);
 	await drive();
@@ -5743,7 +5743,7 @@ test('the pause menu opens from Escape, gamepad Start and Lab Settings and acts 
 	await page.keyboard.down('ArrowRight');
 	await page.waitForFunction(() => document.querySelector('[data-music-pause]').ariaPressed === 'false');
 	await page.keyboard.up('ArrowRight');
-	await expect(page.locator('[data-music-credit] strong')).toHaveText('Peak Shiawase Remix');
+	await expect(page.locator('[data-music-credit] strong')).toHaveText('Drift');
 	expect((await status(page)).paused).toBe(true);
 	await idle();
 
