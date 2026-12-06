@@ -14,7 +14,6 @@
     {"file": "terrace-farms.json.gz", "name": "Terrace Farms", "rivals": [{"car": "testarossa", "paint": "#e8e4d8"}]},
     {"file": "heather-moor.json.gz", "name": "Heather Moor", "rivals": [{"car": "jaguar-xj220", "paint": "#6a4a82"}, {"car": "srt-viper"}, {"car": "mustang-gt", "paint": "#234d2c"}]},
     {"file": "autumn-folds.json.gz", "name": "Autumn Folds", "rivals": [{"car": "mustang-gt", "paint": "#c2571a"}, {"car": "mclaren-f1", "paint": "#16181c"}, {"car": "supra-a80"}]},
-    {"file": "yardang-desert.json.gz", "name": "Yardang Desert", "rivals": [{"car": "srt-viper", "paint": "#d8b26a"}]},
     {"file": "mountain-ridges.json.gz", "name": "Mountain Ridges", "rivals": [{"car": "mclaren-f1", "paint": "#b3182a", "tint": "#101418"}, {"car": "jaguar-xj220"}]},
     {"file": "karst-bay.json.gz", "name": "Karst Bay", "rivals": [{"car": "supra-a80", "paint": "#1b6fa8"}]}
   ]

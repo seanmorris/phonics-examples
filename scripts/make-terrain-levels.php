@@ -42,7 +42,6 @@ $circuits = [
 	'heather-moor' => ['preset' => 'heather-moor', 'relief' => 120],
 	// At 100 feet with causeways off, the finder has no loop here.
 	'autumn-folds' => ['preset' => 'autumn-folds', 'relief' => 100, 'causeways' => true],
-	'yardang-desert' => ['preset' => 'yardang-desert', 'relief' => 100],
 	'mountain-ridges' => ['preset' => 'mountain'],
 	'karst-bay' => ['preset' => 'karst-bay', 'causeways' => true, 'camera' => [6598, 76]],
 ];
