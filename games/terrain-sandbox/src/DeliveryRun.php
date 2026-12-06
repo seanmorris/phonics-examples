@@ -250,7 +250,13 @@ final class DeliveryRun
 		$goal = null;
 		if($active) {
 			$this->planner ??= new PickupSearch($land,$water,$this->blueDepot ?? $this->depot);
-			$goal = $match->objective($to,$this->pickup,$match->carrying ? ($this->blueDepot ?? $this->depot) : $this->depot,$this->carrying,$land,$water,$time);
+			$tumbleVelocity=null;
+			// Aim the final approach at the chassis's actual slide. A bounce is too brief
+			// to project its instantaneous sideways velocity across a distant route.
+			if($this->carrying && in_array($to['motion'],['tumbling','overturned'],true) && $dt>0.
+				&& $from['recoveries']===$to['recoveries'] && hypot($to['x']-$match->now['x'],$to['z']-$match->now['z'])<=250.)
+				$tumbleVelocity=[($to['x']-$from['x'])/$dt,($to['z']-$from['z'])/$dt];
+			$goal = $match->objective($to,$this->pickup,$match->carrying ? ($this->blueDepot ?? $this->depot) : $this->depot,$this->carrying,$land,$water,$time,$tumbleVelocity);
 		}
 		if(!$match->drive($this->planner,$goal,$dt,$land,$water,$posts,$match->carrying ? $to : null,$patrol?->driftSteer(true,$match->now) ?? 0))
 			throw new \RuntimeException('The CPU lost its last driveable ground. Delivery match ended.');
@@ -272,6 +278,15 @@ final class DeliveryRun
 		$changed = $match->contact->step($player,$from,$to,$match->car,$before[1],$after[1],$dt,$land,$water,$posts,$steal);
 		if($changed) $match->now = $match->car->state();
 		if($active) $message = $this->scoreThrough($before,$after,$since,1.,$time) ?? $message;
+		// Let the impact play out. If it put the stripped driver in a roll, get them back into the chase.
+		$noticeAge=$this->notice===null ? 0. : $time-$this->notice['at'];
+		if($noticeAge>=1.5 && $noticeAge<1.75) {
+			if($this->notice['kind']==='lost' && $match->carrying) $player->recoverAfterSteal($match->now,$land,$water,$posts);
+			elseif($this->notice['kind']==='stolen' && $this->carrying && $match->car->recoverAfterSteal($player->state(),$land,$water,$posts)) {
+				$match->resetDriver();
+				$match->now=$match->car->state();
+			}
+		}
 		if($match->before['recoveries'] !== $match->now['recoveries']) $match->before = $match->now;
 		$match->lamps->step($dt,$match->now['braking'],$match->now['reversing'],$lights);
 		return $message;

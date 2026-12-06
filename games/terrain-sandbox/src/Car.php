@@ -196,6 +196,22 @@ final class Car
 		$this->floodedHold = $flooded;
 	}
 
+	/** Right a stripped courier on dry ground, facing the departing carrier. */
+	public function recoverAfterSteal(array $carrier, Landscape $land, float $water, array $posts): bool
+	{
+		if($this->tumble === null) return false;
+		foreach([[$this->x,$this->z],$this->lastSafe] as [$x,$z]) {
+			$dx=$carrier['x']-$x; $dz=$carrier['z']-$z;
+			if(hypot($dx,$dz)<2.*hypot(self::BODY_FRONT,self::BODY_HALF_WIDTH)+1.) continue;
+			$site=$this->checkedSite($land,$water,$x,$z,atan2($dx,$dz),$posts);
+			if($site===null) continue;
+			$this->recoverToRoad($site,$land,$water);
+			$this->roadHold=.4;
+			return true;
+		}
+		return false;
+	}
+
 	/** Count uninterrupted off-road simulation time on this wreck, including time lying on its roof. */
 	public function tumbleRecoveryDue(float $dt, Landscape $land, bool $active, ?Circuit $circuit = null, ?Course $course = null): bool
 	{

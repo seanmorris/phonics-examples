@@ -58,6 +58,16 @@ for($tick=0;$tick<720 && !$blue->carrying && !$race->delivered && !$blue->delive
 	$race->compete($s->car,$last,$s->car->state(),$land,-10.,[],1/60,$tick/60,false);
 }
 check($blue->carrying || $blue->delivered===1,'The defender intercepts the carrier before it scores.');
+// A fast crossing approach needs lateral lead while there is still room to turn into the carrier.
+foreach([-1,1] as $side) {
+	$race=$setRound($matchState(0,0,true),[$site('drop',0,2000)],[0,-360,0,66],[$side*360,0,$side*(-M_PI/2+.3),60]);
+	for($tick=0;$tick<480 && !$race->match->carrying;$tick++) {
+		$last=$s->car->state();
+		$s->car->step(1/60,.7,0.,$land,-10.);
+		$race->compete($s->car,$last,$s->car->state(),$land,-10.,[],1/60,$tick/60,false);
+	}
+	check($race->match->carrying,'Blue meets a crossing carrier from either side and steals by actual chassis contact.');
+}
 // Blue is near the depot when the opponent collects. It must drive upfield to meet them.
 $race=$setRound($matchState(0,0,true),[$depot],[0,2500,M_PI,55],[0,30,0]);
 $blue=$race->match; $human=$s->car->state();
@@ -197,6 +207,23 @@ foreach([false,true] as $twoGoals) {
 	$sideswipe(4.25);
 	$sideswipe(1.85);
 	check($run->carrying===$twoGoals && $run->match->carrying!==$twoGoals && $run->notice['at']>$firstNotice['at'],'After the cars break clear a fresh hit can win the box back.');
+}
+// After a steal either seat can be righted promptly. Start from a recorded post-impact pose.
+foreach([false,true] as $cpuLost) {
+	$run=$setRound($matchState(0,0,$cpuLost,!$cpuLost),[$depot],[0,230,0],[0,400,0]);
+	$run->notice=['kind'=>$cpuLost ? 'stolen' : 'lost','at'=>10.];
+	$stripped=$cpuLost ? $run->match->car : $s->car;
+	$wreck=$stripped->state(); $wreck['roll']=M_PI; $wreck['y']+=1.12;
+	$stripped->resume($wreck,[...$stripped->motion(),0.,0.,0.,0.,0.,0.],$land,-10.);
+	$run->match->before=$run->match->now=$run->match->car->state();
+	foreach([11.48,11.49,11.50] as $time) {
+		$human=$s->car->state();
+		$run->compete($s->car,$human,$human,$land,-10.,[],.01,$time,false);
+		if($time<11.5) check($stripped->state()['recoveries']===0,'Allow the impact to play before assisting the stripped driver.');
+	}
+	$p=$stripped->state();
+	check($p['recoveries']===1 && $p['roadHold']>0. && $p['roadHold']<.5 && abs($p['roll'])<.01,'Both seats get the same short restart after a steal overturns them.');
+	check($run->carrying===$cpuLost && $run->match->carrying!==$cpuLost,'Righting the stripped car leaves the box with the thief.');
 }
 // Off-center impacts exercise the thief's roll, pitch and yaw assist for either seat.
 $impact = static function(?int $thief) use ($place,$land): array {

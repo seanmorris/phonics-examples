@@ -7,6 +7,8 @@ use TerrainPhonics\Landscape;
 /** The second car in a local match. Both drivers use the same ground, chassis and contact solver. */
 final class DeliveryMatch
 {
+	use DriverControls;
+
 	public const TO_WIN = 3;
 	public readonly Car $car;
 	public readonly CarLamps $lamps;
@@ -48,18 +50,19 @@ final class DeliveryMatch
 	public function resetDriver(): void
 	{
 		$this->driver = new DeliveryDriver(competitive:true);
+		$this->resetSlide();
 		$this->intercept = $this->contactPoint = $this->looseBox = $this->outboundTarget = null;
 		$this->holdLane = false;
 	}
 
 	/** Race to a loose box, chase its carrier, or take it home. */
 	public function objective(array $player, ?array $box, array $depot, bool $playerCarrying,
-		Landscape $land, float $water, float $time): ?array
+		Landscape $land, float $water, float $time, ?array $tumbleVelocity=null): ?array
 	{
 		$this->holdLane = $playerCarrying && $this->imminentBlock($player,$depot);
 		if($playerCarrying) {
 			$this->looseBox = $this->outboundTarget = null;
-			return $this->chase($player,$land,$water,$time);
+			return $this->chase($player,$depot,$land,$water,$time,$tumbleVelocity);
 		}
 		$this->contactPoint = $this->intercept = null;
 		if($box === null || $this->carrying) {
@@ -145,18 +148,30 @@ final class DeliveryMatch
 	}
 
 	/** Lead the carrier along its direction of travel, including during a drift. */
-	private function chase(array $player, Landscape $land, float $water, float $time): array
+	private function chase(array $player, array $depot, Landscape $land, float $water, float $time, ?array $tumbleVelocity): array
 	{
 		$dx = $player['x']-$this->now['x']; $dz = $player['z']-$this->now['z'];
 		$range = hypot($dx,$dz);
 		$heading = $player['yaw']-$player['drift'];
-		$vx = sin($heading)*$player['speed']; $vz = cos($heading)*$player['speed'];
+		[$vx,$vz]=$tumbleVelocity ?? [sin($heading)*$player['speed'],cos($heading)*$player['speed']];
+		$carrierSpeed=$tumbleVelocity===null ? abs($player['speed']) : hypot($vx,$vz);
 		$speed = max(0.,$this->now['speed']);
 		$lead = $range < 350. ? self::interceptTime($dx,$dz,$vx,$vz,$speed)
 			: min(12.,self::arrival($range,$speed));
-		// Commit only part of the separation to prediction. Even on a head-on pass Blue drives out to meet the carrier.
-		$lead = min($lead,.6*$range/max(1.,abs($player['speed'])));
+		// On a head-on pass we must drive out to meet them. Crossing traffic needs its full lateral lead.
+		$closing = -($dx*$vx+$dz*$vz)/max(1.,$range);
+		if($closing>.7*$carrierSpeed) $lead = min($lead,.6*$range/max(1.,$carrierSpeed));
+		// Once the cars are on intersecting courses, aim where their actual velocities
+		// bring them abreast. An acceleration-only ETA can jump far beyond a fast pass.
+		if($range<350. && $speed>5.) {
+			$heading=$this->now['yaw']-$this->now['drift'];
+			$rx=$vx-$speed*sin($heading); $rz=$vz-$speed*cos($heading);
+			$pass=-($dx*$rx+$dz*$rz)/max(1.,$rx*$rx+$rz*$rz);
+			if($pass>0. && $pass<3. && hypot($dx+$rx*$pass,$dz+$rz*$pass)<max(8.,.25*$range)) $lead=$pass;
+		}
+		if($tumbleVelocity!==null) $lead=min($lead,1.);
 		$this->contactPoint = ['x'=>$player['x']+$vx*$lead,'z'=>$player['z']+$vz*$lead];
+		if($tumbleVelocity!==null) $this->contactPoint['tumbleSpeed']=$carrierSpeed;
 
 		// Close steering follows every tick. Give a longer terrain survey time to build and reuse its route.
 		if($this->intercept !== null && $time < $this->nextIntercept) return $this->intercept;
@@ -164,31 +179,45 @@ final class DeliveryMatch
 		$bound = $land->recipe()['worldSize']/2-6.;
 		$x = max(-$bound,min($bound,$this->contactPoint['x']));
 		$z = max(-$bound,min($bound,$this->contactPoint['z']));
+		// On a homeward straight, cut across to the return lane. Keep the meeting point
+		// upfield and give the route survey a stable goal as the carrier steers over bumps.
+		$hx=$depot['x']-$player['x']; $hz=$depot['z']-$player['z']; $home=hypot($hx,$hz);
+		if($range>350. && $home>80. && $vx*$hx+$vz*$hz>.75*$home*$carrierSpeed) {
+			$ahead=min(.85*$home,$lead*$carrierSpeed);
+			$x=$player['x']+$ahead*$hx/$home; $z=$player['z']+$ahead*$hz/$home;
+		}
 		$y = $land->height($x,$z);
 		$failed = $this->driver->routeFailed();
 		if($y <= $water+.15 || $failed) {
 			$x = $player['x']; $z = $player['z']; $y = $land->height($x,$z);
 		}
 		if($this->intercept === null || $failed
-			|| hypot($x-$this->intercept['x'],$z-$this->intercept['z']) > max(6.,min(150.,.15*$range)))
+			|| hypot($x-$this->intercept['x'],$z-$this->intercept['z']) > max(6.,.25*$range))
 			$this->intercept = ['kind'=>'rival','x'=>$x,'z'=>$z,'y'=>$y];
 		return $this->intercept;
 	}
 
-	/** Close the last few car lengths on a clear line, including a carrier directly behind the rival. */
-	private function interceptControls(array $goal, Landscape $land, float $water): ?array
+	/** Take a direct line across open ground, handing obstructions back to the route planner. */
+	private function interceptControls(array $goal, Landscape $land, float $water, float $dt): ?array
 	{
 		$p = $this->now;
 		$dx = $goal['x']-$p['x']; $dz = $goal['z']-$p['z']; $range = hypot($dx,$dz);
-		if($range > min(270.,max(95.,3.8*abs($p['speed'])+65.)) || $p['motion'] !== 'driving' || $p['roadHold'] > 0.) return null;
-		$n = max(1,(int)ceil($range/6.));
-		$sideX = $dz/max(1.,$range); $sideZ = -$dx/max(1.,$range);
+		if($range > 650. || $p['motion'] !== 'driving' || $p['roadHold'] > 0.) return null;
+		// Keep both tire tracks at six-meter resolution on the approach. Space the distant
+		// probes farther apart to keep the same 45-sample budget per track at full chase range.
+		$n=max(1,min(45,(int)ceil($range/6.)));
+		$nearSteps=min(25,$n);
+		$nearStep=min(6.,$range/$n);
+		$farStep=($range-$nearSteps*$nearStep)/max(1,$n-$nearSteps);
+		$ux=$dx/max(.001,$range); $uz=$dz/max(.001,$range);
 		foreach([-1.,1.] as $side) {
-			$x = $p['x']+$side*$sideX; $z = $p['z']+$side*$sideZ;
+			$x = $p['x']+$side*$uz; $z = $p['z']-$side*$ux;
 			$last = $land->height($x,$z);
 			for($i=1;$i<=$n;$i++) {
-				$height = $land->height($x+$dx*$i/$n,$z+$dz*$i/$n);
-				if($height < $water+.15 || abs($height-$last) > .48*$range/$n+.1) return null;
+				$step=$i<=$nearSteps ? $nearStep : $farStep;
+				$x+=$ux*$step; $z+=$uz*$step;
+				$height = $land->height($x,$z);
+				if($height < $water+.15 || abs($height-$last) > .48*$step+.1) return null;
 				$last = $height;
 			}
 		}
@@ -199,6 +228,13 @@ final class DeliveryMatch
 		$wheel = atan2(2.*Car::WHEELBASE*sin($error),$look);
 		$steer = max(-1.,min(1.,-$wheel/Car::steeringLimit($p['speed'])));
 		if(abs($error)>1.4 && !$reverse) $steer=$error>0. ? -1. : 1.;
+		// Leave braking room to hit a rolling or stranded car on the ground.
+		if(isset($goal['tumbleSpeed']) && $p['speed']>0. && $p['speed']**2>($goal['tumbleSpeed']+18.)**2+1.4*Car::SERVICE_BRAKE*$range)
+			return [-1.,$steer,false,false];
+		$pathError=self::angle($error+$p['drift']);
+		$slide=$this->slideControls($p,$dt,$steer,$pathError,$pathError,Car::TOP_SPEED_MPH*Car::MPS_PER_MPH,
+			$p['wheelContacts']>=3 && $range>6.,20.);
+		if($slide!==null) return $slide;
 		$brake = !$reverse && abs($error)>1. && $p['speed']>14.;
 		return [$reverse || $brake ? -1. : 1.,$steer,$brake && abs($error)>1.4,
 			!$reverse && abs($error)<.3 && $p['speed']>5. && $range>12.];
@@ -209,7 +245,8 @@ final class DeliveryMatch
 		$this->before = $this->now;
 		$direct = null;
 		if($goal!==null && $this->contactPoint!==null)
-			$direct = $this->holdLane ? [0.,0.,true,false] : $this->interceptControls($this->contactPoint,$land,$water);
+			$direct = $this->holdLane ? [0.,0.,true,false] : $this->interceptControls($this->contactPoint,$land,$water,$dt);
+		if($direct===null || $this->holdLane) $this->resetSlide();
 		[$pedal,$steer,$brake,$boost] = $direct ?? ($planner !== null
 			? $this->driver->controls($planner,$land,$this->before,$goal,$dt,$challenger,$patrolSteer)
 			: [0.,0.,true,false]);
