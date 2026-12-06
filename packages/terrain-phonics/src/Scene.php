@@ -3048,9 +3048,9 @@ final class Scene
 		glBindVertexArray($this->vao[0]);
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 		$stars = $this->atmosphere->stars;
-		$meteor = $environment['nightVisibility'] > 0. ? $stars->meteor($time) : null;
+		$meteors = $environment['nightVisibility'] > 0. ? $stars->meteors($time) : [];
 
-		if($starVisibility > 0. || $meteor !== null)
+		if($starVisibility > 0. || $meteors)
 		{
 			$this->starsProgram->use();
 			$this->scalar($this->starsProgram, 'uGeographicSign', $this->atmosphere->reverseNorth ? -1. : 1.);
@@ -3099,11 +3099,13 @@ final class Scene
 
 			if($starVisibility > 0.) glDrawArrays(GL_POINTS, 0, 2400);
 
-			if($meteor !== null)
+			if($meteors) $this->scalar($this->starsProgram, 'uStarVisibility', $environment['nightVisibility']);
+
+			// One ribbon each. Past 60 a minute several are in flight at once.
+			foreach($meteors as [$id, $age])
 			{
-				$this->scalar($this->starsProgram, 'uStarVisibility', $environment['nightVisibility']);
-				glUniform1i($this->starsProgram->location('uMeteorId'), $meteor[0]);
-				$this->scalar($this->starsProgram, 'uMeteorAge', $meteor[1]);
+				glUniform1i($this->starsProgram->location('uMeteorId'), $id);
+				$this->scalar($this->starsProgram, 'uMeteorAge', $age);
 				glDrawArrays(GL_TRIANGLE_STRIP, 2400, 4);
 			}
 		}

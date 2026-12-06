@@ -62,7 +62,6 @@
   },
   "exports": {},
   "preload": [
-    "shaders/grid-surface.glsl",
     "textures/cloud-noise.r8",
     "shaders/atmosphere-aerial.frag",
     "shaders/atmosphere-aerial.glsl",
@@ -94,6 +93,7 @@
     "shaders/flash-shadows.frag",
     "shaders/fog-banks.glsl",
     "shaders/galaxy.frag",
+    "shaders/grid-surface.glsl",
     "shaders/joined-material.glsl",
     "shaders/journey-palette.glsl",
     "shaders/journey-surface.glsl",
@@ -220,7 +220,7 @@
   ],
   "integrity": {
     "autoload.php": "sha256-vSmUMMSIdBaV9zSGw3vX45YUc3LpyzWbEq/rSO+PzTc=",
-    "src/Atmosphere.php": "sha256-iSzl6g1WHYhD/Sg+zgVTGZjql0ggzBWnWYPlIDt3ed4=",
+    "src/Atmosphere.php": "sha256-X/PqrATVm154q6vUHVHTWn/EXSdId09GlPwFkIE/mUA=",
     "src/AtmosphereLayers.php": "sha256-uxFpEp/wjwSp1S48hvawm/nNVpWSzRr01WcX2fTv6AU=",
     "src/AtmosphereRenderer.php": "sha256-BBcbH7TW41C9v/OYUR6Yf8ZWPphPT548cmichNeoh4s=",
     "src/AuroraRenderer.php": "sha256-B0yb3Tqwja3XNT93Q0HZ8757fBGcqdoehfrbcryHx4w=",
@@ -248,13 +248,14 @@
     "src/RoadFill.php": "sha256-ZQTSb7l3L/RsT3VTGmrDwcycovNA0JcN59sNOcHVlBI=",
     "src/RoadMarkings.php": "sha256-IuoijO8bmw4CZkOt0mXMTGpZFkYmTgempoy4Hmh7Yc0=",
     "src/RoadsideDetail.php": "sha256-AhaXd9gX3kd899NsOw7K9Nug3MXmoU6XNkEFfQCh994=",
-    "src/Scene.php": "sha256-Nfx+u+nZuKlxgQBlM4j9rhIShPbmmrU/XO/A7kDygWc=",
+    "src/Scene.php": "sha256-59IjNijVn89iMa92lRTvNa9LHRWInoPjz6OZ2gynYmc=",
     "src/SkyOptics.php": "sha256-4JCFa6wErbDg8S1UybPh19Rku1Qn2RfdQacVrvZrp0U=",
     "src/SpotLights.php": "sha256-UV3N6+v9gGmuWMJpAMODcNQfgLrZFzQ+Vl7HMngnZlc=",
-    "src/Starfield.php": "sha256-jqtzK5xUOcqwIkHMEqZCnblTGiNnIPdYFhoEr9zV/VA=",
+    "src/Starfield.php": "sha256-y55HQ8cNv+KMCthdqPzaFn+9HE3Z124LnEBvnbnyT2c=",
     "src/SurfaceLayers.php": "sha256-fjufHVRiL7zelG3XwLUqhkQwRTdMXx59bJM0haHKRoI=",
     "src/SurfaceSampleBuffer.php": "sha256-NTboEIsOL/bd4S7lWThVqcGIdkvT4kwkznkQraWZceQ=",
     "src/TerrainAppearance.php": "sha256-vs5gEDjKNo8YS8HCtLLBhz4r7WNoXnKKY5AJ3+XAuLg=",
+    "src/TerrainGrid.php": "sha256-pSFxOw/fKzt8S2t1wYdiro9Cz3d/0lXDm+5EfQczBgQ=",
     "src/TerrainShadows.php": "sha256-OByz8W1ZR4EAL+XD1X0uNcnF5bAVAYEPMpyIfCcepac=",
     "src/TerrainSurface.php": "sha256-W7ZWBX4vMRRw0O3ibT6DWKrovDqkVHSx5vimX7dA9iE=",
     "src/TriangleShadows.php": "sha256-jJAV2iJe6sYurxRA1ZEbqV3ht2LTwj/2HPjYfWcac0Y=",
@@ -294,6 +295,7 @@
     "shaders/flash-shadows.frag": "sha256-Si58ac6GzKqL+j2ibl+eNo8nxkITrvzd9lZZvpB66/4=",
     "shaders/fog-banks.glsl": "sha256-MlxFnMvfHJ2S1hg+VdoLPJoijghJN6b6HUDkoZEmM2M=",
     "shaders/galaxy.frag": "sha256-FF/aeUU65fEG1B/SNhWAg4cEDAyvtoJ6jc875HJDMxo=",
+    "shaders/grid-surface.glsl": "sha256-DgJPCrfGYXEB36NMibfkO6fp/uvRydaqG6T5a/1vx14=",
     "shaders/joined-material.glsl": "sha256-8D3v04WWiHncd7ewtQPYGZwIdduxz5VhKKKPLVrJn98=",
     "shaders/journey-palette.glsl": "sha256-4/TOeKbnCu23uISxnEI1ZmLQzeULnYhewwsem8wVdOo=",
     "shaders/journey-surface.glsl": "sha256-J8NAkOh8Qg2oPn6NIfF2NHTl0dqnP0aZDVgMfg9wEsw=",
@@ -323,7 +325,7 @@
     "shaders/sky.vert": "sha256-SXzckrvME1jSTC/hdNaWcJbN8x2TpL8sPFsx837//2Y=",
     "shaders/spot-lights.glsl": "sha256-0xDbU0pGRn6qVgtHd2WAUiZRFwZjIRUH4aEhlWo3Q64=",
     "shaders/stars.frag": "sha256-shBuO4i7ryv5pIX99PxMIXriHcw4i8L0C+mKa1vl9RI=",
-    "shaders/stars.vert": "sha256-p4ehO4egrHvTiNQrYjr1X6v6/+vTRrDIQYrO9BoO1WA=",
+    "shaders/stars.vert": "sha256-bWVSVND12OysbA3Qnzfi0vbmhL6afq2AQ3fzlkkpTe8=",
     "shaders/surface-layers.glsl": "sha256-L4WpPSKGSOKh+DgluS71NfRr2IisqqeUtJTBK4VizmM=",
     "shaders/surface-samples.glsl": "sha256-Bmnoa0EUAaJHcVlpsU2OMYr+NHAQPQPLvtQkSarnO9Y=",
     "shaders/terrain.frag": "sha256-baMVLiH6YwhuPELa2F+eb+wFVoBkzDEbjQR0XrXitJQ=",
@@ -337,8 +339,6 @@
     "textures/cloud-noise.r8": "sha256-Eko16789FESS13qMxJRtsRxHukcrWq9R8EuJAsbqPR8=",
     "textures/moon-license.txt": "sha256-+7RlHAk16rvco/AbjyMm7PRSKIf+o2CbR0QssR2dk9I=",
     "textures/moon.rg8": "sha256-5cRqd5ioRciMEbZwR3O2B2K0ulNUFkmS6UbXFuY8cOA=",
-    "textures/sky-optics.rgba8": "sha256-N0GCMwOD4sFqhpTRLRRCaut0uoZl6R4fqpsyAH2+Xkk=",
-    "src/TerrainGrid.php": "sha256-pSFxOw/fKzt8S2t1wYdiro9Cz3d/0lXDm+5EfQczBgQ=",
-    "shaders/grid-surface.glsl": "sha256-DgJPCrfGYXEB36NMibfkO6fp/uvRydaqG6T5a/1vx14="
+    "textures/sky-optics.rgba8": "sha256-N0GCMwOD4sFqhpTRLRRCaut0uoZl6R4fqpsyAH2+Xkk="
   }
 }

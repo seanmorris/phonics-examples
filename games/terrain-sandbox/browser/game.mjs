@@ -4492,8 +4492,8 @@ function markup(journeyMarkup, grassMarkup, offroadMarkup)
 	<p class="terrain-note">Thin ice cloud high in the sky puts a ring 22° round the sun, red on its inner edge, and a bright sun dog either side of the sun at the sun's own height. The dogs stand farther out as the sun climbs and are gone once it is 61° up.</p>
 	<h2>Stars</h2>
 	${range('Star brightness · %', 'starBrightness', 0, 200, 1, 100)}
-	${range('Twinkle · %', 'starTwinkle', 0, 100, 1, 0)}
-	${wide(range('Shooting stars · per min', 'shootingStars', 0, 60, 1, 0))}
+	${range('Twinkle · %', 'starTwinkle', 0, 300, 1, 0)}
+	${wide(range('Shooting stars · per min', 'shootingStars', 0, 300, 1, 0))}
 	${wide(weatherRange('Milky Way · %', 'milkyWay', 0, 300, 5, 100))}
 	<p class="terrain-note">Brighter stars appear earlier at dusk. Shooting stars are counted across the whole sky.</p>
 	<h2>Light &amp; Haze</h2>

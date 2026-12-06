@@ -16,7 +16,7 @@ final class JourneyClimate
 		'aurora'=>[0,200], 'auroraSkyDim'=>[0,100], 'auroraWarmth'=>[0,100]];
 	private const PERIODS = ['azimuth'=>360., 'heading'=>360., 'moonPhase'=>Atmosphere::SYNODIC_MONTH];
 	public const SKY = ['azimuth'=>[0,360], 'elevation'=>[-90,88], 'starBrightness'=>[0,200],
-		'starTwinkle'=>[0,100], 'shootingStars'=>[0,60]] + self::LIGHT;
+		'starTwinkle'=>[0,300], 'shootingStars'=>[0,300]] + self::LIGHT;
 	public const WEATHER = ['coverage'=>[0,100], 'altitude'=>[100,30000], 'shadow'=>[0,100],
 		'cloudLight'=>[0,100], 'stormDark'=>[0,100], 'wind'=>[0,150], 'heading'=>[0,360],
 		'intensity'=>[0,100], 'lightning'=>[0,100]] + Weather::EFFECT_LIMITS;

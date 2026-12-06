@@ -623,7 +623,7 @@ final class Atmosphere
 		if($this->stars->twinkle > 0. && $this->starVisibility() > 0.) return true;
 
 		return $this->nightVisibility() > 0.
-			&& ($this->stars->meteor($time) !== null || $this->stars->meteor($previous) !== null);
+			&& ($this->stars->meteors($time) || $this->stars->meteors($previous));
 	}
 
 	/**

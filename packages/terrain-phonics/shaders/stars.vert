@@ -91,7 +91,10 @@ void main()
 		float angle = (6.2831853/1024.)*uStarTime;
 		float rate = floor(mix(460.,1180.,randomUnit(id+9702u)));
 		float wave = .68*sin(angle*rate+phase)+.32*sin(angle*(rate+377.)+2.*phase);
-		gain *= 1.+uTwinkle*mix(.94,.58,height)*wave;
+		// Up to 100 percent a star dims and brightens alike. Past that only the bright side grows, so a star flares
+		// higher but never dims further than it does at 100 percent, and never goes out.
+		float swing = mix(.94,.58,height)*wave;
+		gain *= 1.+(swing>0. ? uTwinkle : min(uTwinkle,1.))*swing;
 	}
 	vColor = sqrt(1.0 - exp(-uExposure * gain * tint * (0.10 + 2.0 * magnitude)));
 	float nearMoon = exp(-acos(clamp(dot(ray, uMoonDirection), -1.0, 1.0)) / 0.14);

@@ -153,6 +153,8 @@ $s=new Session(['worldSize'=>256]);
 $send=static fn($a)=>$s->input(['actions'=>[$a]],0.,1.);
 $send('demo-record');
 $send(['type'=>'weather','preset'=>'snow']);
+$s->input(['values'=>['starTwinkle'=>300,'shootingStars'=>300]],0.,1.);
+check($s->atmosphere->stars->twinkle===300. && $s->atmosphere->stars->perMinute===300.,'Star twinkle runs to 300 percent and shooting stars to 300 a minute.');
 $s->input(['values'=>['starBrightness'=>175,'starTwinkle'=>40,'shootingStars'=>12]],0.,1.);
 for($i=0;$i<12;$i++) { $s->step(1/60); $s->demo->capture($s); }
 $snowSample=$s->demo->duration();

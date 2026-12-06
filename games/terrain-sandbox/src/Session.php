@@ -2124,7 +2124,7 @@ final class Session
 			'circuitStartTolerance'=>[0,20000], 'circuitTurnRadius'=>[1,INF],
 			'azimuth' => [0,360],'elevation' => [-90,88],'haze' => [0,5],'exposure' => [.1,4], 'nightGlow' => [0,1],
 			'diskSize' => JourneyClimate::LIGHT['diskSize'], 'horizonMagnification' => JourneyClimate::LIGHT['horizonMagnification'],
-			'skyLight' => [0.,3.], 'aurora' => [0.,200.], 'auroraSkyDim' => [0.,100.], 'auroraWarmth' => [0.,100.], 'moonPhase' => [0.,Atmosphere::SYNODIC_MONTH], 'moonGlow' => [0.,200.], 'moonHalo' => [0.,200.], 'starBrightness'=>[0.,200.], 'starTwinkle'=>[0.,100.], 'shootingStars'=>[0.,60.],
+			'skyLight' => [0.,3.], 'aurora' => [0.,200.], 'auroraSkyDim' => [0.,100.], 'auroraWarmth' => [0.,100.], 'moonPhase' => [0.,Atmosphere::SYNODIC_MONTH], 'moonGlow' => [0.,200.], 'moonHalo' => [0.,200.], 'starBrightness'=>[0.,200.], 'starTwinkle'=>[0.,300.], 'shootingStars'=>[0.,300.],
 			'quality' => [.5,2],'grass' => [0,2],'speed' => [5,300],'gateAltitude' => [0.0,400.0],
 			'balloonAltitude' => [12.0,1200.0], 'gateWidth' => [0.0,300.0],'gateHeight' => [0.0,150.0],
 			'waterLevel' => [-10000,10000],'waterChoppiness' => [0,300]];

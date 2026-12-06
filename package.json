@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "@noble/curves": "2.4.0",
-    "@seanmorris/phonics": "https://github.com/seanmorris/php-wasm-engine/archive/59099ac3a678e97bafcb1844a87eca96aae29392.tar.gz"
+    "@seanmorris/phonics": "https://github.com/seanmorris/php-wasm-engine/archive/9533489e36d343719e181728ab58be4f15c357f8.tar.gz"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",

@@ -131,7 +131,7 @@ As the sun drops below the horizon, stars appear and a blue ambient light picks 
 
 ### Set the night sky
 
-In **Sky → Stars**, **Star brightness** also sets when the first stars appear. At 100% they begin fading in at sunset. At 200% the brightest are already visible before sunset. **Twinkle** varies each star’s brightness independently. **Shooting stars** sets the number of streaks per minute across the entire sky after sunset. Look up for a wider view. A value of zero turns either effect off.
+In **Sky → Stars**, **Star brightness** also sets when the first stars appear. At 100% they begin fading in at sunset. At 200% the brightest are already visible before sunset. **Twinkle** varies each star’s brightness independently, up to 300%. Past 100% a star flares brighter at the top of its swing and dims no further at the bottom, so it never goes out. **Shooting stars** sets the number of streaks per minute across the entire sky after sunset, up to 300. Up to 60 a minute, one crosses at a time; past that, several fly at once. Most start high overhead, and a car's view takes in about a fifth of them, so look up for a wider view. A value of zero turns either effect off.
 
 ### Watch the moon
 
