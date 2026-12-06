@@ -21,6 +21,10 @@ final class SandboxMenu
 {
 	public const TITLE = 'PAUSED';
 	private const SCREENSHOT = 'Screenshot view';
+	/** Panel width at the renderer's largest scale: room for the longest description and the hint line in the menu face. */
+	public const WIDTH = 960;
+	/** The menu face, a BMFont the front menu's lettering also comes from. Its small size is drawn nearest one to one. */
+	private const FONT = 'cruisin-php-menu-small.json';
 	/** Headings for each mode's controls. */
 	private const MODES = ['fly' => 'Free flight', 'car' => 'Car', 'craft' => 'Watercraft', 'jet' => 'F5'];
 	/** Grass detail levels in the order the session numbers them. */
@@ -647,13 +651,8 @@ final class SandboxMenu
 
 		if($this->renderer === null)
 		{
-			$this->renderer = new MenuRenderer(new BitmapFont(
-				new Loader
-				, Resource::framework('resources/font.tsj')
-				, [Resource::framework('resources/buttons.tsj')]
-			));
-			// Wide enough for the renderer's hint line, Move through Hold Reset, at its largest scale.
-			$this->renderer->style['width'] = 820;
+			$this->renderer = new MenuRenderer(self::font());
+			$this->renderer->style['width'] = self::WIDTH;
 		}
 
 		$this->renderer->font->theme = $theme === 'touch' ? 'keyboard' : $theme;
@@ -661,6 +660,21 @@ final class SandboxMenu
 		glEnable(GL_BLEND);
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		$this->renderer->render($this->menu, $width, $height, $this->time);
+	}
+
+	/**
+	 * The pause menu's lettering: the game's own menu face, its capitals as tall as the core font's, so its rows keep
+	 * their height. The core font draws the few characters the face lacks, and the controller buttons are the core's.
+	 * @return BitmapFont A font for MenuRenderer, and for measuring the menu's text.
+	 */
+	public static function font(): BitmapFont
+	{
+		return new BitmapFont(
+			new Loader
+			, dirname(__DIR__) . '/assets/fonts/' . self::FONT
+			, [Resource::framework('resources/buttons.tsj')]
+			, ['capHeight' => 12, 'fill' => [Resource::framework('resources/font.tsj')]]
+		);
 	}
 
 	/**

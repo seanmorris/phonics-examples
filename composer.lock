@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5d1e80c57e9a1f33f46d67c13ad003aa",
+    "content-hash": "78b1d4df336d13510f15f3641340835a",
     "packages": [
         {
             "name": "seanmorris/phonics",
@@ -12,12 +12,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/seanmorris/php-wasm-engine.git",
-                "reference": "3fd856deeab0a32185c1a39ce6db937d22907e78"
+                "reference": "12f9083e331f3c7fe4648a27487017eb65f1a753"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/seanmorris/php-wasm-engine/zipball/3fd856deeab0a32185c1a39ce6db937d22907e78",
-                "reference": "3fd856deeab0a32185c1a39ce6db937d22907e78",
+                "url": "https://api.github.com/repos/seanmorris/php-wasm-engine/zipball/12f9083e331f3c7fe4648a27487017eb65f1a753",
+                "reference": "12f9083e331f3c7fe4648a27487017eb65f1a753",
                 "shasum": ""
             },
             "require": {
