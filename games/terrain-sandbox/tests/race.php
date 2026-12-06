@@ -1527,6 +1527,24 @@ $stale = $guide->navigationTarget(['x'=>18.,'z'=>116.]);
 foreach([['x'=>18.,'z'=>121.5], ['x'=>18.,'z'=>124.], ['x'=>-10.,'z'=>126.]] as $past)
 	expect(NavigationArrow::bearing($stale,$past,2.9,1/60)===2.9 && abs(wrap(NavigationArrow::bearing($stale,$past,null,0.)-M_PI))<1e-9,
 		'A vehicle over a waypoint line before the target moves on keeps the arrow ahead, as between demo samples');
+$scored = ['kind'=>'checkpoint'] + $stale['waypoint'];
+expect(abs(wrap(NavigationArrow::bearing($scored,['x'=>4.,'z'=>126.],null,0.)))<1e-9,
+	'A missed scored gate six meters behind the car points the arrow back');
+
+// Both legs of a hairpin can extend past the same waypoint plane.
+$bend = [[0.,0.],[0.,1000.]];
+for($i=1; $i<=12; $i++) {
+	$angle = M_PI*$i/12;
+	$bend[] = [60.*(1.-cos($angle)),1000.+60.*sin($angle)];
+}
+$bend[] = [120.,0.];
+$hairpin = new Circuit($bend,-5.,null);
+$approach = ['x'=>0.,'z'=>924.];
+[$x,$z,$yaw] = $hairpin->waypointAhead(2,$approach['x'],$approach['z']);
+$opening = ['x'=>$x,'z'=>$z,'yaw'=>$yaw,'halfWidth'=>18.75];
+$expected = NavigationArrow::bearing(['kind'=>'checkpoint']+$opening,$approach,M_PI,.1);
+expect(abs(wrap($expected-M_PI))>.1 && NavigationArrow::bearing(['kind'=>'checkpoint','waypoint'=>$opening],$approach,M_PI,.1)===$expected,
+	'On the approach to a hairpin the arrow turns toward the upcoming opening across the bend');
 $pose = ['x'=>0.,'z'=>241.];
 $target = $guide->navigationTarget($pose);
 $next = NavigationArrow::bearing($target,$pose,null,0.);

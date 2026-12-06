@@ -92,19 +92,18 @@ GLSL);
 		$aim = $target['waypoint'] ?? $target;
 		$dx = $aim['x'] - $vehicle['x'];
 		$dz = $aim['z'] - $vehicle['z'];
-		// A vehicle already over an unmarked waypoint's line is done with it, though the target may name it for a
-		// moment longer: it moves on between steps, and between a demo's samples. Pointing back at it would flick the
-		// arrow around. A missed scored gate is still pointed back to.
-		if(isset($target['waypoint']) && $dx*sin($aim['yaw']) + $dz*cos($aim['yaw']) < 0.)
-			return $previous ?? M_PI - $aim['yaw'];
 		if($target['kind'] === 'checkpoint')
 		{
 			// Project the vehicle onto the opening segment. Beyond an end, aim at that end.
 			$c = cos($aim['yaw']); $s = sin($aim['yaw']);
+			$pastWaypoint = isset($target['waypoint']) && $dx*$s + $dz*$c < 0.;
 			$across = max(-$aim['halfWidth'], min($aim['halfWidth'], -$dx*$c + $dz*$s));
 			$dx += $across*$c;
 			$dz -= $across*$s;
-			if($dx*$dx + $dz*$dz <= 1.5**2) return $previous ?? M_PI - $aim['yaw'];
+			// Allow for travel between demo samples after passing an unmarked opening.
+			// At 240 mph, 15 m covers 0.14 s. A distant waypoint across a hairpin still steers the arrow.
+			$holdDistance = $pastWaypoint ? 15. : 1.5;
+			if($dx*$dx + $dz*$dz <= $holdDistance**2) return $previous ?? M_PI - $aim['yaw'];
 		}
 		$goal = atan2($dx, -$dz);
 		if($previous === null) return $goal;
