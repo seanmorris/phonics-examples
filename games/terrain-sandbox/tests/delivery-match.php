@@ -139,15 +139,24 @@ check($run->carrying && !$run->match->carrying && $s->navigationTarget()===$depo
 check($s->checkpointReadout()['title']==='PACKAGE STOLEN','Taking the rival’s box replaces the lost prompt.');
 $place($s->car,0.,15.,M_PI,30.);
 for($i=0;$i<40 && $run->delivered<3;$i++) $s->step(1/60);
-check($run->delivered===3 && $run->match->delivered===2 && $s->message==='You win the delivery match!','Only the carrier scores, and three ends the match.');
+check($run->delivered===3 && $run->match->delivered===2 && $s->message==='Final package delivered.','Only the carrier scores, and three ends the match.');
 
 $win=$s->checkpointReadout();
 check($win['title']==='PACKAGE DELIVERED' && $win['progress']==='3/3','The winning delivery still displays the player’s score.');
 $act('pause'); $s->step(5.);
 check($s->checkpointReadout()===$win,'Pausing holds the delivery message and its wipe.');
 $act('pause');
-for($i=0;$i<=240;$i++) $s->step(1/60);
-check($s->checkpointReadout()===null,'A completed match clears its announcement.');
+$finish=new DemoEvents;
+$finish->capture($s,$s->car->state(),0,100000);
+$result=DemoEvents::import($finish->export(),1)->at(0,$s->time,'car');
+$duration=TerrainSandbox\CheckpointHud::duration(false,false);
+$finishTime=$run->notice['at'];
+foreach([[$duration-.01,'PACKAGE DELIVERED'],[$duration+.01,'YOU WIN'],[2*$duration-.01,'YOU WIN'],[2*$duration+.01,null]] as [$elapsed,$title]) {
+	$s->time=$finishTime+$elapsed;
+	$readout=$s->checkpointReadout();
+	check(($readout['title']??null)===$title && $s->checkpointReadout($result)===$readout,'The live and replay HUD finish the score before announcing the win, then clear.');
+	if($title==='YOU WIN') check(!isset($readout['progress']) && abs($readout['age']-($elapsed-$duration))<1e-6,'The win has its own flash clock and no score underneath.');
+}
 
 // A saved run can begin mid-delivery or seek over either direction of a steal.
 $states=[$matchState(0,0),$matchState(0,0,true),$matchState(0,0,false,true),$matchState(0,0,true),$matchState(1,0)];

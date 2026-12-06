@@ -2496,7 +2496,7 @@ export function activate({module, canvas, session, services})
 			if(label !== announcement.textContent)
 			{
 				announcement.textContent = label;
-				frame.classList.toggle('has-package-notice', label.startsWith('PACKAGE '));
+				frame.classList.toggle('has-package-notice', label.startsWith('PACKAGE ') || label === 'YOU WIN');
 			}
 		}
 	});
@@ -2698,7 +2698,7 @@ function updateRace(line, state, showFinish = false)
 			const {cpuCarrying, cpuScore, goal, winner} = delivery.match;
 			let instruction = 'Finding a package site…';
 
-			if(winner) instruction = winner === 'player' ? 'You win!' : 'CPU wins!';
+			if(winner) instruction = winner === 'player' ? 'Final score' : 'CPU wins!';
 			else if(cpuCarrying) instruction = 'Hit the CPU to steal the box';
 			else if(delivery.carrying)
 			instruction = delivery.twoGoals ? 'Return to your red goal' : 'Return to the depot';

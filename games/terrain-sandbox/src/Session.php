@@ -4340,14 +4340,16 @@ final class Session
 			$notice = $events === null ? $this->delivery->notice : ($events['packageNotice'] ?? null);
 			if($notice === null) return null;
 			$age = $this->time-$notice['at'];
-			if($age < 0. || $age >= CheckpointHud::duration(false,false)) return null;
+			$duration = CheckpointHud::duration(false,false);
+			if($age < 0. || $age >= 2*$duration) return null;
 			$readout = ['title'=>'PACKAGE '.strtoupper($notice['kind']), 'age'=>$age];
 			if($notice['kind'] === 'delivered') {
 				$count = $events === null ? $this->delivery->delivered : $events['delivery']['delivered'];
 				$goal = $events === null ? ($this->delivery->match ? DeliveryMatch::TO_WIN : null) : ($events['delivery']['match']['goal'] ?? null);
+				if($age >= $duration && $count === $goal) return ['title'=>'YOU WIN','age'=>$age-$duration];
 				$readout['progress'] = $goal === null ? (string)$count : $count.'/'.$goal;
 			}
-			return $readout;
+			return $age < $duration ? $readout : null;
 		}
 		$signal = $events['duelClock']['standing'] ?? '';
 		$remaining = isset($events['duelClock']['green']) ? $events['duelClock']['green'] - $this->time : null;

@@ -217,8 +217,9 @@ GLSL);
 			$this->title = $split['title']; $this->seconds = $seconds; $this->number = $number;
 			$this->caption = $split['caption'] ?? '';
 			$this->place = $split['place'] ?? null;
-			// The countdown occupies the arrow's position so the start banner stays readable below it.
-			$y = ($split['startSignal'] ?? false) ? max(10.,.035*$height) : 12.+min(166.,.182*$height,.272*$width);
+			// Both the countdown and the standalone win occupy the top-center slot.
+			$topCenter = ($split['startSignal'] ?? false) || $this->title === 'YOU WIN';
+			$y = $topCenter ? max(10.,.035*$height) : 12.+min(166.,.182*$height,.272*$width);
 			$titleHeight = max(16.,min(32.,.035*$height));
 			$gap = max(2.,min(6.,.005*$height));
 			$clockHeight = max(28.,min(66.,.068*$height));

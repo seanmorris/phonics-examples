@@ -752,7 +752,7 @@ $engine->start(
 			$score = $sample === null ? $session->delivery->delivered : $events['delivery']['delivered'];
 			$carrying = $sample === null ? $session->delivery->carrying : $events['delivery']['carrying'];
 			$clock = ['score'=>$score.':'.$deliveryMatch['cpuScore'],'standing'=>match($deliveryMatch['winner']) {
-				'player'=>'YOU WIN', 'cpu'=>'CPU WINS',
+				'player'=>'', 'cpu'=>'CPU WINS',
 				default=>$carrying ? 'RETURN TO DEPOT' : ($deliveryMatch['cpuCarrying'] ? 'STEAL THE PACKAGE' : 'FIRST TO '.$deliveryMatch['goal']),
 			}];
 		}

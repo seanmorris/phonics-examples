@@ -292,7 +292,7 @@ final class DeliveryRun
 		$this->carrying = $match->carrying = false;
 		if($i === 0) {
 			$this->notice = ['kind'=>'delivered','at'=>$time];
-			return ++$this->delivered === DeliveryMatch::TO_WIN ? 'You win the delivery match!' : 'You delivered! Finding the next box…';
+			return ++$this->delivered === DeliveryMatch::TO_WIN ? 'Final package delivered.' : 'You delivered! Finding the next box…';
 		}
 		return ++$match->delivered === DeliveryMatch::TO_WIN ? 'CPU wins the delivery match.' : 'CPU delivered. Finding the next box…';
 	}
