@@ -343,6 +343,33 @@ foreach([['crest',24.,24.],['drop',0.,24.],['constant grade',24.,-24.],['gentle'
 	else check(!$hills && !$dips,'A constant grade or gentle roller cannot unload the suspension.');
 	$profile->close();
 }
+// Each individual road is a straight, constant grade. Only a trip across the node reveals the crest.
+foreach(['fork','merge'] as $kind) {
+	$land=new Landscape(['worldSize'=>1024,'heightScale'=>0.,'detailAmplitude'=>0.]);
+	$join=[0.,0.,0.];
+	$land->queue(pavement([0.,-60.,-450.],$join));
+	$land->queue(pavement($join,[0.,-60.,450.]));
+	$side=[250.,-60.,$kind==='merge' ? -450. : 450.];
+	$land->queue($kind==='merge' ? pavement($side,$join) : pavement($join,$side));
+	$land->commit();
+	$signs=warnings($land,RoadWarnings::HILL);
+	check(count($signs)===($kind==='fork' ? 1 : 2),"The $kind warns once on each uphill approach to the shared crest.");
+	foreach($signs as $face) check($face[1]<-70. && $face[3]>0.,"The $kind places its hill warning before the crest, facing drivers.");
+	$land->close();
+}
+
+// No spline was edited. A later terrain stamp changes the physical wheel path beside the junction.
+$land=new Landscape(['worldSize'=>1024,'heightScale'=>0.,'detailAmplitude'=>0.]);
+foreach([[[0.,0.,-450.],[0.,0.,0.]],[[0.,0.,0.],[200.,0.,450.]],[[0.,0.,0.],[-200.,0.,450.]]] as [$a,$b])
+	$land->queue(pavement($a,$b));
+$land->commit();
+check(!warnings($land,RoadWarnings::HILL),'The level fork needs no hill warning.');
+$land->queue(['type'=>'raise','x'=>0.,'z'=>-42.,'radius'=>18.,'amount'=>3.]); $land->commit();
+check(count(warnings($land,RoadWarnings::HILL))===1,'The finished surface warns once for a bump shared by both routes.');
+$land->undo();
+check(!warnings($land,RoadWarnings::HILL),'Undoing the bump removes the warning.');
+$land->close();
+
 foreach([650.,2500.] as $radius) {
 	// A long parabolic hill tests gradual unloading at high speed, without a sharp change of pitch.
 	$profile=new Landscape(['worldSize'=>2048]); $grade=180./$radius; $y=-90.*$grade;

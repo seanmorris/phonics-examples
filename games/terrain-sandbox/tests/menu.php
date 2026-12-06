@@ -12,6 +12,8 @@ use TerrainSandbox\MenuLevels;
 use TerrainSandbox\MenuRelief;
 use TerrainSandbox\Session;
 
+require __DIR__.'/support/junction-grades.php';
+
 $checks = 0;
 function check(bool $condition, string $message): void
 {
@@ -125,6 +127,7 @@ foreach($levels['journeys'] as $level)
 				check($row['state']['azimuth'] === $climate->initial['azimuth'] && $row['state']['elevation'] === $climate->initial['elevation'],
 					"The sun keeps its bearing and height through $square");
 		}
+		checkJunctionGrades($session->landscape,$level['name'].' A');
 		$survey=new JourneySigns;
 		iterator_count($survey->prepare($session->landscape,$session->journeyEndpoints()));
 		foreach(['B', 'C'] as $slot=>$exit)
@@ -132,6 +135,7 @@ foreach($levels['journeys'] as $level)
 			check($highways->completedRoads($exit, 'A', $session->landscape) !== null, 'Both forks reuse their packaged roads on approach');
 			$next=new Landscape($highways->recipe($exit));
 			iterator_count($highways->build($next,$exit));
+			checkJunctionGrades($next,$level['name'].' '.$exit);
 			$signs=new JourneySigns;
 			iterator_count($signs->prepare($next,$highways->signEndpoints($exit,$next)));
 			$marks=static fn($sites,$square)=>array_values(array_filter($sites,static fn($s)=>$s['kind']==='mile' && $s['square']===$square));

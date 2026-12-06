@@ -18,6 +18,9 @@ final class RoadWarnings
 	private array $sections=[], $starts=[], $features=[], $posts=[];
 	private float $length=0.;
 	private bool $closed=false;
+	/** Actual pavement surveyed inwards from either end of this path. */
+	private float $surveyedStart=0., $surveyedEnd=0.;
+	private array $junctionCrests=[];
 	private string $entrance, $exit;
 
 	private function append(array $road,int $direction,int $id): void
@@ -88,6 +91,22 @@ final class RoadWarnings
 			$approaches[$path->entrance][]=[$path,-1];
 			$approaches[$path->exit][]=[$path,1];
 			$incoming[$path->exit][]=$path;
+		}
+		foreach($approaches as $arms) {
+			if(count($arms)<3) continue;
+			$before=$after=[];
+			foreach($arms as [$path,$travel]) {
+				if($travel>0) $before[]=$path; else $after[]=$path;
+			}
+			if(!$before || !$after) continue;
+			// Sample the shared trunk once, however many arms meet it.
+			$outgoing=[];
+			foreach($after as $next) $outgoing[]=yield from $next->junctionSurface($land,false);
+			foreach($before as $previous) {
+				$approach=yield from $previous->junctionSurface($land,true);
+				foreach($after as $i=>$next) self::junctionProfile($previous,$next,$approach+$outgoing[$i]);
+				yield null;
+			}
 		}
 		foreach($paths as $path) yield from $path->survey();
 
@@ -228,14 +247,67 @@ final class RoadWarnings
 		return null;
 	}
 
-	/** Vertical separation from a tangent launch at top speed, after gravity acts across the measured span. */
-	private static function launchGap(array $before,array $top,array $after): float
+	/** Vertical separation from a tangent launch at the given speed, after gravity acts across the measured span. */
+	public static function launchGap(array $before,array $top,array $after,float $mph=Car::TOP_SPEED_MPH): float
 	{
 		$a=hypot($top[0]-$before[0],$top[2]-$before[2]); $b=hypot($after[0]-$top[0],$after[2]-$top[2]);
-		if(min($a,$b)<.1) return 0.;
+		if(min($a,$b)<.1 || $mph<=0.) return 0.;
 		$up=($top[1]-$before[1])/$a; $down=($after[1]-$top[1])/$b;
-		$distance=.5*($a+$b); $grade=.5*($up+$down); $speed=Car::TOP_SPEED_MPH*Car::MPS_PER_MPH;
+		$distance=.5*($a+$b); $grade=.5*($up+$down); $speed=$mph*Car::MPS_PER_MPH;
 		return .5*$distance*($up-$down)-.5*Session::DRIVING_GRAVITY*$distance**2*(1.+$grade**2)/$speed**2;
+	}
+
+	/** Both tire tracks on the finished pavement, including neighboring road shoulders and endcaps. */
+	private function junctionSurface(Landscape $land,bool $arriving): \Generator
+	{
+		$section=$arriving ? $this->sections[array_key_last($this->sections)] : $this->sections[0];
+		$road=$section[0];
+		$reach=6.*$road['width']+$road['shoulder'];
+		if($arriving) $this->surveyedEnd=$reach; else $this->surveyedStart=$reach;
+		$samples=[];
+		// Leave six survey intervals on either side for the broad-crest measurement.
+		$count=(int)floor(min($this->length,$reach+6*self::STEP)/self::STEP);
+		for($i=0;$i<=$count;$i++) {
+			$pose=$this->pose($arriving ? $this->length-$i*self::STEP : $i*self::STEP);
+			[$x,,$z]=$pose['position']; [$tx,$tz]=$pose['heading'];
+			foreach([-.5*Car::REAR_TRACK,.5*Car::REAR_TRACK] as $track=>$side) {
+				$px=$x+$side*$tz; $pz=$z-$side*$tx;
+				$samples[$arriving ? -$i : $i][$track]=[$px,$land->height($px,$pz),$pz];
+			}
+			if(($i&3)===0) yield null;
+		}
+		return $samples;
+	}
+
+	/** Survey a continuous driving line through the node. Keep a crest at the node on the affected approach. */
+	private static function junctionProfile(self $before,self $after,array $samples): void
+	{
+		$firstSample=min(array_keys($samples));
+		$start=max($firstSample,(int)ceil(-$before->surveyedEnd/self::STEP));
+		$end=min(max(array_keys($samples)),(int)floor($after->surveyedStart/self::STEP));
+		$first=null;
+		for($i=$start;$i<=$end+1;$i++) {
+			$gap=0.;
+			if($i<=$end) foreach([1,2,6] as $span) {
+				if(!isset($samples[$i-$span],$samples[$i+$span])) continue;
+				foreach($samples[$i] as $track=>$top) {
+					$gap=max($gap,self::launchGap($samples[$i-$span][$track],$top,$samples[$i+$span][$track]));
+				}
+			}
+			if($gap>CarSuspension::SAG) { $first??=$i; continue; }
+			if($first===null) continue;
+			$last=$i-1;
+			$at=$last-$first<4 ? (int)round(($first+$last)/2) : $first;
+			$a=$samples[max($firstSample,$at-4)][0]; $b=$samples[$at][0];
+			$kind=$b[1]-$a[1]>.015*hypot($b[0]-$a[0],$b[2]-$a[2]) ? self::HILL : self::DIP;
+			$path=$first<=0 ? $before : $after;
+			$offset=$first<=0 ? $before->length : 0.;
+			$from=min($path->length,$offset+$at*self::STEP);
+			$to=min($path->length,$offset+$last*self::STEP);
+			// Both branches may measure the same crest on their common pavement.
+			$path->junctionCrests[(string)$from]=[$from,$to,$kind];
+			$first=null;
+		}
 	}
 
 	/** Detect lateral turns and downward changes of vertical grade in the same, time-sliced sampling pass. */
@@ -263,6 +335,8 @@ final class RoadWarnings
 			if(count($window)<5) continue;
 			[$before,,$top,,$after]=$window; array_shift($window);
 			$at=($i-2)*$step;
+			if(($this->surveyedStart>0. && $at<=$this->surveyedStart) ||
+				($this->surveyedEnd>0. && $this->length-$at<=$this->surveyedEnd)) continue;
 			$gap=self::launchGap($before,$top,$after);
 			// A broad convex crest can exceed gravity before the wheels use their full droop.
 			// Only extend the measurement where the local curvature already permits a launch.
@@ -290,6 +364,7 @@ final class RoadWarnings
 			$last=array_pop($crests);
 			$crests[0]['start']=$last['start']-$this->length;
 		}
+		foreach($this->junctionCrests as [$at,$end,$kind]) $this->feature($at,$end,1,$kind);
 		foreach($crests as $c) {
 			$at=$c['end']-$c['start']<4*self::STEP ? .5*($c['start']+$c['end']) : $c['start'];
 			$here=$this->pose($at)['position'];

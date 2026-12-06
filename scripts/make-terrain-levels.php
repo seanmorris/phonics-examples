@@ -109,8 +109,6 @@ $circuits = [
 ];
 /** Each network row lists the left exit first. Weather targets are reached at the given percentage of the square. */
 $journeys = [
-	'prairie-mountain' => ['west' => 'rolling-prairie', 'destinations' => ['mountain']],
-	'canyon-limestone' => ['west' => 'canyon', 'destinations' => ['limestone']],
 	'tidewater-ascent' => [
 		'network' => <<<'ROUTE'
 			A coast seed="tideline-2" -> B,C
