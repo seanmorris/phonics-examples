@@ -92,6 +92,9 @@ foreach(['coast','canyon'] as $arena) {
 check($launch->done && $session->delivery?->twoGoals,'The two-goal title choice starts its own match.');
 $session->close();
 
+$branching = ['tidewater-ascent', 'mesa-divide', 'highland-passage'];
+check(!array_diff($branching, array_column($levels['journeys'], 'id')), 'All three branching journeys are on the menu');
+
 // Every journey is a save of joined landscapes that starts the drive.
 foreach($levels['journeys'] as $level)
 {
@@ -101,6 +104,28 @@ foreach($levels['journeys'] as $level)
 	[$session, $launch, $messages] = launch(['event' => 'journey', 'save' => $level['file']]);
 	check($launch->done && $session->mode === 'car' && isset($session->landscape->recipe()['join']) && $messages === ['LOADING'],
 		$level['name'] . ' starts its drive from its save without building the highway');
+	if(in_array($level['id'], $branching, true))
+	{
+		$highways = $session->journeyHighways();
+		$network = $highways->network;
+		$climate = $session->journeyClimate();
+		check($about['landscapes'] === 6 && $network->nodes['A']['exits'] === ['B', 'C']
+			&& $network->nodes['B']['exits'] === ['D', 'E'] && $network->nodes['C']['exits'] === ['E', 'F'],
+			$level['name'] . ' has three finishes and a shared middle destination');
+		foreach($network->order as $square)
+		{
+			$checkpoints = null;
+			$roads = $highways->completedRoads($square, checkpoints: $checkpoints);
+			check(!empty($roads) && !empty($checkpoints), "The packaged pavement and signs for $square are ready at launch");
+			$rows = $climate->stages[$square];
+			check(!empty($rows), "There is weather authored for $square");
+			foreach($rows as $row)
+				check($row['state']['azimuth'] === $climate->initial['azimuth'] && $row['state']['elevation'] === $climate->initial['elevation'],
+					"The sun keeps its bearing and height through $square");
+		}
+		foreach(['B', 'C'] as $exit)
+			check($highways->completedRoads($exit, 'A', $session->landscape) !== null, 'Both forks reuse their packaged roads on approach');
+	}
 	$session->close();
 }
 

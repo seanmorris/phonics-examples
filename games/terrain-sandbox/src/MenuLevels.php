@@ -158,8 +158,11 @@ final class MenuLevels
 			// The picture is the journey's first landscape, the whole of it.
 			$first = array_diff_key($recipe, ['join' => 1]);
 			$name = (string)($recipe['preset'] ?? $style);
+			$landscapes = isset($document['journeyNetwork']['plan'])
+				? count((new JourneyNetwork($document['journeyNetwork']['plan']))->nodes)
+				: 1 + count($recipe['join']['destinations'] ?? []);
 
-			return ['first' => self::lettering(str_replace('-', ' ', $name)), 'landscapes' => 1 + count($recipe['join']['destinations'] ?? []),
+			return ['first' => self::lettering(str_replace('-', ' ', $name)), 'landscapes' => $landscapes,
 				'picture' => ['recipe' => $first, 'water' => $water, 'center' => [0., 0.], 'half' => (float)($first['worldSize'] ?? 32768.) / 2, 'road' => [], 'look' => $look]];
 		}
 

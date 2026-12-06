@@ -137,6 +137,38 @@ final class JourneyHighways
 		return $departureViews;
 	}
 
+	/** Package the surveyed splines, viewpoints and stops of a stock journey. */
+	public function packagedWindows(): array
+	{
+		$windows = $this->prepared;
+		foreach($windows as &$window) $window['roads'] = array_map('base64_encode', $window['roads']);
+		return $windows;
+	}
+
+	/** Install the stage data shipped with a menu level. Later edits still take the custom-arrival path. */
+	public function loadPackagedWindows(array $windows, Landscape $departure): void
+	{
+		if(count($windows) !== count($this->network->nodes) || array_diff_key($this->network->nodes, $windows))
+			throw new \InvalidArgumentException('The packaged journey is missing a stage.');
+
+		foreach($windows as &$window) {
+			if(!is_array($window['roads'] ?? null) || !$window['roads']
+				|| !is_array($window['views'] ?? null) || !is_array($window['checkpoints'] ?? null))
+				throw new \InvalidArgumentException('Incomplete packaged journey stage.');
+			foreach($window['roads'] as &$road) {
+				$road = is_string($road) ? base64_decode($road, true) : false;
+				if($road === false) throw new \InvalidArgumentException('Invalid packaged journey road.');
+			}
+			unset($road);
+		}
+		unset($window);
+
+		$this->prepared = $windows;
+		$this->surveys = $this->windows = $this->merges = [];
+		if(array_values($departure->roadRecords()) == array_map(self::unpackRoad(...), $windows[$this->network->start]['roads']))
+			$this->generated[$departure] = $departure->revision();
+	}
+
 	private static function unpackRoad(string $bytes): array
 	{
 		return json_decode(gzinflate($bytes),true,flags:JSON_THROW_ON_ERROR);

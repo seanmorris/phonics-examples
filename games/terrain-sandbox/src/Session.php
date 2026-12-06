@@ -850,6 +850,7 @@ final class Session
 		$checkpoints=$this->onwardSigns?->checkpoints;
 		return $this->onwardReady->roadRecords();
 	}
+	public function journeyHighways(): ?JourneyHighways { return $this->driveHighways; }
 	public function journeyVersion(): int { return $this->driveHighways?->version ?? 2; }
 	public function journeyPlan(): ?string { return $this->network?->plan; }
 	public function journeyNodes(): array { return $this->network?->nodes ?? []; }

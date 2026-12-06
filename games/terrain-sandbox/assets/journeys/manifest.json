@@ -1,6 +1,9 @@
 {
   "journeys": [
     {"file": "prairie-mountain.json.gz", "name": "Prairie to Mountain"},
-    {"file": "canyon-limestone.json.gz", "name": "Canyon to Limestone"}
+    {"file": "canyon-limestone.json.gz", "name": "Canyon to Limestone"},
+    {"file": "tidewater-ascent.json.gz", "name": "Tidewater Ascent"},
+    {"file": "mesa-divide.json.gz", "name": "Mesa Divide"},
+    {"file": "highland-passage.json.gz", "name": "Highland Passage"}
   ]
 }

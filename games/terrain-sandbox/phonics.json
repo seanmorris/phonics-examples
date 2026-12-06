@@ -228,7 +228,10 @@
       "assets/circuits/wooded-foothills.json.gz",
       "assets/journeys/manifest.json",
       "assets/journeys/canyon-limestone.json.gz",
-      "assets/journeys/prairie-mountain.json.gz"
+      "assets/journeys/highland-passage.json.gz",
+      "assets/journeys/mesa-divide.json.gz",
+      "assets/journeys/prairie-mountain.json.gz",
+      "assets/journeys/tidewater-ascent.json.gz"
     ]
   },
   "integrity": {
@@ -281,8 +284,11 @@
     "assets/jetski/license.txt": "sha256-9WoAgRXTPEC8hRXDGAxCadCBBzJeG83Yybl9Ki+EPkQ=",
     "assets/jetski/mesh.bin.gz": "sha256-2ofl4RltV6iF1apNDjzZC73eLM553zFlop9VM96NMCE=",
     "assets/journeys/canyon-limestone.json.gz": "sha256-eN8arQjaxHThpAL+hnlmIcVcncsT2jczfriTz6p2mKA=",
-    "assets/journeys/manifest.json": "sha256-NDHKZnl10ueykAQT3vFSE+uzu7A5rH9M6DoQit2HH4E=",
+    "assets/journeys/highland-passage.json.gz": "sha256-CckfyIow+1xi3qKouw6rpIzE0AEl56zoOkE+6CfpmSw=",
+    "assets/journeys/manifest.json": "sha256-QNtx8c0xk+tqhY7CCMQYQGLo+YdwrqvmJsldt2kGGb8=",
+    "assets/journeys/mesa-divide.json.gz": "sha256-Sg5XyodzCyzY9GFnLY36mQk9CHxM2raX2pJRhAWWVlM=",
     "assets/journeys/prairie-mountain.json.gz": "sha256-XwQsxJcA1YvY1JMaFhEXfaTuORc8lvsPa4Frzs0Dqcw=",
+    "assets/journeys/tidewater-ascent.json.gz": "sha256-X3O2pI2pE6JL59mBywLvdKzLW8W5vIpDLh9+859IL1k=",
     "assets/mclaren-f1/lamps.json": "sha256-U78qqwkrJETjVEYuHEt9zScnK2BSJj+Jw6utMlrVE5o=",
     "assets/mclaren-f1/license.txt": "sha256-/doeM3KOaVYyGIExsgqqkxohP4RJqCgJlN5PByQi7YM=",
     "assets/mclaren-f1/mesh.bin.gz": "sha256-Cz2k18hwiOtK4P4ufGRUyr6uDfzlXDNoys4XAqfX4Ao=",
@@ -328,6 +334,7 @@
     "browser/grass-editor.mjs": "sha256-Z1QCHfZN69XexhYUwXEEl52dPGVm/dtBWJ/skia88sw=",
     "browser/journey-climate.mjs": "sha256-oYGt6Acyp3AH94cpSdJNT7rY+iYU87RKEuopeG/6XEQ=",
     "browser/journey-editor.mjs": "sha256-8Hc89gXsyKDUU+r4Bbo6ucZNrCfaxJ7mQpjcGe1yY4s=",
+    "browser/offroad-editor.mjs": "sha256-b7RPbtwOg/2R6JJaYEvoBoo5lYGyUc1dRsvBQHBoaNc=",
     "browser/race-live.mjs": "sha256-R5dc8Tnx7ED56y1YhIOMa+6gRk+F6BlzMxpNNdY3/W4=",
     "browser/race-lobby.mjs": "sha256-N/1dccD5F0R2Fw6MCzNbLzxsT3Oz9k9lOll6qlLo2x8=",
     "browser/race-media.mjs": "sha256-hA/EP/rX5MW96veeG9/RgcD5VmcXNvy5wn4P6AjiI+M=",
@@ -387,7 +394,7 @@
     "src/JourneyClock.php": "sha256-zcEQmefK9AE8PJEbiaRgRZ0HXTdcpw9M+Szy8B5awuE=",
     "src/JourneyDriver.php": "sha256-nHnQnAK2pg+DBJUU+xo0K9B+GwQmnlPHRyDLReuxIZQ=",
     "src/JourneyFile.php": "sha256-+EsgT04IWAaTEwUp9fEjIIzrMc5Mk4pxt2CgkZvMfJI=",
-    "src/JourneyHighways.php": "sha256-1tzMpaOn/BWQGji+q7ZS5hDuu7zflSv1Gct7gvWg4CE=",
+    "src/JourneyHighways.php": "sha256-Yp5uxyHcu5UYA6a7Ed42APGjAaBgUzhd1tqG1rXvxGY=",
     "src/JourneyMerge.php": "sha256-BwNU7okk/BeitP9gkbuxgxhylnECT9T5SHxFFfxAQ4s=",
     "src/JourneyNetwork.php": "sha256-Ae8Y43W3IbQ+sVO1LCKKGTlJuRsuUgKkaW/E7VRfBGA=",
     "src/JourneyPass.php": "sha256-ObO3/l/moVR8JJPc1fD1mJ5GLLD0GKeBiBOdflHCnig=",
@@ -398,12 +405,14 @@
     "src/JourneySurvey.php": "sha256-rj9iZ8I+kQi/7q11wzQsc9qgFspfBnZa4lhAd4NMFCk=",
     "src/LampHalos.php": "sha256-eAaeDPMCxXE8/6ecbll/PmTjthvCWYPs5c0zYO3x03o=",
     "src/MenuArt.php": "sha256-Yy2+5E3cyJBkDouW1WPLjnXddKzuMEese9xYXiOTQFo=",
-    "src/MenuLaunch.php": "sha256-XGCGSNbUm5YXBZ6FzKc/noKSY4u1pl98lIM37emTPF4=",
-    "src/MenuLevels.php": "sha256-1d3V/w1tnuHLMe6Dq/FcaXmIwvsD9i9PD5w4j+EqL4Y=",
+    "src/MenuLaunch.php": "sha256-RcBaD5ocbCCMrr84AEBpl8/H9fcXFUbtOVkjKHOlJB4=",
+    "src/MenuLevels.php": "sha256-teTsQXb52OHF6zAk453XQ8FnonBpwVRVb7EHSwYqmVc=",
     "src/MenuModels.php": "sha256-jLHwX8YcxXkkTm6GDJj4xTrDffwxGwHTz5TXLTtWpFY=",
     "src/MenuRelief.php": "sha256-OeMEJFGd6g/xprJeHN5itlpqOAKOrMDMCB5MzZdQwfg=",
     "src/ModelLight.php": "sha256-7AlzIQdGYtOouXizaH73Aq347lpbAGHtIWqkR84JCk4=",
     "src/NavigationArrow.php": "sha256-I2DJyz8evXhFZ9lAZzbEGzrC/4t71XiUPTdrJu/b8Go=",
+    "src/OffroadRace.php": "sha256-bHTDOBn85rggSthxkbIycgkmOT5srs/8PW2bi4HqfoQ=",
+    "src/OffroadRun.php": "sha256-twB6gHb/2FC1zKVHTv3zUbmTR9LeVSwKapRI6w2nrfM=",
     "src/PickupCover.php": "sha256-8iw53D3rRjY4YOlGs2yqyBQYvpp0dbuLBZYHVEL7dnU=",
     "src/PickupSearch.php": "sha256-NjQLG32XA5leD5dJpYO8X1lRMvyIY7Kzm9A+fj6bJMM=",
     "src/Race.php": "sha256-MA+950bbCnRRppc6EQ4lfUWoCUKvOLbIIaOBfPtIsx4=",
@@ -420,7 +429,7 @@
     "src/SandboxMenu.php": "sha256-yydpfV1ECW8Sf4gBqAsQkH9CcIsddoxtCHhF9OGpcvo=",
     "src/SeekerContact.php": "sha256-49OIIGY8tX7S+tAL6Mf2TgE6XBIt1r5zZw73iElimk0=",
     "src/SeekerMount.php": "sha256-I7+nv4VVxxLaqp0a8uo4GQbqM9BrQKT3G//gvL6HRPs=",
-    "src/Session.php": "sha256-5rULYlvQC7Bkn8kheggIfl1A7XMkYMO65UTM7kVKUr4=",
+    "src/Session.php": "sha256-+zueXW/wfko5YUGn9dJqBzOcCRfpKolQLJkkMA8S9Pw=",
     "src/SkidMarks.php": "sha256-ZADvDBsL+48GQdI1x6SJYPTmmnQXqXihhdmLEW8Vib0=",
     "src/SkidRenderer.php": "sha256-+YchYq4YZQhlihBh78WvPJCTooqZ7q/2di3Ijd9RC1o=",
     "src/SkidTile.php": "sha256-R2OOQo6yGUmBuUyXeITQpKMT7s1qpbOw6PiV0k3Aflo=",
@@ -430,9 +439,6 @@
     "src/TireDust.php": "sha256-UlsXN2zY98Odn1UAxcMfXI1Kg/T7+TJxqGLJ33bi4BY=",
     "src/TracerBatch.php": "sha256-Zrq0Y4693qBmRRpWuc4QICiByrh8TdYkX/ua7OLmWr8=",
     "src/TrailRenderer.php": "sha256-/6NYC/Q+uLhkx4WPThf0W/hyq+9dinz7L23y6aH7NK4=",
-    "src/VehicleModel.php": "sha256-bUvO7eyMgzgWFGmM2uhC/W/vSE2LiBV+HYeSYBG50JI=",
-    "src/OffroadRace.php": "sha256-bHTDOBn85rggSthxkbIycgkmOT5srs/8PW2bi4HqfoQ=",
-    "src/OffroadRun.php": "sha256-twB6gHb/2FC1zKVHTv3zUbmTR9LeVSwKapRI6w2nrfM=",
-    "browser/offroad-editor.mjs": "sha256-b7RPbtwOg/2R6JJaYEvoBoo5lYGyUc1dRsvBQHBoaNc="
+    "src/VehicleModel.php": "sha256-bUvO7eyMgzgWFGmM2uhC/W/vSE2LiBV+HYeSYBG50JI="
   }
 }

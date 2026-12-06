@@ -371,6 +371,18 @@ Opened this way, the pause menu's **Leave** page gains a **Main menu** row. It s
 
 When a circuit race or a journey started from the menu ends, its **FINISH** lettering plays out, with **YOU WIN** after it if you beat the rival. The picture then fades to black over one second and the screen with the car and the track comes back, on the track row. Starting the race again before the fade ends cancels it.
 
+### Choose a branching journey
+
+These three journeys each cross three landscapes. At either fork the left road is the gentler drive. Two lefts reach the first finish listed below, one left and one right reach the middle finish in either order, and two rights reach the hardest finish.
+
+| Journey | Start | First fork, left / right | Finishes, left to right |
+| --- | --- | --- | --- |
+| Tidewater Ascent | Coast | River Valley & Floodplain / Autumn Folds | Wooded Foothills · Basalt Fjords · Mountain Ridges |
+| Mesa Divide | Rolling Prairie | High Desert Steppe / Canyon | Yardang Desert · Painted Badlands · Mountain Ridges |
+| Highland Passage | Heather Moor | Wooded Foothills / Autumn Folds | Canyon · Basalt Fjords · Emerald Ridges |
+
+Tidewater’s far-right climb ends in light snow, Mesa’s dry steppe gives way to rain on the high road, and Highland’s blustery ridge is wetter than its sheltered canyon. Cloud cover, wind and precipitation change over several miles. The sun holds its position throughout each journey.
+
 ## Pause menu
 
 Press **Escape**, press **Start** on a gamepad, or choose **Pause menu** in the Lab’s **Settings** area to open the pause menu. The world freezes and the Lab stays as you left it. Editing a Lab control returns you to the editor with the world still paused. Choose **Resume**, or press Escape, Start or **B** again, to carry on. Choose **Screenshot view** to hide the pause menu and Landscape Lab. The scene stays frozen with its usual HUD, including vehicle instruments and race guidance. Take a screenshot with your usual shortcut. Press **Escape** or **B**, or tap the scene, to return to the pause menu. **Start** resumes play directly.

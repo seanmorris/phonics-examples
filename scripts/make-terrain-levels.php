@@ -16,7 +16,7 @@ $root = dirname(__DIR__);
 require_once $root . '/packages/terrain-phonics/autoload.php';
 require_once $root . '/games/terrain-sandbox/autoload.php';
 
-use TerrainSandbox\Session;
+use TerrainSandbox\{JourneyClimate, Session};
 
 const FOOT = .3048;
 
@@ -107,10 +107,67 @@ $circuits = [
 			, 'moonPhase' => 15.1, 'starBrightness' => 200, 'starTwinkle' => 250, 'shootingStars' => 300]
 		, 'weather' => ['coverage' => 32, 'milkyWay' => 0]],
 ];
-/** Journeys, by file name: the landscape they start in and the ones they go on to, as Build and drive takes them. */
+/** Each network row lists the left exit first. Weather targets are reached at the given percentage of the square. */
 $journeys = [
 	'prairie-mountain' => ['west' => 'rolling-prairie', 'destinations' => ['mountain']],
 	'canyon-limestone' => ['west' => 'canyon', 'destinations' => ['limestone']],
+	'tidewater-ascent' => [
+		'network' => <<<'ROUTE'
+			A coast seed="tideline-2" -> B,C
+			B river-valley -> D,E
+			C autumn-folds seed="hollow-2" -> E,F
+			D wooded-foothills seed="cedar-bend-1"
+			E basalt-fjords seed="inlet-3"
+			F mountain seed="summit-2"
+			ROUTE,
+		'initial' => ['azimuth' => 112, 'elevation' => 23, 'coverage' => 28, 'wind' => 8, 'heading' => 115],
+		'boundaries' => [
+			'A' => [75 => ['coverage' => 18]],
+			'B' => [80 => ['coverage' => 23, 'wind' => 6]],
+			'C' => [80 => ['coverage' => 52, 'wind' => 17]],
+			'D' => [80 => ['coverage' => 20, 'wind' => 14]],
+			'E' => [80 => ['coverage' => 60, 'altitude' => 4500, 'kind' => 'rain', 'intensity' => 12]],
+			'F' => [85 => ['coverage' => 72, 'altitude' => 5500, 'wind' => 23, 'kind' => 'snow', 'intensity' => 16]],
+		],
+	],
+	'mesa-divide' => [
+		'network' => <<<'ROUTE'
+			A rolling-prairie -> B,C
+			B high-desert-steppe -> D,E
+			C canyon seed="canyon-road-2" -> E,F
+			D yardang-desert seed="yardang-1"
+			E painted-badlands seed="badland-1"
+			F mountain seed="summit-9"
+			ROUTE,
+		'initial' => ['azimuth' => 242, 'elevation' => 32, 'coverage' => 16, 'wind' => 7, 'heading' => 245],
+		'boundaries' => [
+			'A' => [75 => ['coverage' => 22]],
+			'B' => [80 => ['coverage' => 12, 'wind' => 12]],
+			'C' => [80 => ['coverage' => 34, 'altitude' => 4500, 'wind' => 16]],
+			'D' => [80 => ['coverage' => 12, 'wind' => 14]],
+			'E' => [80 => ['coverage' => 38, 'altitude' => 4500, 'wind' => 18]],
+			'F' => [85 => ['coverage' => 68, 'altitude' => 5000, 'kind' => 'rain', 'intensity' => 22, 'wind' => 20]],
+		],
+	],
+	'highland-passage' => [
+		'network' => <<<'ROUTE'
+			A heather-moor seed="moorland-1" -> B,C
+			B wooded-foothills seed="forest-pass-3" -> D,E
+			C autumn-folds seed="hollow-3" -> E,F
+			D canyon seed="cairn-rim"
+			E basalt-fjords seed="fjord-3"
+			F emerald-ridges seed="gale-ridge-1"
+			ROUTE,
+		'initial' => ['azimuth' => 205, 'elevation' => 18, 'coverage' => 48, 'wind' => 10, 'heading' => 250],
+		'boundaries' => [
+			'A' => [75 => ['coverage' => 40]],
+			'B' => [80 => ['coverage' => 28, 'wind' => 8]],
+			'C' => [80 => ['coverage' => 65, 'altitude' => 4500, 'kind' => 'rain', 'intensity' => 12]],
+			'D' => [80 => ['coverage' => 24, 'altitude' => 4500]],
+			'E' => [80 => ['coverage' => 64, 'altitude' => 4500, 'wind' => 17, 'kind' => 'rain', 'intensity' => 14]],
+			'F' => [85 => ['coverage' => 76, 'altitude' => 4200, 'wind' => 26, 'kind' => 'rain', 'intensity' => 30]],
+		],
+	],
 ];
 
 $check = in_array('--check', $argv, true);
@@ -184,15 +241,36 @@ foreach($journeys as $id => $journey)
 
 	// Build the highway, as Build and drive does in the Lab, then save from free flight.
 	$session = new Session;
-	levelFrame($session, ['actions' => [['type' => 'journey-build'] + $journey]]);
+	$build = $journey;
+	unset($build['initial'], $build['boundaries']);
+	if(isset($journey['initial']))
+	{
+		// Anchor the sun in world space. Cloud cover, wind and precipitation carry the transitions.
+		$initial = JourneyClimate::conditions($journey['initial'] + $session->weather->controls() + $session->settings);
+		$build['climate'] = ['initial' => $initial, 'stages' => []];
+		foreach($journey['boundaries'] as $square => $rows)
+			foreach($rows as $at => $target)
+				$build['climate']['stages'][$square][] = ['at' => $at, 'state' => $target + $initial];
+	}
+	levelFrame($session, ['actions' => [['type' => 'journey-build'] + $build]]);
 
 	for($i = 0; ($session->preparingRoad() || !isset($session->landscape->recipe()['join'])) && $i < 400000; $i++) levelFrame($session);
 
-	if($session->preparingRoad()) throw new RuntimeException('The journey ' . $id . ' did not build.');
+	if($session->preparingRoad() || !isset($session->landscape->recipe()['join']) || $session->journeyPlan() !== ($build['network'] ?? null))
+		throw new RuntimeException('The journey ' . $id . ' did not build.');
 
 	levelFrame($session, ['actions' => ['fly']]);
-	$files['journeys/' . $id . '.json.gz'] = $session->save();
-	fprintf(STDERR, "%s: %d landscapes\n", $id, 1 + count($journey['destinations']));
+	$save = $session->save();
+	if($highways = $session->journeyHighways())
+	{
+		$world = json_decode($save, true, flags: JSON_THROW_ON_ERROR);
+		$world['journeyWindows'] = $highways->packagedWindows();
+		$save = json_encode($world, JSON_THROW_ON_ERROR);
+	}
+	$files['journeys/' . $id . '.json.gz'] = $save;
+	$count = isset($build['network']) ? count($session->journeyNodes()) : 1 + count($build['destinations']);
+	fprintf(STDERR, "%s: %d landscapes\n", $id, $count);
+	$session->close();
 }
 
 foreach($files as $name => $data)

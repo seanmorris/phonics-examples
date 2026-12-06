@@ -26,6 +26,7 @@ final class MenuLaunch
 	private float $waited = 0.;
 	/** Whether the load has been sent. */
 	private bool $loaded = false;
+	private ?array $journeyWindows = null;
 
 	/**
 	 * @param array $choice The level's 'save' file, gzipped or plain, and its 'event'. For 'circuit' also the 'laps',
@@ -54,6 +55,14 @@ final class MenuLaunch
 		$document = $json === '' ? null : json_decode($json, true);
 
 		if(!is_array($document) || ($document['schema'] ?? null) !== 'phonics-landscape-sandbox') return $this->fail('COULD NOT LOAD THE TRACK');
+
+		if($this->choice['event'] === 'journey' && isset($document['journeyWindows']))
+		{
+			if(!is_array($document['journeyWindows'])) return $this->fail('INVALID JOURNEY ROADS');
+			$this->journeyWindows = $document['journeyWindows'];
+			unset($document['journeyWindows']);
+			$json = json_encode($document, JSON_THROW_ON_ERROR);
+		}
 
 		$this->loaded = $this->world = true;
 
@@ -145,6 +154,14 @@ final class MenuLaunch
 				return null;
 			case 1:
 				if($session->preparingRoad() || !isset($session->landscape->recipe()['join'])) return null;
+				if($this->journeyWindows !== null)
+				{
+					$highways = $session->journeyHighways();
+					if(!$highways) return $this->fail('INVALID JOURNEY ROADS');
+					try { $highways->loadPackagedWindows($this->journeyWindows, $session->landscape); }
+					catch(\InvalidArgumentException) { return $this->fail('INVALID JOURNEY ROADS'); }
+					$this->journeyWindows = null;
+				}
 				if($session->mode === 'car') { $this->done = true; return null; }
 				$this->step = 2;
 				return ['actions' => ['journey-drive']];
