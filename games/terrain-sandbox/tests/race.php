@@ -383,7 +383,6 @@ foreach([
 		'The corner clock advances across lap lines and clears when the race ends');
 	expect($live === $lapHud->checkpointReadout($recorded), 'Playback and live timing agree at every crossing');
 	$expected = $title === null ? null : ['title'=>$title, 'seconds'=>$seconds, 'age'=>0., 'finalLap'=>$finalLap];
-	if($finalLap) $expected['caption'] = 'FINAL LAP';
 	expect($live === $expected,
 		'The three-lap HUD pairs the completed lap with its own time, and the finish with total race time');
 	if($title !== 'FINISH') {
@@ -391,10 +390,24 @@ foreach([
 		expect($lapHud->checkpointReadout($oldDuel) === $live,'Legacy duel recordings show only timing information before finishing.');
 	}
 	if($finalLap) {
-		$lapHud->time += 4.1;
-		expect($lapHud->checkpointReadout() !== null, 'The final lap notice gets its full hold after its wipe');
-		$lapHud->time += .2;
-		expect($lapHud->checkpointReadout() === null, 'The final lap notice clears together with the clock');
+		foreach([3.99,4.,4.5,7.99,8.] as $elapsed) {
+			$lapHud->time = $at+$elapsed;
+			$readout = $lapHud->checkpointReadout();
+			expect($readout === $lapHud->checkpointReadout($recorded),'Seeking a recording selects the same phase as live play');
+			if($elapsed<4.) expect($readout['title']===$title && $readout['seconds']===$seconds,'The completed lap time holds first');
+			elseif($elapsed<8.) expect($readout===['title'=>'FINAL LAP','age'=>$lapHud->time-$at-4.],'Final lap replaces the time and starts its own clock');
+			else expect($readout===null,'The final lap message expires');
+		}
+		$originalRace = $lapHud->race;
+		$lapHud->race = clone $originalRace;
+		$lapHud->race->advance($lapHud->course,[0.,0.,79.],[0.,0.,81.],$at+2.5,1.,'car',1);
+		$earlyEvents = ['race'=>$lapHud->race->status($lapHud->course,$at+3.)];
+		foreach([[3.5,$title],[4.5,'FINAL LAP'],[5.2,'FINAL LAP'],[5.3,'CHECKPOINT']] as [$elapsed,$message]) {
+			$lapHud->time = $at+$elapsed;
+			$live = $lapHud->checkpointReadout();
+			expect($live['title']===$message && $live===$lapHud->checkpointReadout($earlyEvents),'A nearby gate waits for all three final-lap flashes');
+		}
+		$lapHud->race = $originalRace;
 	}
 }
 $journeyHud = new Session($flat);

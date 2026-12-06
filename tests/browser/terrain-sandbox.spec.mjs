@@ -1715,6 +1715,7 @@ async function observeCheckpointDraws(page, watchClock = false)
 		const phases = new WeakSet();
 		let frame = null;
 		window.checkpointDraws = [];
+		window.splitRows = {};
 
 		gl.getUniformLocation = function(program, name) {
 			const loc = location.call(this, program, name);
@@ -1733,19 +1734,42 @@ async function observeCheckpointDraws(page, watchClock = false)
 		gl.drawArraysInstanced = function(mode, first, count, instances) {
 			if(frame) window.checkpointDraws.push([...frame, instances]);
 
-			// In the three-lap fixture the fourteenth instance is the final lap-caption glyph.
-			if(watchClock && frame && instances === 14 && performance.now() > (window.clockSampleAt ?? 0))
+			// The corner clock in the lap fixture ends at glyph 14. Sample the center row once per notice.
+			const clock = watchClock && instances === 14 && performance.now() > (window.clockSampleAt ?? 0);
+			const split = watchClock && [6, 8, 12, 16].includes(instances) && !window.splitRows[instances];
+
+			if(frame && (clock || split))
 			{
-				window.clockSampleAt = performance.now() + 100;
 				const previous = this.getParameter(this.COPY_READ_BUFFER_BINDING);
 				const buffer = this.getVertexAttrib(0, this.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING);
-				const glyph = new Float32Array(4);
-
 				this.bindBuffer(this.COPY_READ_BUFFER, buffer);
-				this.getBufferSubData(this.COPY_READ_BUFFER, 13 * 44, glyph);
+
+				if(clock)
+				{
+					window.clockSampleAt = performance.now() + 100;
+					const glyph = new Float32Array(4);
+					this.getBufferSubData(this.COPY_READ_BUFFER, 13 * 44, glyph);
+					const box = this.canvas.getBoundingClientRect();
+					window.clockRight = box.left + (1 + glyph[0] + glyph[2]) * box.width / 2;
+				}
+				else
+				{
+					const glyphs = new Float32Array(11 * instances);
+					this.getBufferSubData(this.COPY_READ_BUFFER, 0, glyphs);
+					let top = -Infinity, bottom = Infinity;
+
+					for(let i = 0; i<glyphs.length; i += 11)
+					{
+						if(glyphs[i+10] !== 1) continue;
+
+						top = Math.max(top, glyphs[i+1]);
+						bottom = Math.min(bottom, glyphs[i+1] + glyphs[i+3]);
+					}
+
+					window.splitRows[instances] = [top, bottom];
+				}
+
 				this.bindBuffer(this.COPY_READ_BUFFER, previous);
-				const box = this.canvas.getBoundingClientRect();
-				window.clockRight = box.left + (1 + glyph[0] + glyph[2]) * box.width / 2;
 			}
 
 			frame = null;
@@ -1833,7 +1857,66 @@ test('the checkpoint readout wipes in, flashes the time, and clears after the fi
 	expect(await page.evaluate(() => window.checkpointDraws.length)).toBe(count);
 });
 
-test('the final lap wipes in beneath the completed lap time and flashes with it', async({page}) => {
+async function seekReadout(page, seconds)
+{
+	await canvas(page).evaluate((el, time) => {
+		window.checkpointDraws.length = 0;
+		el.terrainSandboxDebug.action({type: 'demo-seek',seconds: time});
+	}, seconds
+	);
+
+	await expect.poll(async() => (await status(page)).demo.playhead).toBeCloseTo(seconds, 5);
+}
+
+// Read the actual draw uniforms and glyph bounds for the two successive messages.
+
+async function checkCircuitNotice(page, start, text, timedGlyphs, wordGlyphs)
+{
+	const banner = page.locator('[data-split-time]');
+
+	for(const [age, reveal, opacity] of [
+		[.16,.5,1]
+		, [.40,1,0]
+		, [.56,1,1]
+		, [.72,1,0]
+		, [.88,1,1]
+		, [1.04,1,0]
+		, [1.20,1,1]
+		, [3.9,1,1]
+	]) {
+		await seekReadout(page, start+age);
+		await expect(banner).toHaveText(text);
+
+		await expect.poll(
+			() => page.evaluate(
+				({reveal,opacity,wordGlyphs}) => window.checkpointDraws.some(
+					([,wipe,alpha,,count]) => count === wordGlyphs && alpha === opacity && Math.abs(wipe-reveal)<.025
+				)
+				, {reveal,opacity,wordGlyphs}
+			)
+		).toBe(true);
+	}
+
+	const rows = await page.evaluate(() => window.splitRows);
+
+	for(const edge of [0,1]) expect(rows[wordGlyphs][edge]).toBeCloseTo(rows[timedGlyphs][edge], 5);
+
+	await page.emulateMedia({reducedMotion: 'reduce'});
+	await seekReadout(page, start+.4);
+
+	await expect.poll(
+		() => page.evaluate(
+			count => window.checkpointDraws.some(([,wipe,alpha,,n]) => n === count && wipe === 1 && alpha === 1)
+			, wordGlyphs
+		)
+	).toBe(true);
+
+	await page.emulateMedia({reducedMotion: 'no-preference'});
+	await seekReadout(page, start+4.05);
+	await expect(banner).toHaveText('');
+}
+
+test('FINAL LAP replaces the completed lap time on its row and flashes three times', async({page}) => {
 	await page.emulateMedia({reducedMotion: 'no-preference'});
 	await page.setViewportSize({width: 960, height: 600});
 	await observeCheckpointDraws(page, true);
@@ -1850,31 +1933,21 @@ test('the final lap wipes in beneath the completed lap time and flashes with it'
 	expect(openRight).toBeLessThan(600);
 	await expect.poll(() => page.evaluate(() => window.clockRight)).toBeCloseTo(openRight, 0);
 
-	await expect(banner).toHaveText('LAP #2 0:04.00 FINAL LAP', {timeout: slow(20_000)});
+	await expect(banner).toHaveText('LAP #2 0:04.00', {timeout: slow(20_000)});
+	await seekReadout(page, 3);
 	await page.locator('.terrain-panel > summary').click();
 	await expect.poll(dialRight).toBeCloseTo(950, 0);
 	await expect.poll(() => page.evaluate(() => window.clockRight)).toBeCloseTo(950, 0);
-	await expect(banner).toHaveText('', {timeout: slow(20_000)});
-
-	// Seven clock digits/punctuation and the seven inked letters/digits of LAP 3 OF 3.
 	const timer = await page.evaluate(() => window.checkpointDraws.filter(frame => frame[4] === 14));
-	expect(timer.length).toBeGreaterThan(2);
+	expect(timer.length).toBeGreaterThan(0);
 	expect(timer.every(([title, time, alpha]) => title === 1 && time === 1 && alpha === 1)).toBe(true);
-
-	// Five inked title glyphs, seven clock glyphs, and eight inked glyphs on the third line.
-	const frames = await page.evaluate(() => window.checkpointDraws.filter(frame => frame[4] === 20));
-	expect(frames.some(([, time, , finalLap]) => time > 0 && time < 1 && finalLap === 0)).toBe(true);
-	expect(frames.some(([, time, , finalLap]) => time === 1 && finalLap > 0 && finalLap < 1)).toBe(true);
-
-	const flash = frames.findIndex(([, , alpha, finalLap]) => finalLap === 1 && alpha === .25);
-	expect(flash).toBeGreaterThan(-1);
-	expect(frames.slice(flash + 1).some(([, , alpha, finalLap]) => finalLap === 1 && alpha === 1)).toBe(true);
+	await checkCircuitNotice(page, 6, 'FINAL LAP', 12, 8);
 });
 
 test('a duel finish wipes the ordinal below the clock and reveals YOU WIN only for first', async({page}) => {
 	await page.emulateMedia({reducedMotion: 'no-preference'});
 	await page.setViewportSize({width: 960, height: 600});
-	await observeCheckpointDraws(page);
+	await observeCheckpointDraws(page, true);
 	await boot(page);
 
 	const fixture = fileURLToPath(new URL('./fixtures/duel-finish.php', import.meta.url));
@@ -1888,40 +1961,30 @@ test('a duel finish wipes the ordinal below the clock and reveals YOU WIN only f
 
 		const banner = page.locator('[data-split-time]');
 		await expect(banner).toHaveText(place === 'first' ? / 1st$/ : / 2nd$/);
-		const seek = async seconds => {
-			await view.evaluate((el,time) => {
-				window.checkpointDraws.length = 0;
-				el.terrainSandboxDebug.action({type:'demo-seek',seconds:time});
-			},seconds);
-			await expect.poll(async() => (await status(page)).demo.playhead).toBe(seconds);
-		};
-		await seek(.54);
-		await expect.poll(() => page.evaluate(() => window.checkpointDraws.some(
-			([,clock,,place,count]) => count === 16 && clock === 1 && Math.abs(place-.42)<.025
-		))).toBe(true);
-		await seek(4.20);
+		await seekReadout(page, .54);
+
+		await expect.poll(
+			() => page.evaluate(
+				() => window.checkpointDraws.some(
+					([,clock,,place,count]) => count === 16 && clock === 1 && Math.abs(place-.42)<.025
+				)
+			)
+		).toBe(true);
+
+		await seekReadout(page, 4.20);
 		await expect(banner).toHaveText(place === 'first' ? / 1st$/ : / 2nd$/);
-		if(place === 'first') {
-			// The finish holds through 4.24 s. Its replacement uses one line with six inked large glyphs.
-			for(const [time,opacity] of [[4.40,1],[4.69,0],[4.85,1],[5.01,0],[5.17,1]]) {
-				await seek(time);
-				await expect(banner).toHaveText('YOU WIN');
-				await expect.poll(() => page.evaluate(({time,opacity}) => window.checkpointDraws.some(
-					([,reveal,alpha,,count]) => count === 6 && alpha === opacity &&
-						(time === 4.40 ? Math.abs(reveal-.5)<.025 : reveal === 1)
-				),{time,opacity})).toBe(true);
-			}
-			await page.emulateMedia({reducedMotion:'reduce'});
-			await seek(4.69);
-			await expect.poll(() => page.evaluate(() => window.checkpointDraws.some(
-				([,reveal,alpha,,count]) => count === 6 && reveal === 1 && alpha === 1
-			))).toBe(true);
-			await page.emulateMedia({reducedMotion:'no-preference'});
-		} else {
-			await seek(4.40);
+
+		if(place === 'first')
+		{
+			await checkCircuitNotice(page, 4.24, 'YOU WIN', 16, 6);
+		}
+		else
+		{
+			await seekReadout(page, 4.40);
 			await expect(banner).toHaveText('');
 		}
-		await seek(8.4);
+
+		await seekReadout(page, 8.4);
 		await expect(banner).toHaveText('');
 
 		await view.evaluate(el => el.terrainSandboxDebug.action('demo-stop'));

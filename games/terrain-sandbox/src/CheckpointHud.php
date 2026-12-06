@@ -23,6 +23,8 @@ final class CheckpointHud
 	private const LABEL_WIPE = .24;
 	private const CLOCK_START = .12;
 	private const CLOCK_WIPE = .32;
+	private const FLASH_BEAT = .16;
+	public const NOTICE_FLASH_END = self::CLOCK_WIPE + 6*self::FLASH_BEAT;
 
 	public function __construct()
 	{
@@ -210,10 +212,9 @@ GLSL);
 		glBindVertexArray($this->vao[self::SPLIT]);
 		$seconds = isset($split['seconds']) ? (float)$split['seconds'] : null;
 		$number = $split['numeral'] ?? $split['progress'] ?? null;
-		$go = $split['title'] === 'GO!';
-		$word = $go || $split['title'] === 'YOU WIN';
-		$circuitWin = $split['title'] === 'YOU WIN' && !($split['scoreRow'] ?? false);
-		$topCenter = ($split['startSignal'] ?? false) || $circuitWin;
+		$word = in_array($split['title'],['GO!','YOU WIN','FINAL LAP'],true);
+		$topCenter = $split['startSignal'] ?? false;
+		$circuitNotice = $word && !$topCenter && !($split['scoreRow'] ?? false);
 		if($this->seconds !== $seconds || $this->number !== $number || $this->title !== $split['title']
 			|| $this->caption !== ($split['caption'] ?? '') || $this->place !== ($split['place'] ?? null)
 			|| $this->topCenter !== $topCenter) {
@@ -226,8 +227,13 @@ GLSL);
 			$titleHeight = max(16.,min(32.,.035*$height));
 			$gap = max(2.,min(6.,.005*$height));
 			$clockHeight = max(28.,min(66.,.068*$height));
+			if($seconds !== null || ($word && !$topCenter)) {
+				// Fit the widest replacement on a narrow screen before drawing either phase.
+				[$l,$t,$r,$b] = self::bounds(str_split('FINAL LAP'),$this->font['glyphs']['font']);
+				$clockHeight = min($clockHeight,.9*$width*($b-$t)/($r-$l));
+			}
 			$bytes = $word ? '' : $this->line($this->title,$y,$titleHeight,0);
-			if(!$circuitWin) $y += $titleHeight+$gap;
+			$y += $titleHeight+$gap;
 			if($word || $number !== null || $seconds !== null) {
 				$value = $seconds !== null ? self::clock($seconds) : ($word ? $this->title : (string)$number);
 				$bytes .= $this->line($value,$y,$clockHeight,1);
@@ -245,10 +251,16 @@ GLSL);
 		}
 		$age = $split['age'];
 		if($word) {
-			// Reveal once, then blink off twice for three bright beats; the last stays readable until expiry.
-			$beat = min(4,(int)floor(max(0.,$age-.24)/.16));
+			if($circuitNotice) {
+				// Finish the wipe, then flash three times. Hold the last bright beat.
+				$afterWipe = $age - self::CLOCK_WIPE;
+				$off = $afterWipe >= 0. && $age < self::NOTICE_FLASH_END && fmod($afterWipe,2*self::FLASH_BEAT) < self::FLASH_BEAT;
+			} else {
+				$beat = min(4,(int)floor(max(0.,$age-.24)/.16));
+				$off = $beat%2===1;
+			}
 			glUniform4f($this->program->location('checkpointPhase'),1.,
-				$reducedMotion ? 1. : min(1.,$age/self::CLOCK_WIPE), $reducedMotion || $beat%2===0 ? 1. : 0.,1.);
+				$reducedMotion ? 1. : min(1.,$age/self::CLOCK_WIPE), $reducedMotion || !$off ? 1. : 0.,1.);
 		} elseif(isset($split['numeral'])) {
 			$first = $number === 3;
 			glUniform4f($this->program->location('checkpointPhase'),

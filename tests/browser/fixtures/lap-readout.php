@@ -7,7 +7,7 @@ $root = dirname(__DIR__, 3);
 require_once $root.'/packages/terrain-phonics/autoload.php';
 require_once $root.'/games/terrain-sandbox/autoload.php';
 
-// Record just the transition from lap two to lap three, with five seconds to watch the HUD.
+// Record the lap time and the full final-lap announcement that follows it.
 $game = new Session(['worldSize'=>256, 'heightScale'=>0., 'detailAmplitude'=>0.]);
 $game->mode = 'car';
 $game->course->place('start', 'road', 0., 0., 0., 0., 3);
@@ -25,7 +25,7 @@ $cross(80., 7.);
 $game->demo->start($game);
 $cross(0., 9.);
 $game->demo->capture($game, true);
-$game->time += 5.;
+$game->time += 9.;
 $game->demo->capture($game, true);
 $game->demo->finish();
 echo $game->demo->export();

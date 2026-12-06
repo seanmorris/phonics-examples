@@ -4486,6 +4486,17 @@ final class Session
 				$finished = $race['state'] === 'finished';
 			}
 			if(!isset($crossing['at'], $crossing['role'])) return null;
+			$laps = $events['race']['laps'] ?? $this->course->laps();
+			// A gate just past the lap line can arrive before the final-lap lettering has flashed.
+			if(!$finished && $laps > 1 && ($crossing['lap'] ?? null) === $laps && isset($crossing['lapTime'])) {
+				$lapStart = $crossing['at'] - $crossing['lapTime'];
+				if($this->time-$lapStart < CheckpointHud::duration(false,false) + CheckpointHud::NOTICE_FLASH_END) {
+					$race = $events['race'] ?? $this->race->status($this->course,$this->time);
+					$previousLap = $race['lapTimes'][$laps-2] ?? null;
+					if($previousLap !== null)
+						$crossing = ['role'=>'start','lap'=>$laps-1,'at'=>$lapStart,'lapTime'=>$previousLap];
+				}
+			}
 			$at = $crossing['at'];
 			$title = 'CHECKPOINT';
 			if($finished) {
@@ -4493,8 +4504,7 @@ final class Session
 			} elseif($crossing['role'] === 'start' && is_int($crossing['lap'] ?? null) && $crossing['lap'] > 0) {
 				$lap = $crossing['lap'];
 				$title = 'LAP #' . $lap;
-				$finalLap = $lap + 1 === ($events['race']['laps'] ?? $this->course->laps());
-				if($finalLap) $caption = 'FINAL LAP';
+				$finalLap = $lap + 1 === $laps;
 			}
 			$seconds = $crossing['lapTime'] ?? $crossing['time'];
 			if($finished) {
@@ -4522,8 +4532,8 @@ final class Session
 		$duration = CheckpointHud::duration($caption !== '',$place !== null);
 		if($age < 0.) return null;
 		if($age >= $duration) {
-			if($won && $age < $duration + CheckpointHud::duration(false,false))
-				return ['title'=>'YOU WIN','age'=>$age-$duration];
+			if(($won || $finalLap) && $age < $duration + CheckpointHud::duration(false,false))
+				return ['title'=>$won ? 'YOU WIN' : 'FINAL LAP','age'=>$age-$duration];
 			return null;
 		}
 		$result = ['title'=>$title, 'seconds'=>$seconds, 'age'=>$age, 'finalLap'=>$finalLap];
