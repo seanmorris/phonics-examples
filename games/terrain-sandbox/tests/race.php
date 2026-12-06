@@ -1523,6 +1523,10 @@ expect(abs(wrap(NavigationArrow::bearing($target,$outside,null,0.) - (M_PI+M_PI/
 $close = ['x'=>22.,'z'=>119.5];
 expect(NavigationArrow::bearing($guide->navigationTarget($close),$close,2.7,1/60)===2.7,
 	'An off-center close pass holds the previous bearing all the way to the waypoint plane');
+$stale = $guide->navigationTarget(['x'=>18.,'z'=>116.]);
+foreach([['x'=>18.,'z'=>121.5], ['x'=>18.,'z'=>124.], ['x'=>-10.,'z'=>126.]] as $past)
+	expect(NavigationArrow::bearing($stale,$past,2.9,1/60)===2.9 && abs(wrap(NavigationArrow::bearing($stale,$past,null,0.)-M_PI))<1e-9,
+		'A vehicle over a waypoint line before the target moves on keeps the arrow ahead, as between demo samples');
 $pose = ['x'=>0.,'z'=>241.];
 $target = $guide->navigationTarget($pose);
 $next = NavigationArrow::bearing($target,$pose,null,0.);
