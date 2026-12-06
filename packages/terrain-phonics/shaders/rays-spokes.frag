@@ -3,15 +3,17 @@ precision highp float;
 // WEATHER
 // Rays of sunlight through broken cloud, first pass.
 //
-// This picture is laid out around the sun as it sits on the screen: across it, the way round the sun; up it, the
-// distance from the sun. Each point looks back along its own spoke to the sun and asks how much of the sky on the
-// way is clear of cloud, counting most what lies close to the sun. A cloud edge near the sun therefore marks the
-// whole spoke beyond it, which is what makes a ray.
+// This picture is laid out around the sun as it stands in the sky: across it, the way round the sun; up it, the
+// distance from the sun, measured as screen heights of a 60 degree view that has the sun at its middle. Each point looks back along its own spoke to the sun and asks how much of the sky on the way
+// is clear of cloud, counting most what lies close to the sun. A cloud edge near the sun therefore marks the whole
+// spoke beyond it, which is what makes a ray.
+//
+// Nothing here knows where the camera points. A ray belongs to the sky, so turning the view must not move it, and
+// the cloud that makes it counts whether or not it is on screen.
 in vec2 vScreen;
-uniform vec3 uForward, uRight, uUp, uEye;
-uniform vec2 uScreen; // the picture's width over its height, and the tangent of half the view angle
-uniform vec2 uSunAt; // the sun's place on the screen, from 0 to 1 each way; it may lie a little outside
-uniform vec2 uSpokes; // the outermost ring's distance from the sun in screen heights, and the samples along a spoke
+uniform vec3 uEye;
+uniform vec3 uSun, uSunAcross, uSunOver; // the direction to the sun, and two more square to it and to each other
+uniform vec3 uSpokes; // the outermost ring's distance from the sun, the samples along a spoke, and one distance as a tangent
 out vec4 color;
 
 // The deck's cover where a ray from the eye meets it, read at full detail. It follows cloudSample() and
@@ -33,8 +35,8 @@ void main()
 {
 	vec2 at = vScreen * .5 + .5;
 	float turn = (at.x - .5) * 6.2831853, far = at.y * uSpokes.x;
-	// One screen height of distance from the sun along this spoke, in screen coordinates.
-	vec2 spoke = vec2(cos(turn) / uScreen.x, sin(turn));
+	// The way this spoke leaves the sun.
+	vec3 side = uSunAcross * cos(turn) + uSunOver * sin(turn);
 	float lit = 0., full = 0.;
 	// Each point starts its samples at a slightly different place, so their steps do not line up into ripples.
 	float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
@@ -45,12 +47,8 @@ void main()
 
 		// Samples crowd toward the sun, where the cloud edges that make the rays are.
 		float s = (i + jitter) / uSpokes.y, rho = far * s * s;
-		vec2 uv = uSunAt + spoke * rho;
-
-		if(any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) continue;
-
-		vec2 screen = uv * 2. - 1.;
-		vec3 ray = normalize(uForward + uRight * screen.x * uScreen.x * uScreen.y + uUp * screen.y * uScreen.y);
+		// That distance as a direction: so far to the side for each unit toward the sun.
+		vec3 ray = normalize(uSun + side * rho * uSpokes.z);
 
 		// Below the level lies land or water, which is left out: it neither passes the light on nor blocks it.
 		if(ray.y < .002) continue;

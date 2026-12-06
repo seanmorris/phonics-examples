@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "2fcf45dde546b2246e36efbac5c4b82a",
+    "content-hash": "b914e0298492ada9e205ed236a6918d4",
     "packages": [
         {
             "name": "seanmorris/phonics",
@@ -12,12 +12,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/seanmorris/php-wasm-engine.git",
-                "reference": "92e64d361d89b25e91c175b30c12d10031edc916"
+                "reference": "ba9feceaa05dbe209c9d4805b4789cb1d51bdc15"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/seanmorris/php-wasm-engine/zipball/92e64d361d89b25e91c175b30c12d10031edc916",
-                "reference": "92e64d361d89b25e91c175b30c12d10031edc916",
+                "url": "https://api.github.com/repos/seanmorris/php-wasm-engine/zipball/ba9feceaa05dbe209c9d4805b4789cb1d51bdc15",
+                "reference": "ba9feceaa05dbe209c9d4805b4789cb1d51bdc15",
                 "shasum": ""
             },
             "require": {
@@ -115,7 +115,7 @@
                 "source": "https://github.com/seanmorris/php-wasm-engine/tree/main",
                 "issues": "https://github.com/seanmorris/php-wasm-engine/issues"
             },
-            "time": "2026-12-06T18:14:31+00:00"
+            "time": "2026-12-06T21:18:11+00:00"
         }
     ],
     "packages-dev": [],

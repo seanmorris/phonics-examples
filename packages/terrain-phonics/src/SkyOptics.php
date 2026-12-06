@@ -20,6 +20,12 @@ final class SkyOptics
 	private const TABLE = [1024, 3], GALAXY = [1024, 256];
 	/** How far off, in meters, anything must be for rays to show in front of it. */
 	private const RAYS_BEGIN = 1200.;
+	/**
+	 * Rays are spread and thinned by their distance from the sun in screen heights of a 60 degree view with the sun
+	 * at its middle, which is how they were first tuned. This is one such height as a tangent: twice the tangent of
+	 * 30 degrees. A direction that far from the sun's stands 49 degrees from it.
+	 */
+	private const RAY_SCALE = 1.1547005384;
 	/** How far off, in meters, a bow's rain is asked whether cloud shades it. */
 	private const RAIN = 800.;
 	/**
@@ -59,8 +65,9 @@ final class SkyOptics
 	/** What each program was last given, so nothing is sent twice. */
 	private \WeakMap $sent;
 	/**
-	 * This frame's rays, or empty: the sun's place on the screen, the outermost ring's distance, how far they run,
-	 * their color as shown times their strength, and how hard the shadows dim.
+	 * This frame's rays, or empty: two directions square to the sun's and to each other, the outermost ring's
+	 * distance from the sun, how far the rays run, their color as shown times their strength with how hard the
+	 * shadows dim.
 	 */
 	private array $rays = [];
 	/** This frame's rainbow, or empty: its strength as shown, the second bow's share, and the sunlight's color. */
@@ -183,9 +190,11 @@ final class SkyOptics
 	}
 
 	/**
-	 * Decide whether this frame can show rays, and where the sun sits on the screen.
+	 * Decide whether this frame can show rays, and how far from the sun they run.
 	 *
-	 * Rays need broken cloud, an eye below it, and the sun up and on the screen or just off it.
+	 * Rays need broken cloud, an eye below it and the sun up. They are laid out round the sun's direction in the
+	 * world, so they stay where they are in the sky when the view turns. The view only decides whether any of them
+	 * is in sight.
 	 *
 	 * @param Camera $camera The eye.
 	 * @param int $width Width of the picture in pixels.
@@ -201,27 +210,30 @@ final class SkyOptics
 			|| $camera->position[1] > $deck[1] - 30.
 		) return;
 
-		[$forward, $right, $up] = $camera->basis();
-		$ahead = $forward[0] * $sun[0] + $forward[1] * $sun[1] + $forward[2] * $sun[2];
-
-		if($ahead <= .05) return;
-
-		$aspect = $width / max(1, $height);
-		$tangent = tan($camera->fov / 2);
-		$x = ($right[0] * $sun[0] + $right[1] * $sun[1] + $right[2] * $sun[2]) / ($ahead * $tangent * $aspect);
-		$y = ($up[0] * $sun[0] + $up[1] * $sun[1] + $up[2] * $sun[2]) / ($ahead * $tangent);
-		// They fade out as the sun leaves the screen, and in again as it rises.
-		$shown = (1. - self::ramp(1.2, 2., max(abs($x), abs($y)))) * self::ramp(-.035, .03, $sun[1])
+		// They fade in as the sun rises and as the cloud breaks, and out as it closes.
+		$shown = self::ramp(-.035, .03, $sun[1])
 			* self::ramp(5., 10., $c['coverage']) * (1. - self::ramp(90., 97., $c['coverage']));
 
 		if($shown <= 0.) return;
 
-		$at = [.5 + .5 * $x, .5 + .5 * $y];
-		$far = .5;
+		// Rays have thinned to a fiftieth this far from the sun, and nothing is drawn beyond.
+		$spread = $c['raySpread'] / 100.;
+		$far = min(4., 1.98 * $spread);
 
-		// The farthest corner of the screen from the sun sets the outermost ring.
-		foreach([[0, 0], [1, 0], [0, 1], [1, 1]] as [$cx, $cy])
-		$far = max($far, hypot(($cx - $at[0]) * $aspect, $cy - $at[1]));
+		// With the whole view farther from the sun than that, there is nothing to draw.
+		$forward = $camera->basis()[0];
+		$ahead = $forward[0] * $sun[0] + $forward[1] * $sun[1] + $forward[2] * $sun[2];
+		$corner = atan(tan($camera->fov / 2) * hypot(1., $width / max(1, $height)));
+
+		if(acos(max(-1., min(1., $ahead))) > atan($far * self::RAY_SCALE) + $corner) return;
+
+		// Level and to the sun's right, then square to both. Neither turns with the view.
+		$across = self::unit(hypot($sun[0], $sun[2]) > 1e-6 ? [-$sun[2], 0., $sun[0]] : [1., 0., 0.]);
+		$over = [
+			$across[1] * $sun[2] - $across[2] * $sun[1]
+			, $across[2] * $sun[0] - $across[0] * $sun[2]
+			, $across[0] * $sun[1] - $across[1] * $sun[0]
+		];
 
 		$level = $c['sunRays'] / 100.;
 		$strength = 1.2 * $level * $shown;
@@ -229,9 +241,9 @@ final class SkyOptics
 		$tint = self::tint($sun[1], $deck[3]);
 
 		$this->rays = [
-			$at
-			, min($far, 4.)
-			, $c['raySpread'] / 100.
+			[$across, $over]
+			, $far
+			, $spread
 			, [$tint[0] * $strength, $tint[1] * $strength, $tint[2] * $strength, $shadow]
 		];
 	}
@@ -488,8 +500,7 @@ final class SkyOptics
 			}
 		}
 
-		[$at, $far] = $this->rays;
-		[$forward, $right, $up] = $camera->basis();
+		[[$across, $over], $far] = $this->rays;
 
 		$p = $this->spokeProgram ??= new Program(
 			file_get_contents($root . 'sky.vert')
@@ -505,13 +516,11 @@ final class SkyOptics
 		$p->use();
 		$weather->bind($p);
 
-		glUniform3f($p->location('uForward'), ...$forward);
-		glUniform3f($p->location('uRight'), ...$right);
-		glUniform3f($p->location('uUp'), ...$up);
 		glUniform3f($p->location('uEye'), ...$camera->position);
-		glUniform2f($p->location('uScreen'), $width / max(1, $height), tan($camera->fov / 2));
-		glUniform2f($p->location('uSunAt'), ...$at);
-		glUniform2f($p->location('uSpokes'), $far, $economical ? 16. : 24.);
+		glUniform3f($p->location('uSun'), ...$this->sun);
+		glUniform3f($p->location('uSunAcross'), ...$across);
+		glUniform3f($p->location('uSunOver'), ...$over);
+		glUniform3f($p->location('uSpokes'), $far, $economical ? 16. : 24., self::RAY_SCALE);
 
 		glDrawArrays(GL_TRIANGLES, 0, 3);
 		glActiveTexture(GL_TEXTURE0 + self::RAYS_UNIT);
@@ -619,7 +628,7 @@ final class SkyOptics
 
 		if($this->rays)
 		{
-			[$at, $far, $spread, $light] = $this->rays;
+			[[$across, $over], $far, $spread, $light] = $this->rays;
 
 			$p = $this->rayProgram ??= new Program(
 				file_get_contents($root . 'overlay.vert')
@@ -636,8 +645,15 @@ final class SkyOptics
 			}
 
 			glUniform1f($p->location('uDepth'), $depth(self::RAYS_BEGIN));
-			glUniform2f($p->location('uSunAt'), ...$at);
-			glUniform3f($p->location('uRayLook'), $aspect, $far, $spread);
+			glUniform3f($p->location('uForward'), ...$forward);
+			glUniform3f($p->location('uRight'), ...$right);
+			glUniform3f($p->location('uUp'), ...$up);
+			glUniform2f($p->location('uScreen'), $aspect, tan($camera->fov / 2));
+
+			glUniform3f($p->location('uSun'), ...$this->sun);
+			glUniform3f($p->location('uSunAcross'), ...$across);
+			glUniform3f($p->location('uSunOver'), ...$over);
+			glUniform3f($p->location('uRayLook'), self::RAY_SCALE, $far, $spread);
 			glUniform4f($p->location('uRayLight'), ...$light);
 			glActiveTexture(GL_TEXTURE0 + self::RAYS_UNIT);
 			glBindTexture(GL_TEXTURE_2D, $this->spokes['texture']);
