@@ -116,7 +116,7 @@ test('streamed songs show their ID3 credits, clear the minimap, and remember the
 	await page.keyboard.press('m');
 	await expect(map).toBeVisible();
 	await next.click();
-	await expect(credit).toContainText('Unity');
+	await expect(credit.locator('strong')).toHaveText(catalog[3].title);
 	expect((await space()).clearance).toBeGreaterThanOrEqual(6);
 	await testInfo.attach('music-map-compact', {body: await page.screenshot(), contentType: 'image/png'});
 	await page.setViewportSize({width: 360, height: 480});
