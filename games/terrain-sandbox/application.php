@@ -432,6 +432,8 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	}
 	// The front menu reads the same keys and pad. The steps that start its race reach the session as inputs.
 	if($frontOpen && $frontMenu->update($engine, $session, $frameSeconds, $menuPad)) $dirty = true;
+	// A race started from the menu fades to black once its closing lettering has run, and the menu comes back.
+	if(!$frontOpen && $frontMenu->curtain($session, $frameSeconds, !$menuOpen && $session->raceConcluded())) $dirty = true;
 	// The loading screen has little else to do, so the circuit survey gets most of each frame.
 	if($frontMenu->launching() && $session->findingCircuit()) $session->advanceCircuit(12.);
 	foreach($frontMenu->takePending() as $step)

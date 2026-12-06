@@ -63,6 +63,8 @@ final class FrontMenu
 	private const SHAKE = 7., SHAKE_RATE = 28., SHAKE_TIME = .35;
 	/** Seconds of no input on the title before the demo, and of each fade to and from it. */
 	private const IDLE = 15., FADE = 1.;
+	/** Seconds the selection screen takes to come up out of black after a race. */
+	private const RISE = .5;
 	/**
 	 * The small logo in the canvas's top-left corner over the demo: its inset and width in page pixels, and its pulse,
 	 * from the faintest opacity up to full and back over this many seconds.
@@ -86,6 +88,11 @@ final class FrontMenu
 	private ?float $dusk = null;
 	/** When the demo's first frame was shown, to fade in from black, or null before. */
 	private ?float $lit = null;
+	/** Whether the race on now was started here, and when its last frames began fading to black, or null. */
+	private bool $raced = false;
+	private ?float $curtain = null;
+	/** When the selection screen came back after a race, to fade in from black, or null. */
+	private ?float $risen = null;
 	/** The demo once read, and the player's own take, kept aside while the demo plays. */
 	private ?DemoTape $attract = null, $kept = null;
 	/** Whether the demo would not read. The title then waits for input. */
@@ -147,6 +154,8 @@ final class FrontMenu
 	public function open(Session $session, string $screen = 'logo'): void
 	{
 		$this->shown = true;
+		$this->raced = false;
+		$this->curtain = $this->risen = null;
 		$this->launch = null;
 		$this->blocked = null;
 		$this->held = [];
@@ -160,6 +169,46 @@ final class FrontMenu
 		$this->shown = false;
 		$this->announced = '';
 		($this->page)('front-menu:off');
+	}
+
+	/**
+	 * Bring a race started here back to the selection screen once it is over: fade its last frames to black, then
+	 * show the screen it was chosen on, fading in. Call every frame the menu is hidden.
+	 * @param Session $session The world, which keeps running under the fade and stops when the menu is up.
+	 * @param float $elapsed Seconds since the last frame.
+	 * @param bool $over Whether the race has ended and its closing lettering has run. If that stops holding, as when
+	 * the race is started again, the picture comes back at once.
+	 * @return bool Whether the picture changed.
+	 */
+	public function curtain(Session $session, float $elapsed, bool $over): bool
+	{
+		if($this->shown || !$this->raced || !$over)
+		{
+			if($this->curtain === null) return false;
+			$this->curtain = null;
+			($this->page)('front-menu:off');
+
+			return true;
+		}
+
+		$this->clock += min(.25, max(0., $elapsed));
+
+		if($this->curtain === null)
+		{
+			$this->curtain = $this->clock;
+			// The page's instruments fade with the picture.
+			($this->page)('front-menu:curtain');
+		}
+
+		if($this->clock - $this->curtain >= self::FADE)
+		{
+			$this->open($session, $this->event === 'delivery' ? 'delivery' : 'select');
+			// The track is the likely next choice.
+			$this->focus = max(0, (int)array_search('track', $this->rows(), true));
+			$this->risen = $this->clock;
+		}
+
+		return true;
 	}
 
 	/** Leave the menu for the sandbox as it stands, as when the menu cannot draw. */
@@ -396,7 +445,7 @@ final class FrontMenu
 			if($this->launch->done)
 			{
 				// The cars are placed. The screen lifts once the scene has drawn the land a few times.
-				if($this->settle <= 0) { $this->launch = null; $this->hide(); }
+				if($this->settle <= 0) { $this->launch = null; $this->raced = true; $this->hide(); }
 			}
 			elseif($this->launch->error !== null)
 			{
@@ -848,7 +897,18 @@ final class FrontMenu
 	 */
 	public function render(int $width, int $height, bool $reducedMotion = false): void
 	{
-		if(!$this->shown) return;
+		if(!$this->shown)
+		{
+			if($this->curtain === null) return;
+			// Over the world, as a finished race's last frames fade to black.
+			$this->art ??= new MenuArt;
+			$this->art->begin($width, $height, 0.);
+			$this->art->veil(($this->clock - $this->curtain) / self::FADE);
+			$this->art->flush();
+
+			return;
+		}
+
 		$this->size = [$width, $height];
 		$this->reduced = $reducedMotion;
 		$this->art ??= new MenuArt;
@@ -911,6 +971,9 @@ final class FrontMenu
 		$since = $this->clock - $this->dawn;
 		$title = $this->screen === 'title';
 		if($title && $this->dusk !== null) $this->art->veil(($this->clock - $this->dusk) / self::FADE);
+		// Back from a race, the screen comes up out of the black the race faded to.
+		if($this->risen !== null && $this->clock - $this->risen >= self::RISE) $this->risen = null;
+		if($this->risen !== null) $this->art->veil(1 - ($this->clock - $this->risen) / self::RISE);
 		$this->art->backdrop($this->wash, $this->side, $title ? ($since - self::LOGO_IN) / self::ART_IN : 1.);
 		$this->hits = [];
 

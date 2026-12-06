@@ -4428,6 +4428,21 @@ final class Session
 		return ['time'=>$start === null ? 0. : max(0., $this->time-$start), 'lap'=>null, 'laps'=>null];
 	}
 
+	/**
+	 * Tell whether the race or journey being driven has ended and the lettering that says so has run its course.
+	 * @return bool False while racing, while that lettering shows, in another vehicle and during a replay.
+	 */
+	public function raceConcluded(): bool
+	{
+		if($this->demo->playhead !== null) return false;
+
+		$ended = $this->course->count()
+			? $this->race->state === 'finished' && $this->race->lastCrossing($this->mode) !== null
+			: $this->mode === 'car' && ($this->journeyClock?->split['label'] ?? null) === 'Journey finish';
+
+		return $ended && $this->checkpointReadout() === null;
+	}
+
 	/** Sample the checkpoint and lap readout on the live or replay simulation clock. */
 	public function checkpointReadout(?array $events = null): ?array
 	{

@@ -369,6 +369,8 @@ Move with the arrow keys or **W/S**, the D-pad or the left stick. Left and right
 
 Opened this way, the pause menu's **Leave** page gains a **Main menu** row. It says when a race in progress would be abandoned.
 
+When a circuit race or a journey started from the menu ends, its **FINISH** lettering plays out, with **YOU WIN** after it if you beat the rival. The picture then fades to black over one second and the screen with the car and the track comes back, on the track row. Starting the race again before the fade ends cancels it.
+
 ## Pause menu
 
 Press **Escape**, press **Start** on a gamepad, or choose **Pause menu** in the Lab’s **Settings** area to open the pause menu. The world freezes and the Lab stays as you left it. Editing a Lab control returns you to the editor with the world still paused. Choose **Resume**, or press Escape, Start or **B** again, to carry on. Choose **Screenshot view** to hide the pause menu and Landscape Lab. The scene stays frozen with its usual HUD, including vehicle instruments and race guidance. Take a screenshot with your usual shortcut. Press **Escape** or **B**, or tap the scene, to return to the pause menu. **Start** resumes play directly.

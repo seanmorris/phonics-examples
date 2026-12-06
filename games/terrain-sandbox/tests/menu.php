@@ -246,4 +246,27 @@ foreach($cars as $id => $car)
 }
 check(TerrainSandbox\VehicleModel::glass(['name' => 'No glass listed']) === null, 'A model with no glass in the catalog has none tinted');
 
+// A race started from the menu comes back to its selection screen: a fade to black once the race is over, then the
+// screen. Nothing happens for a race the menu did not start, and a race started again lifts the fade.
+$said = [];
+$front = new TerrainSandbox\FrontMenu(static function(string $command) use (&$said) { $said[] = $command; }, []);
+$world = new Session;
+$field = static fn(string $name): mixed => (new ReflectionProperty($front, $name))->getValue($front);
+check(!$front->curtain($world, .5, true) && $said === [] && !$front->shown, 'A race the menu did not start is left alone when it ends');
+(new ReflectionProperty($front, 'raced'))->setValue($front, true);
+check(!$front->curtain($world, .5, false) && $said === [], 'A race still being driven is left alone');
+check($front->curtain($world, .25, true) && $said === ['front-menu:curtain'] && !$front->shown && !$world->paused,
+	'The fade starts when the race is over, with the world still running under it');
+check($front->curtain($world, .25, false) && $said === ['front-menu:curtain', 'front-menu:off'] && $field('curtain') === null,
+	'Starting the race again lifts the fade');
+$said = [];
+// It starts on the first of these frames and is three quarters of a second in on the fourth.
+for($i = 0; $i < 4; $i++) $front->curtain($world, .25, true);
+check($said === ['front-menu:curtain'] && !$front->shown, 'The fade lasts a second');
+$front->curtain($world, .25, true);
+check($front->shown && $world->paused && $said === ['front-menu:curtain', 'front-menu:on'] && $field('screen') === 'select'
+	&& $field('risen') !== null && !$field('raced'), 'Then the selection screen is up, coming out of black, and the world stops');
+check(!$front->curtain($world, .25, true) && count($said) === 2, 'The menu being up ends it');
+check(!$world->raceConcluded(), 'A world with no race run has none concluded');
+
 echo "$checks front menu checks passed.\n";

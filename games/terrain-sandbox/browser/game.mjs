@@ -1893,8 +1893,17 @@ export function activate({module, canvas, session, services})
 		// while it is up, and has its focused row read out from here. Its demo shows the driving instruments.
 		if(command === 'front-menu') return new URL(location.href).searchParams.has('menu');
 
+		// A finished race fades to black before the menu comes back, and the page's instruments fade with it.
+		if(command === 'front-menu:curtain')
+		{
+			frame.classList.add('terrain-front-curtain');
+
+			return;
+		}
+
 		if(command === 'front-menu:on' || command === 'front-menu:off' || command === 'front-menu:demo')
 		{
+			frame.classList.remove('terrain-front-curtain');
 			frame.classList.toggle('terrain-front-menu', command !== 'front-menu:off');
 			frame.classList.toggle('terrain-front-demo', command === 'front-menu:demo');
 
@@ -4034,6 +4043,7 @@ function markup(journeyMarkup, grassMarkup, offroadMarkup)
 	.terrain-screenshot-view .terrain-panel,
 	.terrain-menu-open:not(.terrain-screenshot-view) :is(.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-credit-space){visibility:hidden}
 	.terrain-front-demo :is(.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-split-time){visibility:visible}
+	.terrain-front-curtain :is(.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-credit-space){opacity:0;transition:opacity 1s linear}
 	.lab-music{flex:none;display:flex;align-items:center;gap:3px}
 	.terrain-sandbox [data-tool-pick][aria-pressed=true]{background:#5a4a25;border-color:#e5bc75;color:#fff4d3;box-shadow:inset 0 0 0 1px #e5bc75}
 	.lab-music button{display:grid;place-items:center;width:32px;min-height:32px;padding:0;border-color:transparent;background:transparent;color:#e2ebe1}
