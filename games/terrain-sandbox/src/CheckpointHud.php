@@ -15,6 +15,7 @@ final class CheckpointHud
 	private string $title = '';
 	private string $caption = '';
 	private ?int $place = null;
+	private bool $topCenter = false;
 
 	private string $timerText = '', $lapText = '', $lapBytes = '';
 
@@ -211,21 +212,22 @@ GLSL);
 		$number = $split['numeral'] ?? $split['progress'] ?? null;
 		$go = $split['title'] === 'GO!';
 		$word = $go || $split['title'] === 'YOU WIN';
+		$circuitWin = $split['title'] === 'YOU WIN' && !($split['scoreRow'] ?? false);
+		$topCenter = ($split['startSignal'] ?? false) || $circuitWin;
 		if($this->seconds !== $seconds || $this->number !== $number || $this->title !== $split['title']
-			|| $this->caption !== ($split['caption'] ?? '') || $this->place !== ($split['place'] ?? null)) {
+			|| $this->caption !== ($split['caption'] ?? '') || $this->place !== ($split['place'] ?? null)
+			|| $this->topCenter !== $topCenter) {
 			$width = $this->width; $height = $this->height;
 			$this->title = $split['title']; $this->seconds = $seconds; $this->number = $number;
 			$this->caption = $split['caption'] ?? '';
 			$this->place = $split['place'] ?? null;
-			// Both the countdown and the standalone win occupy the top-center slot.
-			$topCenter = ($split['startSignal'] ?? false) || $this->title === 'YOU WIN';
+			$this->topCenter = $topCenter;
 			$y = $topCenter ? max(10.,.035*$height) : 12.+min(166.,.182*$height,.272*$width);
 			$titleHeight = max(16.,min(32.,.035*$height));
 			$gap = max(2.,min(6.,.005*$height));
 			$clockHeight = max(28.,min(66.,.068*$height));
 			$bytes = $word ? '' : $this->line($this->title,$y,$titleHeight,0);
-			// GO! takes the digit's place. The win message takes the place of the whole finish readout.
-			if($this->title !== 'YOU WIN') $y += $titleHeight+$gap;
+			if(!$circuitWin) $y += $titleHeight+$gap;
 			if($word || $number !== null || $seconds !== null) {
 				$value = $seconds !== null ? self::clock($seconds) : ($word ? $this->title : (string)$number);
 				$bytes .= $this->line($value,$y,$clockHeight,1);

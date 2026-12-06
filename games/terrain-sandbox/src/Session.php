@@ -4357,7 +4357,7 @@ final class Session
 			if($notice['kind'] === 'delivered') {
 				$count = $events === null ? $this->delivery->delivered : $events['delivery']['delivered'];
 				$goal = $events === null ? ($this->delivery->match ? DeliveryMatch::TO_WIN : null) : ($events['delivery']['match']['goal'] ?? null);
-				if($age >= $duration && $count === $goal) return ['title'=>'YOU WIN','age'=>$age-$duration];
+				if($age >= $duration && $count === $goal) return ['title'=>'YOU WIN','scoreRow'=>true,'age'=>$age-$duration];
 				$readout['progress'] = $goal === null ? (string)$count : $count.'/'.$goal;
 			}
 			return $age < $duration ? $readout : null;

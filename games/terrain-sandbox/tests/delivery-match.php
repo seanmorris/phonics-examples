@@ -155,7 +155,7 @@ foreach([[$duration-.01,'PACKAGE DELIVERED'],[$duration+.01,'YOU WIN'],[2*$durat
 	$s->time=$finishTime+$elapsed;
 	$readout=$s->checkpointReadout();
 	check(($readout['title']??null)===$title && $s->checkpointReadout($result)===$readout,'The live and replay HUD finish the score before announcing the win, then clear.');
-	if($title==='YOU WIN') check(!isset($readout['progress']) && abs($readout['age']-($elapsed-$duration))<1e-6,'The win has its own flash clock and no score underneath.');
+	if($title==='YOU WIN') check($readout['scoreRow'] && !isset($readout['progress']) && abs($readout['age']-($elapsed-$duration))<1e-6,'The win replaces the score on the same row and starts its own flash clock.');
 }
 
 // A saved run can begin mid-delivery or seek over either direction of a steal.

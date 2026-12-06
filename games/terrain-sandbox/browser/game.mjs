@@ -2492,11 +2492,11 @@ export function activate({module, canvas, session, services})
 			frame.classList.toggle('has-race-clock', Boolean(state.showRaceClock));
 			updateRace(race, state, finishTimer !== null);
 			const label = state.checkpointAnnouncement ?? '';
+			frame.classList.toggle('has-win-notice', label === 'YOU WIN' && !state.delivery);
 
 			if(label !== announcement.textContent)
 			{
 				announcement.textContent = label;
-				frame.classList.toggle('has-win-notice', label === 'YOU WIN');
 				frame.classList.toggle('has-package-notice', label.startsWith('PACKAGE ') || label === 'YOU WIN');
 			}
 		}
