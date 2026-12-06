@@ -433,6 +433,6 @@
     "src/VehicleModel.php": "sha256-bUvO7eyMgzgWFGmM2uhC/W/vSE2LiBV+HYeSYBG50JI=",
     "src/OffroadRace.php": "sha256-bHTDOBn85rggSthxkbIycgkmOT5srs/8PW2bi4HqfoQ=",
     "src/OffroadRun.php": "sha256-twB6gHb/2FC1zKVHTv3zUbmTR9LeVSwKapRI6w2nrfM=",
-    "browser/offroad-editor.mjs": "sha256-R86O3sCf5/o47KiIVbthxCkedYj9ST4rFuXs5YrsIQY="
+    "browser/offroad-editor.mjs": "sha256-b7RPbtwOg/2R6JJaYEvoBoo5lYGyUc1dRsvBQHBoaNc="
   }
 }

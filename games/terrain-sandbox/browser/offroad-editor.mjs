@@ -318,14 +318,15 @@ function mount(frame, push, signal)
 			if(moved && at(col, row)<0)
 			{
 				Object.assign(layout.tiles[selected], {col,row});
+
 				change();
 			}
 			else update();
 		}
-
 		else if(!moved && layout.tiles.length<7)
 		{
 			selected = layout.tiles.push(tile(col, row))-1;
+
 			change();
 		}
 		else
@@ -363,10 +364,10 @@ function mount(frame, push, signal)
 				working = true;
 				note = s.offroadBuilding;
 			}
-
 			else if(working || note==='Loading race…')
 			{
 				working = false;
+
 				note = s.offroadError || s.message || '';
 			}
 			else if(s.offroadError)note = s.offroadError;
