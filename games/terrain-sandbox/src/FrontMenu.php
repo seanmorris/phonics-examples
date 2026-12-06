@@ -11,6 +11,8 @@ use Phonics\Engine;
  * It covers the canvas while it shows. Up and down move between rows, left and right change a row's value, and a
  * pointer can hover and press. Starting a race hands the choices to MenuLaunch, and the menu shows a loading
  * screen over the world until the cars are placed.
+ *
+ * Left alone on the title, it fades to a recorded drive of the Canyon circuit, and any input brings the title back.
  */
 final class FrontMenu
 {
@@ -51,7 +53,18 @@ final class FrontMenu
 	 * The SEAN MORRIS card's timeline in seconds, as moving-boxes-2's LogoSplash runs it: black, then a glint sweeps
 	 * across the name, then the name shows until the card ends and the title fades in from black.
 	 */
-	private const SWEEP = .5, SHOWN = 1.25, CARD = 5., DAWN = .75;
+	private const SWEEP = .5, SHOWN = 1.25, CARD = 5.;
+	/**
+	 * The title's entrance in seconds: the logo fades in as it zooms out from this many times its size, speeding up
+	 * until it slams into place, then the art fades in from black, then PRESS START flickers.
+	 */
+	private const LOGO_IN = .9, ART_IN = 1., ZOOM = 1.6;
+	/** The slam's shake: page pixels at first, how many times a second, and how long it lasts. */
+	private const SHAKE = 7., SHAKE_RATE = 28., SHAKE_TIME = .35;
+	/** Seconds of no input on the title before the demo, and of each fade to and from it. */
+	private const IDLE = 15., FADE = 1.;
+	/** The demo, a sandbox demo whose world is left out: 'level' names the circuit save it was driven on. */
+	private const DEMO = 'menu/attract-demo.json.gz';
 	/** Where the card's lettering sits on the page: moving-boxes-2's 512 by 288 screen, scaled to this one. */
 	private const SEAN = ['x' => 158.75 * 2.5, 'y' => 94. * 2.5, 'w' => 194.484375 * 2.5];
 	/** Whether the menu covers the canvas. */
@@ -62,7 +75,16 @@ final class FrontMenu
 	public array $glass = [];
 	private string $screen = 'title', $event = 'circuit', $message = '', $announced = '', $theme = 'keyboard';
 	private int $focus = 0, $car = 0, $track = 0, $route = 0, $laps = 2, $rival = 1;
-	private float $clock = 0., $entered = 0., $flash = -10., $wash = 0., $side = 0., $dawn = -10.;
+	private float $clock = 0., $entered = 0., $flash = -10., $wash = 0., $side = 0.;
+	/** When the title's entrance began, the last input there, and when a fade to black began, or null. */
+	private float $dawn = -100., $quiet = 0.;
+	private ?float $dusk = null;
+	/** When the demo's first frame was shown, to fade in from black, or null before. */
+	private ?float $lit = null;
+	/** The demo once read, and the player's own take, kept aside while the demo plays. */
+	private ?DemoTape $attract = null, $kept = null;
+	/** Whether the demo would not read. The title then waits for input. */
+	private bool $noDemo = false;
 	private bool $reduced = false;
 	/** When each selector last changed and which way, for its arrow's nudge. */
 	private array $nudge = [];
@@ -138,6 +160,7 @@ final class FrontMenu
 	/** Leave the menu for the sandbox as it stands, as when the menu cannot draw. */
 	public function close(Session $session): void
 	{
+		$this->stopDemo($session);
 		$this->launch = null;
 		$session->paused = false;
 		$this->hide();
@@ -149,8 +172,8 @@ final class FrontMenu
 	/** The session refused a step of the launch. */
 	public function rejected(string $reason): void { $this->launch?->rejected($reason); }
 
-	/** Whether the menu hides everything behind it and nothing there needs drawing. */
-	public function covers(): bool { return $this->shown && !($this->launch?->world ?? false); }
+	/** Whether the menu hides everything behind it and nothing there needs drawing. The demo is drawn under it. */
+	public function covers(): bool { return $this->shown && $this->screen !== 'attract' && !($this->launch?->world ?? false); }
 
 	/** Inputs chosen in the menu, for the session. Each is returned once. */
 	public function takePending(): array
@@ -184,7 +207,8 @@ final class FrontMenu
 	{
 		$this->screen = $screen;
 		$this->focus = max(0, min($focus, count($this->rows()) - 1));
-		$this->entered = $this->clock;
+		$this->entered = $this->quiet = $this->clock;
+		$this->dusk = null;
 	}
 
 	/** The rows of the current screen: menu items, or the selection screen's selectors by name. */
@@ -222,6 +246,9 @@ final class FrontMenu
 	private function confirm(Session $session): void
 	{
 		if($this->screen === 'logo') { $this->dawn(); return; }
+		if($this->screen === 'attract') { $this->stopDemo($session); $this->dawn(); return; }
+		// Input while the title fades to the demo brings it back up.
+		if($this->screen === 'title' && $this->dusk !== null) { $this->dusk = null; return; }
 		if($this->screen === 'title') { $this->go('main'); return; }
 		$row = $this->rows()[$this->focus] ?? null;
 
@@ -278,11 +305,58 @@ final class FrontMenu
 		}
 	}
 
-	/** Leave the SEAN MORRIS card for the title, which fades in from black. */
+	/** Show the title with its entrance, from black: after the SEAN MORRIS card, and after the demo. */
 	private function dawn(): void
 	{
 		$this->go('title');
 		$this->dawn = $this->clock;
+	}
+
+	/** Swap the demo in for the player's own take and play it from the start, under black until its world shows. */
+	private function startDemo(Session $session): void
+	{
+		if($session->demo->recording || $session->demo->playhead !== null) { $this->dawn(); return; }
+
+		try
+		{
+			if($this->attract === null)
+			{
+				$assets = dirname(__DIR__) . '/assets/';
+				$demo = json_decode(gzdecode(file_get_contents($assets . self::DEMO)), true, 72, JSON_THROW_ON_ERROR);
+				$level = file_get_contents($assets . $demo['level']);
+				$demo['worlds'] = [json_decode(str_ends_with($demo['level'], '.gz') ? gzdecode($level) : $level, true, 72, JSON_THROW_ON_ERROR)];
+				$this->attract = DemoTape::import(json_encode($demo, JSON_THROW_ON_ERROR));
+			}
+		}
+		catch(\Throwable $error)
+		{
+			error_log('The title demo could not be read: ' . $error->getMessage());
+			$this->noDemo = true;
+			$this->dawn();
+
+			return;
+		}
+
+		$this->kept = $session->demo;
+		$session->demo = $this->attract;
+		$this->attract->playhead = 0.;
+		$this->attract->held = false;
+		$session->paused = true;
+		$this->lit = null;
+		$this->go('attract');
+		// The page shows the speedometer, the map's markers and the race readouts over the demo.
+		($this->page)('front-menu:demo');
+	}
+
+	/** Stop the demo and give the player's own take back. */
+	private function stopDemo(Session $session): void
+	{
+		if($this->kept === null) return;
+		$this->attract->playhead = null;
+		$session->demo = $this->kept;
+		$this->kept = null;
+		$session->paused = true;
+		($this->page)('front-menu:on');
 	}
 
 	private function back(): void
@@ -336,10 +410,11 @@ final class FrontMenu
 		if($session->trial !== null) { $session->paused = false; $this->hide(); return true; }
 
 		// The pictures are built while the menu waits, but not under the card, which needs its frames.
-		if(!in_array($this->screen,['lobby','delivery','logo'],true)) $this->buildPictures($elapsed);
+		if(!in_array($this->screen,['lobby','delivery','logo','attract'],true)) $this->buildPictures($elapsed);
 		if($this->screen === 'logo' && $this->clock - $this->entered >= self::CARD) $this->dawn();
-		// The card and the title take any key, button or click.
-		$opening = in_array($this->screen, ['logo', 'title'], true);
+		$this->attractMode($session);
+		// The card, the title and the demo take any key, button or click.
+		$opening = in_array($this->screen, ['logo', 'title', 'attract'], true);
 
 		$down = [];
 		foreach(['up', 'down', 'left', 'right', 'confirm', 'back'] as $i => $name)
@@ -386,6 +461,7 @@ final class FrontMenu
 			}
 		}
 
+		if($anyKey || $pressed) $this->quiet = $this->clock;
 		if($opening && ($anyKey || $pressed)) $pressed = ['confirm'];
 
 		foreach(array_unique($pressed) as $name)
@@ -409,6 +485,7 @@ final class FrontMenu
 		$row = $this->rows()[$this->focus] ?? null;
 		$text = match(true) {
 			$this->screen === 'logo' => 'Sean Morris.',
+			$this->screen === 'attract' => 'Demo. Press any key to return to the title.',
 			$this->screen === 'title' => 'Cruisin PHP. Press any key or press Start on your controller.',
 			$this->screen === 'loading' => 'Loading.',
 			$this->screen === 'select' => match($row) {
@@ -774,6 +851,18 @@ final class FrontMenu
 		$this->art->begin($width, $height, $reducedMotion ? 0. : $this->clock);
 		$pictures = [0, 0];
 
+		if($this->screen === 'attract')
+		{
+			// Over the demo's world, only the fades from and to black.
+			$veil = $this->lit === null ? 1. : 1 - ($this->clock - $this->lit) / self::FADE;
+			if($this->dusk !== null) $veil = max($veil, ($this->clock - $this->dusk) / self::FADE);
+			if($veil <= 0) return;
+			$this->art->veil($veil);
+			$this->art->flush();
+
+			return;
+		}
+
 		if($this->screen === 'logo')
 		{
 			$this->art->blank();
@@ -809,18 +898,41 @@ final class FrontMenu
 		$rate = $reducedMotion ? 1. : .12;
 		$this->wash += (($this->screen === 'select' ? 1. : 0.) - $this->wash) * $rate;
 		$this->side += (($this->screen === 'title' ? 0. : 1.) - $this->side) * $rate;
-		// Coming from the card, the title fades in from black.
-		if($this->screen === 'title') $this->art->veil(1 - ($this->clock - $this->dawn) / self::DAWN);
-		$this->art->backdrop($this->wash, $this->side);
+		// The title's entrance: the logo, then the art, then the prompt. The title fades to black before the demo.
+		$since = $this->clock - $this->dawn;
+		$title = $this->screen === 'title';
+		if($title && $this->dusk !== null) $this->art->veil(($this->clock - $this->dusk) / self::FADE);
+		$this->art->backdrop($this->wash, $this->side, $title ? ($since - self::LOGO_IN) / self::ART_IN : 1.);
 		$this->hits = [];
 
-		if($this->screen === 'title')
+		if($title)
 		{
-			// The logo and the prompt sit where the title overlay has them. The prompt blinks.
-			foreach(['logo' => 1., 'start' => $reducedMotion || sin($this->clock * 4.2) > 0 ? 1. : 0.] as $name => $alpha)
+			// The logo and the prompt sit where the title overlay has them. The logo fades in as it shrinks, faster
+			// and faster until it slams into place and shakes. The prompt flickers once the art is up.
+			$grow = min(1., max(0., $since / self::LOGO_IN));
+			$scale = $reducedMotion ? 1. : self::ZOOM + (1 - self::ZOOM) * $grow ** 3;
+			$after = ($since - self::LOGO_IN) / self::SHAKE_TIME;
+			$shake = [0., 0.];
+			if(!$reducedMotion && $after >= 0 && $after < 1)
 			{
+				// A dying wobble, out of step across and up and down so it reads as an impact, not a sway.
+				$size = self::SHAKE * (1 - $after) ** 2;
+				$phase = 2 * M_PI * self::SHAKE_RATE * ($since - self::LOGO_IN);
+				$shake = [$size * sin($phase), .7 * $size * sin(1.37 * $phase + 1.)];
+			}
+			$flicker = $since - self::LOGO_IN - self::ART_IN;
+			$period = 2 * M_PI / 4.2;
+			$alphas = ['logo' => $grow, 'start' => $flicker >= 0 && ($reducedMotion || fmod($flicker, $period) < $period / 2) ? 1. : 0.];
+
+			foreach($alphas as $name => $alpha)
+			{
+				if($alpha <= 0) continue;
 				[$left, $top, $w] = $this->art->overlayRect($name);
-				$this->art->picture($name, $left * MenuArt::WIDTH, $top * MenuArt::HEIGHT, $w * MenuArt::WIDTH, $alpha);
+				// Scaled about its own middle.
+				$w *= MenuArt::WIDTH;
+				$middle = [$left * MenuArt::WIDTH + $w / 2, $top * MenuArt::HEIGHT + $w * $this->art->aspect($name) / 2];
+				if($name === 'logo') { $w *= $scale; $middle = [$middle[0] + $shake[0], $middle[1] + $shake[1]]; }
+				$this->art->picture($name, $middle[0] - $w / 2, $middle[1] - $w * $this->art->aspect($name) / 2, $w, $alpha);
 			}
 		}
 		elseif($this->screen === 'select') $this->selectScreen(...$pictures);
@@ -831,6 +943,31 @@ final class FrontMenu
 		$this->art->flush();
 		// Drawn over the world: one more of its frames has been seen.
 		if($this->launch?->done) $this->settle--;
+	}
+
+	/**
+	 * Leave the title for the demo after a while without input, and the demo for the title as it ends. Each change
+	 * fades to black first. A demo that has stopped on its own, or been replaced, returns to the title at once.
+	 */
+	private function attractMode(Session $session): void
+	{
+		if($this->screen === 'title')
+		{
+			if($this->dusk === null && !$this->noDemo && $this->clock - $this->quiet >= self::IDLE) $this->dusk = $this->clock;
+			if($this->dusk !== null && $this->clock - $this->dusk >= self::FADE) $this->startDemo($session);
+
+			return;
+		}
+
+		if($this->screen !== 'attract') return;
+		$tape = $session->demo;
+
+		if($tape !== $this->attract || $tape->playhead === null) { $this->stopDemo($session); $this->dawn(); return; }
+		// Its first frame has been drawn once the playhead moves.
+		if($this->lit === null && $tape->playhead > 0) $this->lit = $this->clock;
+		// The fade to black ends before the last frame, so the sandbox never sees the demo finish.
+		if($this->dusk === null && $tape->playhead >= $tape->duration() - self::FADE - .5) $this->dusk = $this->clock;
+		if($this->dusk !== null && $this->clock - $this->dusk >= self::FADE) { $this->stopDemo($session); $this->dawn(); }
 	}
 
 	/**

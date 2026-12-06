@@ -49,7 +49,7 @@ GLSL;
 precision highp float;
 in vec2 vPos, vUv;
 uniform sampler2D uArt;
-uniform float uWash, uSide;
+uniform float uWash, uSide, uLight;
 out vec4 color;
 void main(){
 	vec3 art = texture(uArt, vUv).rgb;
@@ -59,7 +59,7 @@ void main(){
 	// Menu screens: the art stays on the right, where its car is, and the left darkens for the buttons.
 	float left = smoothstep(1010., 330., vPos.x);
 	vec3 sided = mix(art * (.9 - .12 * smoothstep(0., 720., vPos.y)), mix(art * .30, plum, .62), left * .94);
-	color = vec4(mix(mix(art, sided, uSide), washed, uWash), 1.);
+	color = vec4(mix(mix(art, sided, uSide), washed, uWash) * uLight, 1.);
 }
 GLSL;
 
@@ -347,8 +347,9 @@ GLSL;
 	 * Fill the canvas with the title art.
 	 * @param float $wash 0 for the art, 1 for the selection screens' plum under a strip of sky.
 	 * @param float $side 0 for the art, 1 to darken its left for a column of buttons.
+	 * @param float $light 1 for the art as it is, down to 0 for black, as it fades in.
 	 */
-	public function backdrop(float $wash, float $side): void
+	public function backdrop(float $wash, float $side, float $light = 1.): void
 	{
 		[$width, $height] = $this->prepare();
 		// The art covers the canvas whatever its shape. The page keeps its 16:9 frame inside it.
@@ -363,6 +364,7 @@ GLSL;
 		glUniform1i($p->location('uArt'), 0);
 		glUniform1f($p->location('uWash'), $wash);
 		glUniform1f($p->location('uSide'), $side);
+		glUniform1f($p->location('uLight'), max(0., min(1., $light)));
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D, $this->textures[0]);
 		glBindVertexArray($this->vao[0]);
@@ -495,10 +497,13 @@ GLSL;
 	}
 
 	/**
-	 * Darken the whole canvas over everything else drawn this frame, as the title fades in from black.
+	 * Darken the whole canvas over everything else drawn this frame, as the title fades to the demo and back.
 	 * @param float $alpha 0 leaves the frame as drawn, 1 covers it in black.
 	 */
 	public function veil(float $alpha): void { $this->veil = max(0., min(1., $alpha)); }
+
+	/** A picture's height for each unit of its width. */
+	public function aspect(string $name): float { $rect = $this->atlas['images'][$name]; return $rect[3] / $rect[2]; }
 
 	/** Where the title overlay holds a picture, as [left, top, width, height] fractions of the overlay. */
 	public function overlayRect(string $name): array
@@ -597,7 +602,8 @@ GLSL;
 
 		if($this->veil > 0)
 		{
-			// One black rectangle over the whole canvas.
+			// One black rectangle over the whole canvas, which may hold the world rather than the menu.
+			$this->prepare();
 			$p = $this->shape;
 			$p->use();
 			glBindVertexArray($this->vao[0]);

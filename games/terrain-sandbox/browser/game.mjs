@@ -1890,12 +1890,13 @@ export function activate({module, canvas, session, services})
 		}
 
 		// The front menu is drawn in the canvas. It shows when the address asks for it, hides the page's own panels
-		// while it is up, and has its focused row read out from here.
+		// while it is up, and has its focused row read out from here. Its demo shows the driving instruments.
 		if(command === 'front-menu') return new URL(location.href).searchParams.has('menu');
 
-		if(command === 'front-menu:on' || command === 'front-menu:off')
+		if(command === 'front-menu:on' || command === 'front-menu:off' || command === 'front-menu:demo')
 		{
-			frame.classList.toggle('terrain-front-menu', command === 'front-menu:on');
+			frame.classList.toggle('terrain-front-menu', command !== 'front-menu:off');
+			frame.classList.toggle('terrain-front-demo', command === 'front-menu:demo');
 
 			if(command === 'front-menu:off') menuLive.textContent = '';
 
@@ -3999,6 +4000,8 @@ function markup(journeyMarkup, grassMarkup, offroadMarkup)
 	/* The Lab is a bar docked to the right edge, as tall as the view. It covers the view instead of squeezing it, and the
 	   things it would cover move left by --lab-room. Closed, its box is the round button in the top corner. */
 	.terrain-sandbox:where(:not(.terrain-screenshot-view)):has(.terrain-panel[open]:not(.lab-leaving))>*{--lab-room:var(--lab-width)}
+	/* The front menu hides the Lab, so nothing makes room for it, as when the menu's demo shows the speedometer. */
+	.terrain-sandbox.terrain-front-menu:has(.terrain-panel[open]:not(.lab-leaving))>*{--lab-room:0px}
 	.terrain-panel{
 		--header-height:48px;--rail-width:64px;
 		position:absolute;z-index:1;top:0;right:0;bottom:0;width:var(--lab-width);box-sizing:border-box;
@@ -4031,6 +4034,7 @@ function markup(journeyMarkup, grassMarkup, offroadMarkup)
 	.terrain-front-menu :is(.terrain-panel,.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-credit-space),
 	.terrain-screenshot-view .terrain-panel,
 	.terrain-menu-open:not(.terrain-screenshot-view) :is(.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-credit-space){visibility:hidden}
+	.terrain-front-demo :is(.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-split-time){visibility:visible}
 	.lab-music{flex:none;display:flex;align-items:center;gap:3px}
 	.terrain-sandbox [data-tool-pick][aria-pressed=true]{background:#5a4a25;border-color:#e5bc75;color:#fff4d3;box-shadow:inset 0 0 0 1px #e5bc75}
 	.lab-music button{display:grid;place-items:center;width:32px;min-height:32px;padding:0;border-color:transparent;background:transparent;color:#e2ebe1}
