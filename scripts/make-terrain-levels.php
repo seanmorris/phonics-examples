@@ -166,6 +166,63 @@ $journeys = [
 			'F' => [85 => ['coverage' => 76, 'altitude' => 4200, 'wind' => 26, 'kind' => 'rain', 'intensity' => 30]],
 		],
 	],
+	'snowline-highway' => [
+		'network' => <<<'ROUTE'
+			A heather-moor seed="frost-heath" -> B,C
+			B boreal-lakes seed="loon-lake" -> D,E
+			C autumn-folds seed="north-ridge" -> E,F
+			D wooded-foothills seed="spruce-road-3"
+			E arctic-meltwater seed="braided-ice-2"
+			F alaska-range seed="white-pass"
+			ROUTE,
+		'initial' => ['azimuth' => 145, 'elevation' => 13, 'coverage' => 30, 'iceCloud' => 20, 'wind' => 9, 'heading' => 315],
+		'boundaries' => [
+			'A' => [70 => ['coverage' => 36]],
+			'B' => [75 => ['coverage' => 24, 'wind' => 6]],
+			'C' => [75 => ['coverage' => 52, 'wind' => 18]],
+			'D' => [80 => ['coverage' => 32, 'wind' => 8]],
+			'E' => [80 => ['coverage' => 63, 'wind' => 13, 'kind' => 'snow', 'intensity' => 12]],
+			'F' => [85 => ['coverage' => 78, 'wind' => 22, 'kind' => 'snow', 'intensity' => 29]],
+		],
+	],
+	'monsoon-run' => [
+		'network' => <<<'ROUTE'
+			A rolling-prairie seed="paddy-plain" -> B,C
+			B river-valley -> D,E
+			C wooded-foothills seed="canopy-road" -> E,F
+			D autumn-folds seed="leaf-road"
+			E karst-bay seed="inlet-road-2"
+			F rice-terraces seed="step-farms"
+			ROUTE,
+		'initial' => ['azimuth' => 128, 'elevation' => 39, 'coverage' => 37, 'wind' => 7, 'heading' => 165],
+		'boundaries' => [
+			'A' => [70 => ['coverage' => 43]],
+			'B' => [75 => ['coverage' => 35, 'wind' => 5]],
+			'C' => [75 => ['coverage' => 64, 'kind' => 'rain', 'intensity' => 13]],
+			'D' => [80 => ['coverage' => 36, 'wind' => 8]],
+			'E' => [80 => ['coverage' => 70, 'wind' => 12, 'kind' => 'rain', 'intensity' => 23]],
+			'F' => [85 => ['coverage' => 84, 'wind' => 20, 'kind' => 'rain', 'intensity' => 37]],
+		],
+	],
+	'salt-and-cinder' => [
+		'network' => <<<'ROUTE'
+			A salt-pans seed="playa" -> B,C
+			B high-desert-steppe seed="sagebrush" -> D,E
+			C red-mesas seed="escarpment" -> E,F
+			D cinder-highlands seed="caldera-3"
+			E canyon seed="red-gorge"
+			F amber-dunes seed="dune-sea"
+			ROUTE,
+		'initial' => ['azimuth' => 253, 'elevation' => 21, 'coverage' => 8, 'wind' => 7, 'heading' => 265],
+		'boundaries' => [
+			'A' => [70 => ['coverage' => 11]],
+			'B' => [75 => ['coverage' => 8, 'wind' => 11]],
+			'C' => [75 => ['coverage' => 30, 'wind' => 17]],
+			'D' => [80 => ['coverage' => 12, 'wind' => 14]],
+			'E' => [80 => ['coverage' => 34, 'wind' => 16]],
+			'F' => [85 => ['coverage' => 24, 'wind' => 25, 'blowSand' => 28]],
+		],
+	],
 ];
 
 $check = in_array('--check', $argv, true);

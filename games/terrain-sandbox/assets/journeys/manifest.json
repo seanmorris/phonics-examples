@@ -2,6 +2,9 @@
   "journeys": [
     {"file": "tidewater-ascent.json.gz", "name": "Tidewater Ascent"},
     {"file": "mesa-divide.json.gz", "name": "Mesa Divide"},
-    {"file": "highland-passage.json.gz", "name": "Highland Passage"}
+    {"file": "highland-passage.json.gz", "name": "Highland Passage"},
+    {"file": "snowline-highway.json.gz", "name": "Snowline Highway"},
+    {"file": "monsoon-run.json.gz", "name": "Monsoon Run"},
+    {"file": "salt-and-cinder.json.gz", "name": "Salt and Cinder"}
   ]
 }

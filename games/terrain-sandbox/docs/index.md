@@ -373,13 +373,18 @@ When a circuit race or a journey started from the menu ends, its **FINISH** lett
 
 ### Choose a branching journey
 
-These three journeys each cross three landscapes. At either fork the left road is the gentler drive. Two lefts reach the first finish listed below, one left and one right reach the middle finish in either order, and two rights reach the hardest finish.
+Each journey crosses three landscapes. At either fork the left road is the gentler drive. Two lefts reach the first finish listed below, one left and one right reach the middle finish in either order, and two rights reach the hardest finish.
 
 | Journey | Start | First fork, left / right | Finishes, left to right |
 | --- | --- | --- | --- |
 | Tidewater Ascent | Coast | River Valley & Floodplain / Autumn Folds | Wooded Foothills · Basalt Fjords · Mountain Ridges |
 | Mesa Divide | Rolling Prairie | High Desert Steppe / Canyon | Yardang Desert · Painted Badlands · Mountain Ridges |
 | Highland Passage | Heather Moor | Wooded Foothills / Autumn Folds | Canyon · Basalt Fjords · Emerald Ridges |
+| Snowline Highway | Heather Moor | Boreal Lakes / Autumn Folds | Wooded Foothills · Arctic Meltwater · Alaska Range |
+| Monsoon Run | Rolling Prairie | River Valley & Floodplain / Wooded Foothills | Autumn Folds · Karst Bay · Terrace Farms |
+| Salt and Cinder | Salt Pans | High Desert Steppe / Red Mesas | Cinder Highlands · Canyon · Amber Dunes |
+
+Snowline Highway starts under a low winter sun. The left fork shelters the road among lakes and spruce hills, while snow builds on the approaches to Arctic Meltwater and the Alaska Range. Monsoon Run follows the floodplain or climbs into wooded hills. The rain strengthens through Karst Bay and is heaviest on the terraced switchbacks. Salt and Cinder leaves a dry lakebed in late afternoon. The left finish winds through volcanic hills, and the right finish runs among dunes in a dusty crosswind.
 
 Tidewater’s far-right climb ends in light snow, Mesa’s dry steppe gives way to rain on the high road, and Highland’s blustery ridge is wetter than its sheltered canyon. Cloud cover, wind and precipitation change over several miles. The sun holds its position throughout each journey.
 

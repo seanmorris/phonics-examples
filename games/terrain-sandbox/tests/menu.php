@@ -96,8 +96,8 @@ foreach(['coast','canyon'] as $arena) {
 check($launch->done && $session->delivery?->twoGoals,'The two-goal title choice starts its own match.');
 $session->close();
 
-$branching = ['tidewater-ascent', 'mesa-divide', 'highland-passage'];
-check(!array_diff($branching, array_column($levels['journeys'], 'id')), 'All three branching journeys are on the menu');
+$branching = ['tidewater-ascent', 'mesa-divide', 'highland-passage', 'snowline-highway', 'monsoon-run', 'salt-and-cinder'];
+check(!array_diff($branching, array_column($levels['journeys'], 'id')), 'All six branching journeys are on the menu');
 
 // Every journey is a save of joined landscapes that starts the drive.
 foreach($levels['journeys'] as $level)

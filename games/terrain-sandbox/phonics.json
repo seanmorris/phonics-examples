@@ -229,6 +229,9 @@
       "assets/journeys/manifest.json",
       "assets/journeys/highland-passage.json.gz",
       "assets/journeys/mesa-divide.json.gz",
+      "assets/journeys/monsoon-run.json.gz",
+      "assets/journeys/salt-and-cinder.json.gz",
+      "assets/journeys/snowline-highway.json.gz",
       "assets/journeys/tidewater-ascent.json.gz"
     ]
   },
@@ -282,8 +285,11 @@
     "assets/jetski/license.txt": "sha256-9WoAgRXTPEC8hRXDGAxCadCBBzJeG83Yybl9Ki+EPkQ=",
     "assets/jetski/mesh.bin.gz": "sha256-2ofl4RltV6iF1apNDjzZC73eLM553zFlop9VM96NMCE=",
     "assets/journeys/highland-passage.json.gz": "sha256-pWE+rJ58Lbzbi58YHqhuMo5Eq5Q5yfdwpMMR0owVc8s=",
-    "assets/journeys/manifest.json": "sha256-JvDLShqcxY8xf2Tg9E993RjuK7mS5wW+BDEtXw2/GFs=",
+    "assets/journeys/manifest.json": "sha256-5/huIiuGMdFDNUOAZQOGHarw/NLLmmh6FcD8QSG6oeg=",
     "assets/journeys/mesa-divide.json.gz": "sha256-YEx+Mq8q/oSmm9s929e0XDQdU1avWwPrwgs6I604Qog=",
+    "assets/journeys/monsoon-run.json.gz": "sha256-7UQde6WKdH+RiDgDhNOLRW9s4UezruAZMF2zqJBrVls=",
+    "assets/journeys/salt-and-cinder.json.gz": "sha256-EOgFmpVUba1jKQFCTGCTDP1lb3lSefZFdSxJL45opkQ=",
+    "assets/journeys/snowline-highway.json.gz": "sha256-Jx8qBlEhe3eX9gjNFcHL8y3VPqMlCn94N2vtv/MvPvQ=",
     "assets/journeys/tidewater-ascent.json.gz": "sha256-gWs8mcxbmIhLhrJzGKQ6PMiJa1uYrW2fvXJtUITkMVw=",
     "assets/mclaren-f1/lamps.json": "sha256-U78qqwkrJETjVEYuHEt9zScnK2BSJj+Jw6utMlrVE5o=",
     "assets/mclaren-f1/license.txt": "sha256-/doeM3KOaVYyGIExsgqqkxohP4RJqCgJlN5PByQi7YM=",
