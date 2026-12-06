@@ -63,6 +63,11 @@ final class FrontMenu
 	private const SHAKE = 7., SHAKE_RATE = 28., SHAKE_TIME = .35;
 	/** Seconds of no input on the title before the demo, and of each fade to and from it. */
 	private const IDLE = 15., FADE = 1.;
+	/**
+	 * The small logo in the canvas's top-left corner over the demo: its inset and width in page pixels, and its pulse,
+	 * from the faintest opacity up to full and back over this many seconds.
+	 */
+	private const BADGE = ['x' => 24., 'y' => 20., 'w' => 230.], BADGE_LOW = .35, BADGE_PULSE = 2.4;
 	/** The demo, a sandbox demo whose world is left out: 'level' names the circuit save it was driven on. */
 	private const DEMO = 'menu/attract-demo.json.gz';
 	/** Where the card's lettering sits on the page: moving-boxes-2's 512 by 288 screen, scaled to this one. */
@@ -853,10 +858,14 @@ final class FrontMenu
 
 		if($this->screen === 'attract')
 		{
-			// Over the demo's world, only the fades from and to black.
+			// Over the demo's world, the small logo pulsing in the corner, and the fades from and to black. With
+			// reduced motion the logo holds still between the two.
 			$veil = $this->lit === null ? 1. : 1 - ($this->clock - $this->lit) / self::FADE;
 			if($this->dusk !== null) $veil = max($veil, ($this->clock - $this->dusk) / self::FADE);
-			if($veil <= 0) return;
+			$pulse = $reducedMotion ? .5 : .5 - .5 * cos(2 * M_PI * ($this->clock - $this->entered) / self::BADGE_PULSE);
+			// Measured from the canvas's corner, which a wide window puts outside the page.
+			[$left, $top] = $this->art->corner();
+			$this->art->picture('logoSmall', $left + self::BADGE['x'], $top + self::BADGE['y'], self::BADGE['w'], self::BADGE_LOW + (1 - self::BADGE_LOW) * $pulse);
 			$this->art->veil($veil);
 			$this->art->flush();
 

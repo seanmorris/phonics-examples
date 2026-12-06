@@ -2,7 +2,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {gzipSync} from 'node:zlib';
 import {PNG} from 'pngjs';
 
-// Pack what the front menu draws with one texture: its lettering at three sizes, the logo and PRESS START.
+// Pack what the front menu draws with one texture: its lettering at three sizes, the logos and PRESS START.
 const assets = new URL('../games/terrain-sandbox/assets/', import.meta.url);
 const width = 2048, padding = 2, letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789()-+&!';
 const glyphs = {}, metrics = {}, images = {}, placed = [];
@@ -53,6 +53,10 @@ const logo = PNG.sync.read(await readFile(new URL('menu/sean-morris.png', assets
 
 for(const [name, top] of Object.entries({sean: 0, seanGlint: logo.height / 2}))
 	images[name] = [...place(logo, [0, top], logo.width, logo.height / 2), logo.width, logo.height / 2, 0, top];
+
+// The small logo that pulses in a corner while the title's demo plays.
+const small = PNG.sync.read(await readFile(new URL('menu/cruisin-php-logo-small.png', assets)));
+images.logoSmall = [...place(small, [0, 0], small.width, small.height), small.width, small.height, 0, 0];
 
 const height = y + rowHeight + padding;
 const pixels = Buffer.alloc(width * height * 4);

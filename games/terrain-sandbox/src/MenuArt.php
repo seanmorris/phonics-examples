@@ -340,6 +340,12 @@ GLSL;
 		$this->quadCount = 0;
 	}
 
+	/** Where the canvas's top-left corner falls in page pixels, left of and above the page on a wider or taller canvas. */
+	public function corner(): array
+	{
+		return [-($this->canvas[0] / $this->scale - self::WIDTH) / 2, -($this->canvas[1] / $this->scale - self::HEIGHT) / 2];
+	}
+
 	/** Canvas pixels per page pixel. */
 	public function scale(): float { return $this->scale; }
 
@@ -530,6 +536,7 @@ GLSL;
 	/** Draw everything queued since begin(): boxes, shapes, then lettering and pictures. */
 	public function flush(): void
 	{
+		$this->prepare();
 		$half = .75 / $this->scale;
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(GL_TEXTURE_2D, $this->textures[0]);
@@ -603,7 +610,6 @@ GLSL;
 		if($this->veil > 0)
 		{
 			// One black rectangle over the whole canvas, which may hold the world rather than the menu.
-			$this->prepare();
 			$p = $this->shape;
 			$p->use();
 			glBindVertexArray($this->vao[0]);
