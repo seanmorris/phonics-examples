@@ -50,12 +50,22 @@ final class DeliveryRun
 	}
 
 	/** Human and CPU share one package run, including pickups collected before a handover. */
-	public function driverControls(Landscape $land, float $water, array $car, float $dt=1/60): ?array
+	public function driverControls(Landscape $land, float $water, array $car, float $dt=1/60,?AirPatrol $patrol=null): ?array
 	{
 		if($this->driver === null) return null;
 		if($this->depot === null || $this->depot['y'] < $water+.12) return [0.,0.,true,false];
 		$this->planner ??= new PickupSearch($land,$water,$this->depot);
-		return $this->driver->controls($this->planner,$land,$car,$this->target(),$dt);
+		return $this->driver->controls($this->planner,$land,$car,$this->target(),$dt,patrolSteer:$patrol?->driftSteer(false,$car) ?? 0);
+	}
+
+	/** Clear only the cargo on the car actually struck. Normal placement starts the next box. */
+	public function destroyCargo(bool $rival,float $time): bool
+	{
+		if(!($rival ? $this->match?->carrying : $this->carrying)) return false;
+		if($rival) $this->match->carrying=false;
+		else $this->carrying=false;
+		$this->notice=['kind'=>'destroyed','at'=>$time];
+		return true;
 	}
 
 	public function searchPending(): bool { return $this->search !== null; }
@@ -219,7 +229,7 @@ final class DeliveryRun
 
 	/** Advance the rival, then resolve pickups, impacts and deliveries in order within this tick. */
 	public function compete(Car $player, array $from, array $to, Landscape $land, float $water,
-		array $posts, float $dt, float $time, bool $lights): ?string
+		array $posts, float $dt, float $time, bool $lights, ?AirPatrol $patrol=null): ?string
 	{
 		$match = $this->match;
 		$message = null;
@@ -242,7 +252,7 @@ final class DeliveryRun
 			$this->planner ??= new PickupSearch($land,$water,$this->blueDepot ?? $this->depot);
 			$goal = $match->objective($to,$this->pickup,$match->carrying ? ($this->blueDepot ?? $this->depot) : $this->depot,$this->carrying,$land,$water,$time);
 		}
-		if(!$match->drive($this->planner,$goal,$dt,$land,$water,$posts,$match->carrying ? $to : null))
+		if(!$match->drive($this->planner,$goal,$dt,$land,$water,$posts,$match->carrying ? $to : null,$patrol?->driftSteer(true,$match->now) ?? 0))
 			throw new \RuntimeException('The CPU lost its last driveable ground. Delivery match ended.');
 
 		$before = [$from,$match->before];

@@ -155,7 +155,7 @@ final class DemoEvents
 	private static function valid(string $key, mixed $v): bool
 	{
 		if($key==='packageNotice') return $v===null || (is_array($v)
-			&& in_array($v['kind'] ?? null,['acquired','stolen','lost','delivered'],true) && self::vector([$v['at'] ?? null],1));
+			&& in_array($v['kind'] ?? null,['acquired','stolen','lost','delivered','destroyed'],true) && self::vector([$v['at'] ?? null],1));
 		if($key==='courierMotion') {
 			if($v===null) return true;
 			if(!is_string($v) || strlen($v)>200) return false;
@@ -203,7 +203,7 @@ final class DemoEvents
 		}
 		if($key==='airPatrol') {
 			if($v===null) return true;
-			if(!is_array($v) || !array_key_exists('pose',$v)) return false;
+			if(!is_array($v) || !array_key_exists('pose',$v) || (isset($v['rivalDriver']) && !is_bool($v['rivalDriver']))) return false;
 			$legacy=self::vector($v['flight'] ?? null,9);
 			if(isset($v['laneYaw']) && ($legacy || !in_array($v['phase'] ?? null,['arrival','escort'],true)
 				|| !self::vector([$v['laneYaw']],1) || abs($v['laneYaw'])>M_PI)) return false;

@@ -540,7 +540,10 @@ $drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates
 			$model->draw($patrol+['power'=>.65],$viewCamera,$session->atmosphere,$session->water,$width,$height);
 			foreach(SpeedSeeker::mountedSlots($seeker) as $slot) $projectiles[]=Jet::projectileMount($patrol,$slot);
 		}
-		if(isset($seeker['mount']) && $session->airPatrol->smoke?->showsLodgedSeeker()) $projectiles[]=SeekerMount::model($seeker['mount'],$vehiclePose);
+		if(isset($seeker['mount']) && $session->airPatrol->smoke?->showsLodgedSeeker()) {
+			$onRival=$events ? ($events['airPatrol']['rivalDriver'] ?? false) : $session->airPatrol->rivalDriver;
+			$projectiles[]=SeekerMount::model($seeker['mount'],$onRival ? ($rivals[0][1] ?? $vehiclePose) : $vehiclePose);
+		}
 		elseif(($flyingSeeker=SpeedSeeker::modelPose($seeker))!==null) {
 			$projectiles[]=$flyingSeeker;
 			$lightSources[]=[$flyingSeeker,false];

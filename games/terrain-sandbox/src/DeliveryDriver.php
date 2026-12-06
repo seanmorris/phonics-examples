@@ -260,7 +260,7 @@ final class DeliveryDriver
 		return $this->runout ? array_slice($turn,$matched) : $turn;
 	}
 
-	public function controls(PickupSearch $region, Landscape $land, array $car, ?array $target, float $dt=1/60, ?array $challenger=null): array
+	public function controls(PickupSearch $region, Landscape $land, array $car, ?array $target, float $dt=1/60, ?array $challenger=null, int $patrolSteer=0): array
 	{
 		$wasBoosting=$target===$this->goal && $this->boosting;
 		$this->boosting=false;
@@ -308,10 +308,10 @@ final class DeliveryDriver
 				$turn=abs(self::angle(atan2($bx-$x,$bz-$z)-atan2($x-$ax,$z-$az)));
 				$endSpeed=min($this->line[0][2],sqrt(30./max(.001,$turn)));
 			}
-			return $this->follow($this->runout,$this->runoutAt,$endSpeed,$region,$land,$car,$dt,$wasBoosting,$stop,$challenger);
+			return $this->follow($this->runout,$this->runoutAt,$endSpeed,$region,$land,$car,$dt,$wasBoosting,$stop,$challenger,$patrolSteer);
 		}
 		if(!$this->line) return $stop;
-		return $this->follow($this->line,$this->at,0.,$region,$land,$car,$dt,$wasBoosting,$stop,$challenger);
+		return $this->follow($this->line,$this->at,0.,$region,$land,$car,$dt,$wasBoosting,$stop,$challenger,$patrolSteer);
 	}
 
 	/** Advance the cursor during flight as well, so touchdown keeps the same surveyed route. */
@@ -332,7 +332,7 @@ final class DeliveryDriver
 	}
 
 	private function follow(array &$line, int &$cursor, float $endSpeed, PickupSearch $region, Landscape $land,
-		array $car, float $dt, bool $wasBoosting, array $stop, ?array $challenger): array
+		array $car, float $dt, bool $wasBoosting, array $stop, ?array $challenger,int $patrolSteer): array
 	{
 		$last=count($line)-1; $x=$car['x']; $z=$car['z'];
 		[$t,$best]=$this->project($line,$cursor,$x,$z);
@@ -387,6 +387,12 @@ final class DeliveryDriver
 		$traction=$speed>=0. && $car['wheelContacts']>=3 && $remaining>max(24.,.7*$speed);
 		$charged=$car['nitrous']>($wasBoosting ? .012 : .075);
 		$noseError=self::angle($bearing-$car['yaw']);
+		// Plant the handbrake only on surveyed ground. A sharp route turn takes priority over the trick.
+		if($patrolSteer && $traction && $speed>=13. && $best<9. && $cursor<$exit && $exit<$last
+			&& $this->slideRoom($line,$land,$region->water,$cursor) && $this->slideRoom($line,$land,$region->water,$exit)) {
+			$this->resetSlide();
+			return [1.,abs($steer)>.7 ? $steer : (float)$patrolSteer,true,false];
+		}
 		$catch=$speed>10. && abs($car['drift'])>($wasBoosting ? .028 : .065)
 			&& abs($noseError)<.16 && abs($noseError)+.02<abs($error);
 		// The bottle pulls the velocity toward the front wheels. Unwind the steering on a slide exit.

@@ -204,14 +204,14 @@ final class DeliveryMatch
 			!$reverse && abs($error)<.3 && $p['speed']>5. && $range>12.];
 	}
 
-	public function drive(?PickupSearch $planner, ?array $goal, float $dt, Landscape $land, float $water, array $posts, ?array $challenger=null): bool
+	public function drive(?PickupSearch $planner, ?array $goal, float $dt, Landscape $land, float $water, array $posts, ?array $challenger=null, int $patrolSteer=0): bool
 	{
 		$this->before = $this->now;
 		$direct = null;
 		if($goal!==null && $this->contactPoint!==null)
 			$direct = $this->holdLane ? [0.,0.,true,false] : $this->interceptControls($this->contactPoint,$land,$water);
 		[$pedal,$steer,$brake,$boost] = $direct ?? ($planner !== null
-			? $this->driver->controls($planner,$land,$this->before,$goal,$dt,$challenger)
+			? $this->driver->controls($planner,$land,$this->before,$goal,$dt,$challenger,$patrolSteer)
 			: [0.,0.,true,false]);
 		$ok = $this->car->step($dt,$pedal,$steer,$land,$water,$brake,$posts,$boost);
 		if(!$ok || $this->car->tumbleRecoveryDue($dt,$land,true)) {

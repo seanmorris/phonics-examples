@@ -35,11 +35,24 @@ final class CarChase
 		$this->follow($camera, $pose, Car::centerOfMass($pose), $land, 1.0, 1.0, 1.0, 0.0);
 	}
 
+	/** Forward chase view for a driver without a local screen. */
+	public static function driverEye(Camera $base,array $car,Landscape $land): Camera
+	{
+		$eye=clone $base;
+		$eye->fov+=self::speedWidening($car['speed']);
+		(new self)->board($eye,$car,$land);
+		return $eye;
+	}
+
+	private static function speedWidening(float $speed): float
+	{
+		$fraction=min(1.,abs($speed)/(Car::TOP_SPEED_MPH*Car::MPS_PER_MPH));
+		return self::MAX_FOV_WIDENING*(1.-(1.-$fraction)**3);
+	}
+
 	public function advance(Camera $camera, array $from, array $to, Landscape $land, float $dt): bool
 	{
-		// A cubic ease-out puts most of the widening into road speeds and levels off at the governor.
-		$speedFraction = min(1., abs($to['speed']) / (Car::TOP_SPEED_MPH * Car::MPS_PER_MPH));
-		$targetWidening = self::MAX_FOV_WIDENING * (1. - (1. - $speedFraction)**3);
+		$targetWidening = self::speedWidening($to['speed']);
 		if($from === $to && !$this->settling && $this->look === $this->looked && $this->fovWidening === $targetWidening)
 		{
 			$this->previousEye = null;

@@ -1070,6 +1070,7 @@ final class Session
 		if($this->mode === 'car')
 		{
 			$before = $this->car->state();
+			$patrol=$this->settings['airPatrolEnabled'] && !$this->network && !isset($this->landscape->recipe()['join']) ? $this->airPatrol : null;
 			$finishHold = !$racing && !$this->delivery && $this->journeyClock?->holdingControls($this->time);
 			$this->chase->look = $this->lookAngle();
 			if($finishHold) {
@@ -1077,7 +1078,7 @@ final class Session
 				[$pedal,$steer,$handbrake,$boost] = [0.,0.,true,false];
 			} elseif($this->delivery?->twoGoals && $this->delivery->blueDepot===null) {
 				[$pedal,$steer,$handbrake,$boost] = [0.,0.,true,false];
-			} else [$pedal,$steer,$handbrake,$boost] = $this->delivery?->driverControls($this->landscape,$this->water->level(),$before,$seconds)
+			} else [$pedal,$steer,$handbrake,$boost] = $this->delivery?->driverControls($this->landscape,$this->water->level(),$before,$seconds,$patrol)
 				?? $this->journeyDriver?->controls($before,$seconds)
 				?? $this->driver?->controls($before,$seconds,$this->race->state === 'finished') ?? [
 				$this->blend('KeyS', 'KeyW', $this->pad['rt'] - $this->pad['lt']),
@@ -1129,7 +1130,7 @@ final class Session
 					$run = $this->delivery;
 					try {
 						$event = $run->compete($this->car,$before,$after,$this->landscape,$this->water->level(),
-							$this->course->posts(),$seconds,$this->time+$seconds,$this->headlightsLit());
+							$this->course->posts(),$seconds,$this->time+$seconds,$this->headlightsLit(),$patrol);
 						$after = $this->car->state();
 						if($event !== null) $this->message = $event;
 						if($event !== null || $run->match->before !== $run->match->now) $this->dirty = true;
@@ -1214,14 +1215,24 @@ final class Session
 		if($this->mode !== 'fly' && !($this->mode === 'jet' && $this->jetView === 'cockpit'))
 			$this->duck()->step($this->nearGates($this->camera->position), $this->camera->position,
 				$this->chaseTarget($after));
-		if($this->settings['airPatrolEnabled'] && $this->mode==='car' && $mode==='car' && !$this->network && !isset($this->landscape->recipe()['join'])) {
-			if($this->airPatrol->step($seconds,$after,fn()=>$this->view(1.)[0],$this->aspect,$this->landscape,$this->water,$before,
-				$this->time))
+		if($this->mode==='car' && $mode==='car' && $patrol) {
+			$match=$this->delivery?->match;
+			if(!$match && $patrol->rivalDriver) $this->airPatrol=$patrol=new AirPatrol;
+			if($match && ($this->delivery->carrying || $match->carrying)) $patrol->followCarrier($match->carrying);
+			$rival=$patrol->rivalDriver && $match && $match->now;
+			$subject=$rival ? $match->now : $after;
+			$engage=!$match || ($rival ? $match->carrying : $this->delivery->carrying);
+			$eye=$rival ? fn()=>CarChase::driverEye($this->camera,$subject,$this->landscape) : fn()=>$this->view(1.)[0];
+			if($patrol->step($seconds,$subject,$eye,$this->aspect,$this->landscape,$this->water,$rival ? $match->before : $before,
+				$this->time,$engage))
 				$this->dirty = true;
-			if($this->airPatrol->advanceGlance(fn()=>$this->gateView($this->chase->view($this->camera,$after,1.)[0],$after),$after,$this->manualLook(),$seconds)) $this->dirty=true;
-			if($this->airPatrol->carImpact!==null) {
-				$this->car->kickFrom($this->airPatrol->carImpact);
-				$after=$this->car->state();
+			if($patrol->advanceGlance(fn()=>$this->gateView($this->chase->view($this->camera,$after,1.)[0],$after),$after,$rival || $this->manualLook(),$seconds)) $this->dirty=true;
+			if($patrol->carImpact!==null) {
+				$hit=$rival ? $match->car : $this->car;
+				$hit->kickFrom($patrol->carImpact);
+				if($rival) $match->now=$hit->state();
+				else $after=$hit->state();
+				if($this->delivery?->destroyCargo($rival,$this->time)) $this->message='Package destroyed.';
 			}
 		}
 		if($mode !== $this->mode) $this->guardRace();

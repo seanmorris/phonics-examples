@@ -249,6 +249,12 @@ final class DemoTape
 		return $child;
 	}
 
+	/** Car whose bumper owns the recorded arcade effect, including after its package was lost. */
+	public static function patrolCar(array $frame): array
+	{
+		return ($frame['events']['airPatrol']['rivalDriver'] ?? false) ? ($frame['events']['opponent'] ?? $frame['vehicle']) : $frame['vehicle'];
+	}
+
 	/** Rebuild only the still-visible wingtip vapor, exhaust and impact puffs when the timeline jumps. */
 	public function restorePatrolSmoke(AirPatrol $patrol,float $time,array $frame): void
 	{
@@ -261,7 +267,7 @@ final class DemoTape
 			$f=$t===$time ? $frame : $this->frame($t);
 			$dt=$f['time']-$last['time'];
 			if($dt>0. && $dt<=.25 && $f['world']===$last['world'] && $f['mode']==='car' && $last['mode']==='car')
-				$patrol->stepSmoke($dt,$last['events']['airPatrol']['seeker'] ?? null,$f['events']['airPatrol']['seeker'] ?? null,$f['vehicle'],$last['vehicle'],
+				$patrol->stepSmoke($dt,$last['events']['airPatrol']['seeker'] ?? null,$f['events']['airPatrol']['seeker'] ?? null,self::patrolCar($f),self::patrolCar($last),
 					$last['events']['airPatrol']['pose'] ?? null,$f['events']['airPatrol']['pose'] ?? null,
 					($f['events']['airPatrol']['phase'] ?? '')==='glide' ? $f['events']['airPatrol']['flight'][0] : null);
 			else $patrol->smoke=null;

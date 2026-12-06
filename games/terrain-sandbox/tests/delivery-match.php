@@ -226,6 +226,7 @@ foreach([true,false] as $humanCarrying) {
 	check($run->blueDepot===$blueHome && $run->depot===$red && $run->target()['kind']==='pickup','Fixed goals survive the next neutral spawn.');
 }
 
+require __DIR__.'/support/delivery-patrol.php';
 $s->close();
 // The third box in the Coast race recording gave Blue 59 seconds to win a rolling straight.
 $coast=new Session(['preset'=>'coast','seed'=>'first-light','worldSize'=>32768]);

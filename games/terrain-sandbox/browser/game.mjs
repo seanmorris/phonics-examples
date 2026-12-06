@@ -2496,6 +2496,7 @@ export function activate({module, canvas, session, services})
 			if(label !== announcement.textContent)
 			{
 				announcement.textContent = label;
+				frame.classList.toggle('has-win-notice', label === 'YOU WIN');
 				frame.classList.toggle('has-package-notice', label.startsWith('PACKAGE ') || label === 'YOU WIN');
 			}
 		}
@@ -4040,6 +4041,7 @@ function markup(journeyMarkup, grassMarkup)
 	.terrain-panel[open]>summary .lab-sliders{display:none}
 	.terrain-panel[open]>summary::after{content:"";width:9px;height:9px;margin-left:-4px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg)}
 	.lab-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+	.has-win-notice .terrain-demo-status{top:calc(max(10px,3.5cqh) + clamp(28px,6.8cqh,66px) + 6px)}
 	.terrain-demo-status{position:absolute;top:10px;left:calc(50% - var(--lab-room,0px)/2);transform:translateX(-50%);padding:4px 9px;border-radius:5px;background:#102822d9;color:#fff7de;font-variant-numeric:tabular-nums;pointer-events:none}
 
 	.terrain-menu-live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

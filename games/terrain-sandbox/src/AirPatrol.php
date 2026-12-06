@@ -11,6 +11,8 @@ final class AirPatrol
 {
 	private string $phase = 'idle';
 	private bool $repelled=false;
+	public bool $rivalDriver=false;
+
 	public const ESCORT_LEAD = 36.;
 	private const MANEUVER_RATE = 2.;
 	private const TERRAIN_PROBE_SECONDS=.18, DESCENT_HALF_LIFE=.65, FORMATION_HEIGHT=18.;
@@ -30,6 +32,31 @@ final class AirPatrol
 	private ?array $previous = null;
 	private const NEUTRAL_GLANCE = [0.,0.];
 	private array $glance=self::NEUTRAL_GLANCE, $previousGlance=self::NEUTRAL_GLANCE;
+
+	/** Keep an airborne or lodged prop with its original car through a transfer of the box. */
+	public function followCarrier(bool $rival): void
+	{
+		if($this->rivalDriver===$rival) return;
+		$shot=$this->seeker();
+		if(isset($shot['pose']) || isset($shot['mount'])) return;
+		$this->rivalDriver=$rival;
+		$this->roadLeft=0.; $this->roadYaw=$this->laneYaw=$this->laneBearing=null;
+	}
+
+	/** Choose a handbrake side from the visible escort during the arcade bumper-chase cue. */
+	public function driftSteer(bool $rival,array $car): int
+	{
+		if($rival!==$this->rivalDriver || !$car || !$this->jet) return 0;
+		$shot=$this->seeker();
+		if(isset($shot['flickSide'])) return -$shot['flickSide'];
+		if(($shot['phase'] ?? '')!=='chase') return 0;
+		$p=$this->jet->state();
+		$right=($p['x']-$car['x'])*cos($car['yaw'])-($p['z']-$car['z'])*sin($car['yaw']);
+		// Let the escort swing into the lane first. Late in the chase, saving the box takes priority.
+		if(abs($car['drift'])>.05) return $car['drift']>0. ? -1 : 1;
+		if(abs($right)>.35*self::ESCORT_LEAD && $shot['clock']<2.7) return 0;
+		return $right>=0. ? -1 : 1;
+	}
 
 	private static function angle(float $v): float { return atan2(sin($v),cos($v)); }
 
@@ -170,7 +197,7 @@ final class AirPatrol
 
 	/** True while the aircraft or its departure needs a new frame. */
 	public function step(float $dt,array $car,callable $eye,float $aspect,Landscape $land,float|Water $water,
-		?array $beforeCar=null,float $time=0.): bool
+		?array $beforeCar=null,float $time=0.,bool $engage=true): bool
 	{
 		// A disabled plane floats on the waves themselves; everything else keeps clear of the mean level.
 		$sea=$water;
@@ -196,7 +223,7 @@ final class AirPatrol
 			if(!$this->smoke && !isset($this->seeker?->state()['pose'])) $this->seeker=null;
 			$this->elapsed=max(0.,$this->elapsed-$dt);
 			if($this->repelled && $car['speed']<55.*Car::MPS_PER_MPH) $this->repelled=false;
-			if($this->repelled || $this->elapsed>0. || $car['speed']<=60.*Car::MPS_PER_MPH) return $fading;
+			if(!$engage || $this->repelled || $this->elapsed>0. || $car['speed']<=60.*Car::MPS_PER_MPH) return $fading;
 			if($this->arrive($car,$eye(),$aspect,$land,$water,$roadBearing)) return true;
 			$this->elapsed=2.; // Recheck an obstructed approach after the car has moved on.
 			return $fading;
@@ -246,7 +273,7 @@ final class AirPatrol
 				$this->aheadFloor=$floor+$keep*max(0.,$this->aheadFloor-$floor);
 				$this->probeIn=self::TERRAIN_PROBE_SECONDS;
 			} else $this->probeIn-=$dt;
-			if($this->slow>=45.-1e-9) {
+			if($this->slow>=45.-1e-9 || (!$engage && !isset($this->seeker?->state()['pose']))) {
 				$this->phase='departure'; $this->elapsed=0.;
 				$heights=[];
 				foreach([-1,1] as $side) {
@@ -476,6 +503,7 @@ final class AirPatrol
 		$following=in_array($this->phase,['arrival','escort'],true);
 		return ['phase'=>$this->phase,'flight'=>[$this->elapsed,$this->slow,$this->side,$this->circleRemaining,$this->probeIn,$this->aheadFloor],
 			'direction'=>$this->jet ? array_slice($this->jet->motion(),4,3) : null,'pose'=>$this->jet?->state(),'seeker'=>$this->seeker()]
+			+($this->rivalDriver ? ['rivalDriver'=>true] : [])
 			+($this->laneBearing!==null && $following ? ['laneBearing'=>$this->laneBearing] : [])
 			+($this->sweepRoom!==1. && $following ? ['sweepRoom'=>$this->sweepRoom] : [])
 			+($this->laneYaw!==null && $following ? ['laneYaw'=>$this->laneYaw] : [])
@@ -485,6 +513,7 @@ final class AirPatrol
 
 	public function resume(?array $s): void
 	{
+		$this->rivalDriver=$s['rivalDriver'] ?? false;
 		$this->laneBearing=$s['laneBearing'] ?? null;
 		$this->sweepRoom=$s['sweepRoom'] ?? 1.;
 		$this->laneYaw=$s['laneYaw'] ?? null;
