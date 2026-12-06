@@ -87,6 +87,24 @@ for($i=0;$i<30;$i++) {
 	insist($pair->rubbingFollower($a->state(),$b->state())===null,'Free yaw cannot turn a single tap into rubbing.');
 }
 
+// A car resting on its roof after a glancing hit still has some collision-induced yaw.
+$a = $spawn(0.,0.,0.,0.,1.12); $b = $spawn(0.,30.,0.,0.);
+$p = $a->state(); $p['roll'] = M_PI;
+$a->resume($p,[...$a->motion(),0.,0.,0.,0.,0.,0.],$land,-5.);
+$pair = new CarContact;
+$pair->resume([.1,0.,-1.,-1]);
+for($i=0;$i<30;$i++) $tick($pair,$a,$b);
+insist($a->state()['motion']==='overturned' && $pair->motion()[0]===0.,'The grounded chassis arrests residual yaw and starts its righting delay.');
+$wreck = $a->state(); $waiting = $a->motion();
+for($i=30;$i<120;$i++) $tick($pair,$a,$b);
+insist($a->state()['recoveries']===1 && $a->state()['motion']==='driving','Residual collision yaw lets a grounded wreck finish its normal righting delay.');
+
+// A new bumper impact during that delay still wakes the same wreck.
+$a->resume($wreck,$waiting,$land,-5.);
+$b = $spawn($wreck['x'],$wreck['z']-4.5,0.,30.);
+[$hit] = $tick($pair,$a,$b);
+insist($hit && $a->state()['motion']==='tumbling' && $a->motion()[25]===0.,'A fresh collision interrupts righting and restarts the tumble.');
+
 // Keep the two flanks in contact and then briefly reverse their order. Only one car yields per bout.
 foreach([1/30,1/60,1/120] as $dt) {
 	$a=$spawn(0.,0.,0.,10.); $b=$spawn(1.9,1.,0.,10.);

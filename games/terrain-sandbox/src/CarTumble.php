@@ -7,6 +7,9 @@ use TerrainPhonics\Landscape;
 /** Free translation, pitch and roll about the center of mass after the tires lose support. */
 final class CarTumble
 {
+	// Maximum angular speed in rad/s for a chassis to settle, including yaw from a collision.
+	public const REST_ANGULAR_SPEED = .27;
+
 	// Ground contacts at the tires, bumpers and roof, in model coordinates measured from the tire soles.
 	private const CONTACTS = [
 		[-.80,0,1.26],[.80,0,1.26],[-.82,0,-1.26],[.82,0,-1.26],
@@ -186,7 +189,7 @@ final class CarTumble
 		$this->roofDown = $contacts && $upDot < .1*count($contacts);
 		// Two tires can plant first on a tilted landing when a third can already reach the ground.
 		$this->onWheels = $wheels >= 2 && $wheelsInReach >= 3 && !$this->roofDown && $angular < 1.1;
-		$slow = $contacts && $angular < .27 && hypot($this->side,$this->ahead) < .24 && abs($this->up) < .22;
+		$slow = $contacts && $angular < self::REST_ANGULAR_SPEED && hypot($this->side,$this->ahead) < .24 && abs($this->up) < .22;
 		$this->quiet = $slow ? $this->quiet + $dt : 0;
 		$this->settled = $this->quiet >= .25;
 	}

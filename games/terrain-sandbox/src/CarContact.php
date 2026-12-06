@@ -216,7 +216,7 @@ final class CarContact
 		return $pose;
 	}
 
-	private static function write(Car $car,array $p,array $body,Landscape $land,float $water): void
+	private static function write(Car $car,array $p,array $body,Landscape $land,float $water,bool $wakeWreck): void
 	{
 		[$vx,$up,$vz] = $body['v'];
 		[$pitchRate,,$rollRate] = $body['rates'];
@@ -224,8 +224,11 @@ final class CarContact
 		$s = sin($p['yaw']); $c = cos($p['yaw']);
 		$ahead = $vx*$s+$vz*$c; $side = $vx*$c-$vz*$s;
 		if($body['tumble']) {
-			array_splice($m,20,6,[$ahead,$up,$pitchRate,$rollRate,$side,0.]);
-			$m[2] = 0.; // Wake a settled wreck.
+			array_splice($m,20,5,[$ahead,$up,$pitchRate,$rollRate,$side]);
+			if($wakeWreck) {
+				$m[25] = 0.; // Time spent at rest on the ground.
+				$m[2] = 0.;  // Righting delay.
+			}
 			$p['speed'] = $ahead;
 		} else {
 			// A nearly sideways hit has no meaningful gear direction. Keep the previous sign through that band.
@@ -308,6 +311,7 @@ final class CarContact
 		}
 		$changed = false;
 		foreach([$a,$b] as $i=>$car) {
+			if(!$impacted && $after[$i]['motion']==='overturned') $this->yawRate[$i] = 0.;
 			if(!$impacted && $this->yawRate[$i]===0.) continue;
 			// The driver who stole the box keeps most steering authority throughout this contact.
 			// Both cars still receive the collision's linear impulse.
@@ -319,10 +323,11 @@ final class CarContact
 			$spin = $bodies[$i]['rates'][1]-$steerRates[$i];
 			$turn = $hit ? $this->yawRate[$i]*($dt-$remaining)+$spin*$remaining : $spin*$dt;
 			$p = self::fit($after[$i],$shift[$i],$turn,$land,$posts);
-			// Grip arrests collision-induced yaw on pavement. During a jump the spin carries through.
-			$grip = $p['wheelContacts']/4;
+			// A resting wreck also has ground friction, even with all four tires off the ground.
+			$resting = $bodies[$i]['tumble'] && $bodies[$i]['m'][25]>0.;
+			$grip = $resting ? 1. : $p['wheelContacts']/4;
 			$this->yawRate[$i] = abs($spin)<.008 ? 0. : $spin*exp(-$dt*(.12+4.5*$grip));
-			self::write($car,$p,$bodies[$i],$land,$water);
+			self::write($car,$p,$bodies[$i],$land,$water,$impacted || abs($spin)>=CarTumble::REST_ANGULAR_SPEED);
 			$changed = true;
 		}
 		return $changed;
