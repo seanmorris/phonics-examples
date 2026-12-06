@@ -30,7 +30,7 @@ final class DemoEvents
 			'raceDistance'=>$s->race->distanceFromStart(), 'rangeTimers'=>$s->mode==='jet' ? $s->balloons->timers() : null,
 			'journeyClock'=>$s->journeyClock ? get_object_vars($s->journeyClock) : null,
 			'race'=>$race,'target'=>$s->navigationTarget($vehicle),
-			'sites'=>$s->delivery?->beacons($s->time) ?? [],
+			'sites'=>$s->delivery?->beacons($s->time) ?? $s->offroad?->beacons($s->race,$s->landscape,$s->time) ?? [],
 			'packageNotice'=>$s->delivery?->notice,
 			'delivery'=>$s->delivery ? ['delivered'=>$s->delivery->delivered,'carrying'=>$s->delivery->carrying,'target'=>$s->delivery->target()] : null,
 			'beachBalls'=>$s->balloons->beachBalls->states(),'balloons'=>$s->balloons->targets(),'slots'=>$s->balloons->readySlots(),'shots'=>$shots,'range'=>$range,

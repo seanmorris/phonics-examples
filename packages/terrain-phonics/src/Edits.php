@@ -11,10 +11,10 @@ final class Edits
 	 * Normalize one serializable edit and rebuild its bounded road acceleration data.
 	 *
 	 * @param array $operation Validated edit record, including derived road data when applicable.
-	 * @param Recipe|JoinedTerrain|null $terrain Underlying terrain used to fit the road.
+	 * @param Recipe|JoinedTerrain|TerrainGrid|null $terrain Underlying terrain used to fit the road.
 	 * @return array Validated operation with bounded derived acceleration data.
 	 */
-	public static function normalize(array $operation, Recipe|JoinedTerrain|null $terrain = null): array
+	public static function normalize(array $operation, Recipe|JoinedTerrain|TerrainGrid|null $terrain = null): array
 	{
 		$work = self::normalizeSteps($operation, $terrain);
 
@@ -29,10 +29,10 @@ final class Edits
 	 * The same operation, with scheduling points while a long spline and its footprint are prepared.
 	 *
 	 * @param array $operation Terrain edit to prepare or apply.
-	 * @param Recipe|JoinedTerrain|null $terrain Underlying terrain used to fit the road.
+	 * @param Recipe|JoinedTerrain|TerrainGrid|null $terrain Underlying terrain used to fit the road.
 	 * @return \Generator Yields during preparation and returns the normalized edit.
 	 */
-	public static function normalizeSteps(array $operation, Recipe|JoinedTerrain|null $terrain = null): \Generator
+	public static function normalizeSteps(array $operation, Recipe|JoinedTerrain|TerrainGrid|null $terrain = null): \Generator
 	{
 		$type = $operation['type'] ?? null;
 
@@ -440,10 +440,10 @@ final class Edits
 	 * changes at bends, ends and junctions.
 	 *
 	 * @param array $operation Validated edit record, including derived road data when applicable.
-	 * @param Recipe|JoinedTerrain|null $terrain Underlying terrain used to fit the road.
+	 * @param Recipe|JoinedTerrain|TerrainGrid|null $terrain Underlying terrain used to fit the road.
 	 * @return array Normalized road and bounded spatially indexed spline samples.
 	 */
-	private static function road(array $operation, Recipe|JoinedTerrain|null $terrain): \Generator
+	private static function road(array $operation, Recipe|JoinedTerrain|TerrainGrid|null $terrain): \Generator
 	{
 		$points = $operation['points'] ?? null;
 

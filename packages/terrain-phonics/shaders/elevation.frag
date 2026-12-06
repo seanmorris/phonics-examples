@@ -6,29 +6,34 @@ uniform highp sampler2D uPermutation, uRoadAtlas;
 uniform ivec4 uRoadGrid;
 uniform vec4 uRegion; // half extent, surround, transition, sea level
 #ifdef JOINED_TERRAIN
+#ifdef GRID_TERRAIN
+#define FORM_COUNT 7
+#else
+#define FORM_COUNT 3
+#endif
 uniform int uFormCount;
 uniform float uJoinWidth;
-uniform vec3 uFormOrigin[3]; // local X/Z origin, vertical offset to the common sea level
+uniform vec3 uFormOrigin[FORM_COUNT]; // local X/Z origin, vertical offset to the common sea level
 int formIndex = 0;
-uniform vec4 uShapeSet[3];
+uniform vec4 uShapeSet[FORM_COUNT];
 #define uShape uShapeSet[formIndex]
-uniform vec4 uProfileSet[3];
+uniform vec4 uProfileSet[FORM_COUNT];
 #define uProfile uProfileSet[formIndex]
-uniform vec4 uFieldSet[3];
+uniform vec4 uFieldSet[FORM_COUNT];
 #define uField uFieldSet[formIndex]
-uniform vec4 uNoiseOffsetSet[3];
+uniform vec4 uNoiseOffsetSet[FORM_COUNT];
 #define uNoiseOffset uNoiseOffsetSet[formIndex]
-uniform vec2 uFieldResidualSet[3];
+uniform vec2 uFieldResidualSet[FORM_COUNT];
 #define uFieldResidual uFieldResidualSet[formIndex]
-uniform vec2 uErosionSet[3];
+uniform vec2 uErosionSet[FORM_COUNT];
 #define uErosion uErosionSet[formIndex]
-uniform vec4 uRockSet[3];
+uniform vec4 uRockSet[FORM_COUNT];
 #define uRock uRockSet[formIndex]
-uniform vec4 uDetailSet[3];
+uniform vec4 uDetailSet[FORM_COUNT];
 #define uDetail uDetailSet[formIndex]
-uniform float uSlopeScaleSet[3];
+uniform float uSlopeScaleSet[FORM_COUNT];
 #define uSlopeScale uSlopeScaleSet[formIndex]
-uniform int uOctavesSet[3];
+uniform int uOctavesSet[FORM_COUNT];
 #define uOctaves uOctavesSet[formIndex]
 #else
 uniform vec4 uShape; // bias, rolling, rise, ridge
@@ -43,7 +48,7 @@ uniform float uSlopeScale;
 uniform int uOctaves;
 #endif
 #ifdef JOINED_TERRAIN
-#define FORM_UNIFORM(T,N) uniform T N[3]
+#define FORM_UNIFORM(T,N) uniform T N[FORM_COUNT]
 #define FORM_VALUE(N) N[formIndex]
 #else
 #define FORM_UNIFORM(T,N) uniform T N
@@ -320,6 +325,18 @@ float extendEdge(float axis,float side)
 }
 float joinedHeight(vec2 world)
 {
+#ifdef GRID_TERRAIN
+	float floorY=uRegion.w-32., h=floorY;
+	for(int i=0;i<uFormCount;i++) {
+		vec3 origin=uFormOrigin[i]; vec2 d=world-origin.xy;
+		vec2 w=1.-smoothstep(vec2(.44*uJoinWidth),vec2(.56*uJoinWidth),abs(d));
+		if(w.x*w.y>0.) {
+			formIndex=i;
+			h+=w.x*w.y*(terrainHeight(d,uProfile,vec2(0.))+origin.z-floorY);
+		}
+	}
+	return h;
+#else
 	float edge=.5*uJoinWidth;
 	vec2 t=clamp(world/uJoinWidth+.5,0.,1.);
 	float x=fade(t.x), z=uFormCount==2 ? 0. : fade(t.y);
@@ -350,6 +367,7 @@ float joinedHeight(vec2 world)
 		heights[i]=terrainHeight(at-origin.xy,profile,fraction)+origin.z;
 	}
 	return mix(heights.x,mix(heights.y,heights.z,z),x);
+#endif
 }
 #endif
 vec4 roadRecord(int address)

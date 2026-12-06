@@ -31,6 +31,7 @@ final class CircuitOnline
 	// Delivery-only recovery and naming the unchanged rest threshold changed the source fingerprint.
 	private const GYRO_BUILDS = [
 		self::WITH_TUMBLE_GYRO,
+		'6fd67dd5e90fb60bc722c9a4900cb66422cdb3b903b1937fb482c9080b861f5e',
 		'5231d905ef579c13ca220ab536a5732db61f0ef16c80bd4671b2cd4ba9784493',
 		'f92cd9c3000adb890c671c46e01856ead932eb23654e010c0298088d8e3df1b4',
 	];

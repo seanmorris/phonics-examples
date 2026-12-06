@@ -228,6 +228,29 @@ export function activate({module, canvas, session})
 			const x = mid+dx*fit, y = mid+dy*fit;
 			ctx.beginPath();
 
+			if(objective.offroad)
+			{
+				const [ex,ey] = offset(
+					objective.x+Math.cos(objective.yaw)*objective.halfWidth
+					, objective.z-Math.sin(objective.yaw)*objective.halfWidth
+				);
+
+				const size = Math.hypot(ex-dx, ey-dy) || 1, scale = Math.max(5, Math.min(13, size))/size;
+				const ax = (ex-dx)*scale, ay = (ey-dy)*scale;
+				ctx.moveTo(x-ax, y-ay);
+				ctx.lineTo(x+ax, y+ay);
+				paintMarker(objective.color, 2);
+
+				for(const side of [-1,1])
+				{
+					ctx.beginPath();
+					ctx.arc(x+side*ax, y+side*ay, 2, 0, 2*Math.PI);
+					paintMarker(objective.color);
+				}
+
+				continue;
+			}
+
 			if(objective.kind === 'pickup') ctx.rect(x-4, y-4, 8, 8);
 			else ctx.arc(x, y, objective.kind === 'drop' ? 7 : 4, 0, 2*Math.PI);
 

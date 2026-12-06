@@ -62,7 +62,8 @@ final class CircuitTrial
 		if(!is_array($gates) || count($gates) < 2 || ($gates[0]['role'] ?? '') !== 'start'
 			|| ($gates[0]['laps'] ?? null) !== $laps || array_diff(array_column($gates,'kind'),['road'])
 			|| ($laps !== 1 && in_array('finish',array_column($gates,'role'),true))
-			|| ($world['circuit']['variant'] ?? 'dry') !== 'dry' || isset($world['journeyNetwork']))
+			|| ($world['circuit']['variant'] ?? 'dry') !== 'dry' || isset($world['journeyNetwork'])
+			|| isset($world['offroad']) || isset($world['landscape']['recipe']['grid']))
 			throw new \InvalidArgumentException('A dry road course with a start and at least one more gate is required.');
 		return $world;
 	}

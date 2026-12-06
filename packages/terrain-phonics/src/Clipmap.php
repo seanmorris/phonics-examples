@@ -11,7 +11,7 @@ final class Clipmap
 	// Only the last set of overlay footprints is retained. Each LOD snaps and changes visibility independently.
 	private array $overlayRegions = [], $overlayClips = [];
 	private bool $joined = false;
-	private const AXES = 1, DETAIL_SHAPE = 2, GULLY_CUT = 4, COAST_PROFILE = 8, COAST_SURROUND = 16, FLIP_NS = 32;
+	private const AXES = 1, DETAIL_SHAPE = 2, GULLY_CUT = 4, COAST_PROFILE = 8, COAST_SURROUND = 16, FLIP_NS = 32, GRID = 64;
 	private int $formFeatures = 0;
 	private ?TerrainAppearance $chartAppearance = null;
 	private ?TriangleShadows $shadows = null;
@@ -97,7 +97,8 @@ final class Clipmap
 		$defines = $joined ? "\n#define JOINED_TERRAIN" : '';
 
 		foreach([
-			self::AXES => 'FORM_AXES'
+			self::GRID => 'GRID_TERRAIN'
+			, self::AXES => 'FORM_AXES'
 			, self::DETAIL_SHAPE => 'DETAIL_SHAPE'
 			, self::GULLY_CUT => 'GULLY_CUT'
 			, self::COAST_PROFILE => 'COAST_PROFILE'
@@ -173,14 +174,16 @@ final class Clipmap
 		// reconstruction across the complete edited footprint for this one texture.
 		$overviewStride = $r['worldSize'] / (256 * $r['spacing']);
 		$this->overviewEdits = $roads && $overviewStride !== floor($overviewStride) ? $land->editIndex() : null;
-		$joined = isset($r['join']);
+		$grid = $r['grid'] ?? null;
+		$joined = isset($r['join']) || $grid !== null;
 		$features = $this->formFeatures;
 
 		if($newRecipe)
 		{
 			$features = !$joined && $r['surround'] === 'coastline' ? self::COAST_SURROUND : 0;
 
-			foreach([$r,...($r['join']['destinations'] ?? [])] as $form)
+			if($grid !== null) $features |= self::GRID;
+			foreach($grid ? array_column($grid['tiles'],'recipe') : [$r,...($r['join']['destinations'] ?? [])] as $form)
 			{
 				if($form['ridgeStretch'] != 1 || $form['domainRotation'] != 0) $features |= self::AXES;
 
@@ -217,15 +220,15 @@ final class Clipmap
 		$this->recipe = $r;
 		self::texture($this->permutation[0]);
 		$p = $this->generator;
-		$recipes = [$r, ...($r['join']['destinations'] ?? [])];
+		$recipes = $grid ? array_column($grid['tiles'],'recipe') : [$r, ...($r['join']['destinations'] ?? [])];
 		$bytes = '';
 
 		if($joined)
 		{
-			$origins = JoinedTerrain::origins($r['join']['span'], count($recipes) - 1);
+			$origins = $grid ? TerrainGrid::origins($grid) : JoinedTerrain::origins($r['join']['span'], count($recipes) - 1);
 			glUniform1i($p->location('uFormCount'), count($recipes));
 			glUniform1i($p->location('uBlendProfile'), (int)(($r['join']['version'] ?? 1) >= 2));
-			glUniform1f($p->location('uJoinWidth'), JoinedTerrain::GAP);
+			glUniform1f($p->location('uJoinWidth'), $grid['span'] ?? JoinedTerrain::GAP);
 		}
 
 		foreach($recipes as $i => $form)

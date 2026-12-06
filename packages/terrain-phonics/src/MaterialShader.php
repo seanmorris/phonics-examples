@@ -55,6 +55,7 @@ final class MaterialShader
 	 * @param SurfaceLayers|array $stack Ordered surface layers to evaluate.
 	 * @param bool $chart Select the material evaluator for the overhead chart.
 	 * @param bool $clipmap Enable sampling from resident terrain grids.
+	 * @param bool $grid Blend square landscape cells in both axes.
 	 * @return string Terrain fragment shader source with the requested layer evaluators.
 	 */
 	public static function assemble(
@@ -62,6 +63,7 @@ final class MaterialShader
 		, SurfaceLayers|array $stack
 		, bool $chart = false
 		, bool $clipmap = false
+		, bool $grid = false
 	): string {
 		$path = dirname(__DIR__) . '/shaders/';
 		$stacks = is_array($stack) ? $stack : [$stack];
@@ -163,7 +165,7 @@ final class MaterialShader
 		$functions[] = str_replace(
 			'// SAMPLE REGIONS'
 			, implode("\n\t", $calls)
-			, file_get_contents($path . 'journey-surface.glsl')
+			, file_get_contents($path . ($grid ? 'grid-surface.glsl' : 'journey-surface.glsl'))
 		);
 
 		$features .= '#define JOURNEY_REGIONS ' . count($stacks) . "\n" . file_get_contents(

@@ -260,6 +260,8 @@ final class Scene
 		$r = $this->landscape->recipe();
 		$west = [$westPalette ?? $this->palette(),$r,self::materialOrigin($r, [0.,0.])];
 
+		if(isset($r['grid'])) return $this->destinations ?: ($this->destinations=self::gridMaterials($r));
+
 		if(!isset($r['join'])) return [$west];
 
 		$origins = JoinedTerrain::origins($r['join']['span'], count($r['join']['destinations']));
@@ -268,6 +270,25 @@ final class Scene
 		if(!$this->destinations) $this->destinations = self::destinationMaterials($r, $origins);
 
 		return [$west,...$this->destinations];
+	}
+
+	/**
+	 * Bind each cell to its own palette, origin and vertical datum.
+	 *
+	 * @param array $recipe Normalized grid landscape.
+	 * @return array Material bindings in cell order.
+	 */
+	private static function gridMaterials(array $recipe): array
+	{
+		$materials=[];
+		$origins=TerrainGrid::origins($recipe['grid']);
+		foreach($recipe['grid']['tiles'] as $i=>$tile) {
+			$form=$tile['recipe'];
+			$surface=new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$form['preset']] ?? []);
+			$materials[]=[SurfaceLayers::landscape($form,$surface),$i===0 ? $recipe : $form,
+				self::materialOrigin($form,$origins[$i],$recipe['waterLevel']-$form['waterLevel'])];
+		}
+		return $materials;
 	}
 
 	/**
@@ -2829,7 +2850,7 @@ final class Scene
 		// On smaller targets and at the detailed setting the material shader runs at native resolution.
 		$this->selectMaterials($materials, $width * $height >= 1280 * 720);
 
-		if($this->clipmap && count($materials) > 1)
+		if($this->clipmap && count($materials) > 1 && !isset($materials[0][1]['grid']))
 		{
 			$this->materialFields ??= new MaterialFieldCache;
 			$this->materialFields->update($camera->position, $materials, $this->vao[0]);
@@ -4075,19 +4096,21 @@ final class Scene
 		}
 
 		// Rib relief and its alpine surface fields also dominate a whole standalone landscape.
-		$sampled = $sampleMaterials && $this->useClipmap
+		$grid=isset($materials[0][1]['grid']);
+		$sampled = !$grid && $sampleMaterials && $this->useClipmap
 			&& ($joinedClipmap ? $this->quality < 2. : $ribRegion !== null);
 
 		$key = count($stacks) === 1
 			? $stacks[0]->structure
 			: 'journey:' . json_encode(array_column($stacks, 'structure'), JSON_THROW_ON_ERROR);
 
+		if($grid) $key='grid/'.$key;
 		if($sampled) $key = 'sampled/' . $key;
 
 		if(isset($this->materialPrograms[$key])) return $key;
 
-		$source = MaterialShader::assemble($this->groundFragmentSource, $stacks, clipmap:$this->useClipmap);
-		$read = $joinedClipmap ? "#define WORLD_MATERIAL_FIELDS\n" : '';
+		$source = MaterialShader::assemble($this->groundFragmentSource, $stacks, clipmap:$this->useClipmap,grid:$grid);
+		$read = $joinedClipmap && !$grid ? "#define WORLD_MATERIAL_FIELDS\n" : '';
 		$capture = '';
 
 		if($sampled)
@@ -4095,7 +4118,7 @@ final class Scene
 			$library = file_get_contents(dirname(__DIR__) . '/shaders/surface-samples.glsl');
 			$capture = $read . "#define WRITE_SURFACE_SAMPLES\n" . $library;
 			$read .= "#define READ_SURFACE_SAMPLES\n" . $library;
-		} elseif($joinedClipmap && $ribRegion !== null)
+		} elseif(!$grid && $joinedClipmap && $ribRegion !== null)
 		{
 			$region = "#define RIB_FIELD_REGION $ribRegion\n";
 			$read .= $region . '#define READ_RIB_FIELD';
@@ -4130,7 +4153,7 @@ final class Scene
 				yield;
 				$set[] = new Program(
 					file_get_contents($root . 'shadows.vert')
-					, MaterialShader::assemble(file_get_contents($root . 'chart.frag'), $stacks, chart:true)
+					, MaterialShader::assemble(file_get_contents($root . 'chart.frag'), $stacks, chart:true,grid:$grid)
 				);
 
 				if($capture !== '')
@@ -4275,7 +4298,10 @@ final class Scene
 			self::$journeyBindingOwner = $this->retainJourneyBinding ? $owner : null;
 		}
 
-		glUniform1f($program->location('uJoinWidth'), JoinedTerrain::GAP);
+		$grid=$materials[0][1]['grid'] ?? null;
+		if($grid) foreach(TerrainGrid::origins($grid) as $i=>$origin)
+			glUniform2f($program->location("uCellOrigin[$i]"),...$origin);
+		glUniform1f($program->location('uJoinWidth'), $grid['span'] ?? JoinedTerrain::GAP);
 		glUniform1i($program->location('uBlendProfile'), (int)(($materials[0][1]['join']['version'] ?? 1) >= 2));
 	}
 
@@ -4371,6 +4397,7 @@ final class Scene
 	{
 		$r = $draft->recipe();
 		$appearance = new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$r['preset']] ?? []);
+		$grid = isset($r['grid']);
 		$joined = isset($r['join']);
 		$origins = $joined ? JoinedTerrain::origins($r['join']['span'], count($r['join']['destinations'])) : [[0.,0.]];
 		$origin = self::materialOrigin($r, $origins[0]);
@@ -4379,8 +4406,13 @@ final class Scene
 
 		if($joined) array_push($materials, ...self::destinationMaterials($r, $origins));
 
+		if($grid) {
+			$materials=self::gridMaterials($r);
+			[$west,,$origin]=$materials[0];
+			$joined=count($materials)>1;
+		}
 		$stacks = array_column($materials, 0);
-		$key = json_encode(array_column($stacks, 'structure'), JSON_THROW_ON_ERROR);
+		$key = ($grid ? 'grid/' : '') . json_encode(array_column($stacks, 'structure'), JSON_THROW_ON_ERROR);
 
 		if(!isset($this->recipeChartPrograms[$key]))
 		{
@@ -4388,7 +4420,7 @@ final class Scene
 
 			$program = new Program(
 				file_get_contents($root . 'shadows.vert')
-				, MaterialShader::assemble(file_get_contents($root . 'chart.frag'), $stacks, chart:true)
+				, MaterialShader::assemble(file_get_contents($root . 'chart.frag'), $stacks, chart:true,grid:$grid)
 			);
 
 			if(count($this->recipeChartPrograms) >= 3) array_shift($this->recipeChartPrograms)->close();

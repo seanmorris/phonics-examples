@@ -313,6 +313,14 @@ Overhead signs mark one-quarter, one-half and three-quarters of the road through
 
 Return to free flight to reshape the highway with the road editor. Edits to a shared endpoint move the adjoining roads together. Use **Landscape → Save file** to keep the terrain, roads and forks together.
 
+### Race off-road
+
+Open **Play → Off-road** in the Landscape Lab. Click an empty square to add a landscape, then choose its preset, seed and north/south orientation. Drag tiles to move them. Up to seven occupied squares can form a strip, a block or a branching shape. Each square needs an edge connection to the group.
+
+Choose **Loop** to return to the start or **Point to point** for a separate finish. Set the target distance and gate spacing, then choose **Generate race**. The planner checks both tire tracks for dry ground and a manageable grade between gates. The grid shows the resulting distance and course. You can drag a numbered gate to request another passage. If a tile has no drivable connection, try a different seed or a wider tile.
+
+**Drive from start** puts you behind the line. Cross it to start the clock. The arrow points into the next 120-foot-wide opening, with yellow-green smoke rising from both sides. **Watch CPU** drives the same course. **Save race** writes the tiles, resolved guide and gate positions to a file that **Load race** can reopen directly.
+
 ### Generate a circuit
 
 In free flight, open **Roads → Circuit**. Choose **Race laps** (1–20 or **∞ · Endless**) for both the player and the CPU racer. Set **Minimum feature height difference** to a positive value to circle high ground or a negative value to circle a lake below the road. For example, **+656 ft** in the default Canyon looks for a feature whose high point rises at least 656 ft above the road. **−197 ft** in the default Mountain Ridges looks for a road at least 197 ft above a lake at the current water level.

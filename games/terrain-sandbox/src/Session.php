@@ -31,6 +31,52 @@ use TerrainPhonics\Watercraft;
  */
 final class Session
 {
+	public ?OffroadRun $offroad=null;
+	private ?OffroadRace $offroadPlanner=null;
+	private ?\Generator $offroadWork=null;
+	private ?string $offroadError=null;
+
+	/** Advance planning on the input boundary even when the driver is stationary. */
+	private function buildOffroad(float $budget): void
+	{
+		$work=$this->offroadWork;
+		$end=microtime(true)+max(.25,min(4.,$budget))/1000.;
+		try {
+			while($work->valid()) {
+				$work->next();
+				if(microtime(true)>=$end) return;
+			}
+			$this->openOffroad($this->offroadPlanner,$work->getReturn());
+		} catch(\Throwable $error) {
+			$this->offroadError=$error->getMessage();
+			$this->offroadPlanner=null; $this->offroadWork=null;
+			$this->message=$this->offroadError; $this->dirty=true;
+		}
+	}
+	private function openOffroad(OffroadRace $planner,array $plan): void
+	{
+		$run=new OffroadRun($planner,$plan);
+		$world=['schema'=>'phonics-landscape-sandbox','version'=>4,'landscape'=>json_decode($planner->land->save(),true),
+			'course'=>$run->course->export(),'weather'=>$this->weather->snapshot($this->time)];
+		// Verify a safe approach before replacing the running landscape.
+		$gate=$run->course->start(); $usable=false;
+		foreach(OffroadRun::START_DISTANCES as $back) {
+			$x=$gate['x']-$back*sin($gate['yaw']); $z=$gate['z']-$back*cos($gate['yaw']);
+			if($this->car->checkedSite($planner->land,$planner->land->recipe()['waterLevel'],$x,$z,$gate['yaw'],$run->course->posts())!==null) { $usable=true;break; }
+		}
+		if(!$usable) throw new \RuntimeException('No safe starting grid. Move the first checkpoint.');
+		$this->load(json_encode($world,JSON_THROW_ON_ERROR));
+		$this->offroad=$run; $this->course=$run->course;
+		$this->startOffroad(false);
+	}
+	private function startOffroad(bool $cpu): void
+	{
+		if(!$this->offroad) throw new \RuntimeException('Generate or load an off-road race first.');
+		$this->delivery=null; $this->mode='car'; $this->boarding++; $this->paused=false;
+		$this->offroad->driving=$cpu;
+		$this->restartRace(); $this->dirty=true;
+	}
+
 	/** Downward acceleration in m/s² for driving and riding. */
 	public const DRIVING_GRAVITY = 9.81;
 	/** Seconds per solar day with Animate the sun enabled. */
@@ -977,7 +1023,7 @@ final class Session
 			}
 			if($wasPicking) $this->advancePick($pickMs);
 			if($this->carSearch !== null) $this->advanceCarSearch();
-			if($this->circuitSearch !== null)
+			if($this->findingCircuit())
 				// The host gives a stationary editor more time and keeps moving frames on a short slice.
 				$this->advanceCircuit(min(7.5,$pickMs));
 			if($wasJet && $this->mode !== 'jet')
@@ -1081,6 +1127,7 @@ final class Session
 			} elseif($this->delivery?->twoGoals && $this->delivery->blueDepot===null) {
 				[$pedal,$steer,$handbrake,$boost] = [0.,0.,true,false];
 			} else [$pedal,$steer,$handbrake,$boost] = $this->delivery?->driverControls($this->landscape,$this->water->level(),$before,$seconds,$patrol)
+				?? $this->offroad?->controls($before,$this->race)
 				?? $this->journeyDriver?->controls($before,$seconds)
 				?? $this->driver?->controls($before,$seconds,$this->race->state === 'finished') ?? [
 				$this->blend('KeyS', 'KeyW', $this->pad['rt'] - $this->pad['lt']),
@@ -1095,7 +1142,7 @@ final class Session
 				if($this->message === 'Race CPU. Get ready!') $this->message = 'Go!';
 			}
 			$drivable = $holdingGrid || $this->car->step($seconds,$pedal,$steer,$this->landscape,$this->water->level(),
-				$handbrake,$this->course->posts(),$boost,($finishHold || $this->driver || $this->journeyDriver || $this->delivery?->driver) ? 0. : $this->pad['x']);
+				$handbrake,$this->course->posts(),$boost,($finishHold || $this->driver || $this->journeyDriver || $this->delivery?->driver || $this->offroad?->driving) ? 0. : $this->pad['x']);
 			$raceActive = $this->race->state === 'running' || ($this->race->state === 'idle' && ($this->duel || $this->driver));
 			$routeActive = !$this->delivery && ($raceActive || (!$racing
 				&& isset($this->landscape->recipe()['join']) && ($this->journeyClock?->split['label'] ?? null) !== 'Journey finish'));
@@ -1117,6 +1164,8 @@ final class Session
 			else
 			{
 				$after = $this->car->state();
+				if($this->offroad && !$this->offroad->occupied($after['x'],$after['z']) && $this->recoverCar(false,true))
+					$after=$this->car->state();
 				if($this->duel && !$holdingGrid) {
 					$rivals = [$this->duel,...$this->field];
 					// Each rival against the player, then each pair of rivals.
@@ -1279,7 +1328,7 @@ final class Session
 		return $this->mode === 'car' && $this->demoEntity !== null ? $this->demoEntity : ($this->vehicles[$this->mode] ?? null);
 	}
 
-	public function watchingDriver(): bool { return $this->driver !== null; }
+	public function watchingDriver(): bool { return $this->driver !== null || $this->offroad?->driving === true; }
 
 	public function watchingJourney(): bool { return $this->journeyDriver!==null; }
 
@@ -1306,6 +1355,7 @@ final class Session
 
 	public function canWatchDriver(): bool
 	{
+		if($this->offroad) return in_array($this->mode,['fly','car'],true) && !$this->delivery;
 		return $this->mode === 'fly' && $this->readyCircuit();
 	}
 
@@ -1331,7 +1381,8 @@ final class Session
 		$lane = $this->course->measure($gate)['window']['halfWidth']*.45;
 		$poses = [];
 		if($this->circuit !== null) $poses[] = $this->circuit->approach();
-		foreach([20.,10.,5.,3.] as $back) foreach([0.,$lane,-$lane] as $side)
+		$approaches = $this->offroad ? OffroadRun::START_DISTANCES : [20.,10.,5.,3.];
+		foreach($approaches as $back) foreach([0.,$lane,-$lane] as $side)
 			$poses[] = [$gate['x']-$back*$forward+$side*$across,$gate['z']-$back*$across-$side*$forward,$yaw];
 		foreach($poses as [$x,$z,$heading]) {
 			if(max(abs($x),abs($z)) > $half) continue;
@@ -1351,6 +1402,7 @@ final class Session
 
 	private function restartRace(): void
 	{
+		$this->offroad?->reset();
 		$gate = $this->course->start();
 		if($gate === null) {
 			$this->race->reset();
@@ -1510,6 +1562,7 @@ final class Session
 	private function startDemo(): void
 	{
 		if(!$this->canWatchDriver()) return;
+		if($this->offroad) { $this->startOffroad(true); return; }
 		$car = new Car;
 		$site = $this->startingCarSite($car,$this->course->start());
 		if($site === null) { $this->message = 'The CPU racer needs dry, clear ground behind the start gate.'; return; }
@@ -1534,6 +1587,7 @@ final class Session
 
 	private function stopDemo(): void
 	{
+		if($this->offroad) $this->offroad->driving=false;
 		$this->endCpuRace();
 		$this->journeyDriver=null;
 		if($this->driver === null) return;
@@ -1555,6 +1609,8 @@ final class Session
 	 */
 	private function guardRace(): void
 	{
+		if($this->offroad && ($this->delivery || $this->course !== $this->offroad->course)) $this->offroad=null;
+		if($this->offroad && $this->mode!=='car') $this->offroad->driving=false;
 		if($this->journeyDriver && ($this->mode!=='car' || $this->course->count() || $this->delivery)) $this->journeyDriver=null;
 		if($this->journeyDriver && $this->journeyDriver->revision!==$this->landscape->revision())
 			$this->startJourneyDriver($this->journeyDriver->exit);
@@ -1581,13 +1637,15 @@ final class Session
 	public function navigationTarget(?array $vehicle = null): ?array
 	{
 		if($this->mode === 'fly') return null;
+		if($this->offroad && $this->race->state==='finished') return null;
 		if($this->delivery !== null) return $this->delivery->target();
-		if(!$this->race->showGuidance($this->course)) return null;
+		if(!$this->offroad && !$this->race->showGuidance($this->course)) return null;
 		$gate = $this->race->nextGate($this->course);
 		if($gate === null) return null;
 		$target = ['kind'=>'checkpoint','color'=>DeliveryRun::COLORS['checkpoint'],
 			'x'=>$gate['x'],'y'=>$gate['y'],'z'=>$gate['z'],'yaw'=>$gate['yaw'],
 			'halfWidth'=>$this->course->measure($gate)['window']['halfWidth']];
+		if($this->offroad) { $target['offroad']=true; $target['color']=DeliveryRun::COLORS['pickup']; }
 		// The map marks the scored gate. The arrow can follow the bends between gates.
 		if($vehicle !== null && $this->circuit !== null && $this->race->state === 'running') {
 			$station = $this->circuit->waypointAhead($gate['number'] ?? 0, $vehicle['x'], $vehicle['z']);
@@ -1602,7 +1660,7 @@ final class Session
 		return $target;
 	}
 
-	public function findingCircuit(): bool { return $this->circuitSearch !== null; }
+	public function findingCircuit(): bool { return $this->circuitSearch !== null || $this->offroadWork !== null; }
 	public function usingFloodedCircuit(): bool { return $this->circuitVariant === 'flooded'; }
 	public function circuitMap(): ?array
 	{
@@ -1618,6 +1676,7 @@ final class Session
 	/** Freeze the landscape as raced, including the resolved course and the original search request when available. */
 	public function raceSpec(?int $finiteCopy = null): array
 	{
+		if($this->offroad) throw new \RuntimeException('Off-road races are local. Select a dry circuit for online racing.');
 		if($this->preparing || $this->draft !== null || $this->findingCircuit() || $this->preparingRoad()
 			|| $this->demo->playhead !== null)
 			throw new \RuntimeException('Finish editing the course and stop demo playback first.');
@@ -1729,6 +1788,7 @@ final class Session
 	/** Advance the editor search from input or from a short timer slice between frames. */
 	public function advanceCircuit(float $budgetMs): void
 	{
+		if($this->offroadWork !== null) { $this->buildOffroad($budgetMs); return; }
 		if($this->circuitSearch === null || $this->draft !== null || $this->preparing) return;
 		try { $this->stepCircuit($budgetMs); }
 		catch(\Throwable $error)
@@ -1802,6 +1862,7 @@ final class Session
 	private function activateCircuit(Circuit $circuit, Course $course, bool $flooded): void
 	{
 		$course->setLaps($this->settings['gateLaps']);
+		$this->offroad=null;
 		$this->course = $course;
 		$this->resetCourseRaces();
 		$this->circuit = $circuit; $this->circuitPreview = null; $this->circuitSearch = null;
@@ -2631,6 +2692,7 @@ final class Session
 				$this->course = new Course($this->gateShapes);
 				break;
 			case 'gates-clear':
+				$this->offroad=null;
 				$count = $this->course->clear();
 				$this->circuit = null; $this->circuitVariant = null;
 				$this->message = match($count) {
@@ -2656,6 +2718,18 @@ final class Session
 			case 'circuit-flooded':
 				$this->applyCircuit($type === 'circuit-flooded');
 				break;
+			case 'offroad-build':
+				$this->offroadPlanner=new OffroadRace($action['layout'] ?? []);
+				$this->offroadWork=$this->offroadPlanner->build($action['pins'] ?? null); $this->offroadError=null;
+				break;
+			case 'offroad-cancel':
+				$this->offroadWork=null; $this->offroadPlanner=null; $this->offroadError=null; break;
+			case 'offroad-open':
+				$plan=$action['plan'] ?? [];
+				if(($plan['format'] ?? null)!=='phonics-offroad' || ($plan['version'] ?? null)!==1) throw new \InvalidArgumentException('Unsupported off-road race file.');
+				$this->openOffroad(new OffroadRace($plan['layout'] ?? []),$plan); break;
+			case 'offroad-drive': case 'offroad-watch':
+				$this->startOffroad($type==='offroad-watch'); break;
 			case 'recover-road':
 				if($this->mode !== 'car' || $this->paused || $this->journeyClock?->holdingControls($this->time)) break;
 				$this->recoverCar(false);
@@ -2960,7 +3034,7 @@ final class Session
 		{
 			$id = $this->course->nearest($intent['origin'], $intent['direction'], $hit['distance'] ?? self::PICK_RANGE);
 			$gate = $id === null ? null : $this->course->remove($id);
-			if($gate !== null) { $this->circuit = null; $this->circuitVariant = null; }
+			if($gate !== null) { $this->offroad=null; $this->circuit = null; $this->circuitVariant = null; }
 			$renumbered = $gate !== null && $gate['role'] === 'checkpoint'
 				&& $this->checkpointCount() >= $gate['number'];
 			$this->message = $gate === null ? 'No gate there. Click on a gate or the ground beside it to remove it.'
@@ -2992,7 +3066,7 @@ final class Session
 			$settings['gateHeight'] > 0 ? (float)$settings['gateHeight'] : null);
 		$placed = $this->course->place($role, $kind, $x, $y, $z, $yaw, (int)$settings['gateLaps'], $size['width'],
 			$size['height'], self::ground($this->landscape));
-		if($placed['gate'] !== null) { $this->circuit = null; $this->circuitVariant = null; }
+		if($placed['gate'] !== null) { $this->offroad=null; $this->circuit = null; $this->circuitVariant = null; }
 		if($placed['refused'] === 'full')
 		{
 			$this->message = 'A course holds ' . Course::MAX_CHECKPOINTS . ' checkpoints. Remove one to add another.';
@@ -3462,7 +3536,8 @@ final class Session
 	{
 		$water = $this->water->level();
 		$site = null;
-		if($this->race->state === 'running' || ($gateFallback && ($this->duel || $this->driver)))
+		if($this->offroad) $site=$this->offroad->recovery($this->car,$this->landscape,$this->race,$water);
+		elseif($this->race->state === 'running' || ($gateFallback && ($this->duel || $this->driver)))
 			$site = RoadRecovery::site($this->car,$this->landscape,$water,$this->course,$this->race,$this->circuit,$flooded,$gateFallback);
 		elseif(!$flooded && isset($this->landscape->recipe()['join']))
 			$site = RoadRecovery::journeySite($this->car,$this->landscape,$water,$this->course->posts());
@@ -3688,6 +3763,7 @@ final class Session
 	 */
 	private function replace(Landscape $landscape,?JourneyHighways $highways=null,bool $westbound=false): void
 	{
+		$this->offroad=null; $this->offroadPlanner=null; $this->offroadWork=null; $this->offroadError=null;
 		$this->forkWork = null;
 		if(!$highways) $this->forkSkies = [];
 		if($this->highways===$this->driveHighways) $this->highways=$highways;
@@ -3843,7 +3919,7 @@ final class Session
 		$this->discardOnward();
 		$this->circuitSearch = null; $this->circuitPreview = null;
 		if($this->course->count() === 0) $this->roadGateCommit = null;
-		if(!($this->roadGateCommit[1] ?? false)) { $this->circuit = null; $this->circuitVariant = null; }
+		if(!($this->roadGateCommit[1] ?? false)) { $this->offroad=null; $this->circuit = null; $this->circuitVariant = null; }
 		$this->releasePin();
 		$this->balloons->refit($landscape,$this->water->level());
 		$this->message = $this->delivery?->refit($landscape,$this->water->level()) ?? $this->message;
@@ -3897,6 +3973,7 @@ final class Session
 			'settings' => $this->settings,'camera' => ['position' => $this->camera->position,
 				'yaw' => $this->camera->yaw,'pitch' => $this->camera->pitch],
 			'balloons' => $this->balloons->export(), 'course' => $this->course->export()];
+		if($this->offroad) $document['offroad']=$this->offroad->data;
 		if($demo) $document['demoPreview'] = ['roads'=>$this->roadEditor->hiddenRoads(),'layers'=>$this->hiddenLayerIds];
 		if($this->grassSetting) $document['grass']=$this->grassSetting;
 		if($this->journeyViews) $document['journeyViews']=$this->journeyViews;
@@ -3998,6 +4075,7 @@ final class Session
 		if($upgradeJourney && isset($data['journeyNetwork']) && !isset($data['landscape']['recipe']['join']))
 			$data['landscape']['recipe']['surround']='natural';
 		$candidate = Landscape::load(json_encode($data['landscape'] ?? null, JSON_THROW_ON_ERROR));
+		$offroad=null;
 		$circuit = null; $variant = null;
 		try
 		{
@@ -4005,6 +4083,11 @@ final class Session
 			// them; refitting them here by the general rule would lift circuit gantries onto walls beside the road.
 			$course = Course::import($data['course'] ?? null, $candidate->recipe()['worldSize'] / 2,
 				isset($data['circuit']) ? null : self::ground($candidate), $this->gateShapes);
+			if(isset($data['offroad'])) {
+				$plan=$data['offroad']; $planner=new OffroadRace($plan['layout'] ?? []);
+				if($planner->land->recipe()!=$candidate->recipe() || isset($data['circuit'])) throw new \InvalidArgumentException('Off-road layout disagrees with the saved terrain.');
+				$offroad=new OffroadRun($planner,$plan); $course=$offroad->course;
+			}
 			if(isset($data['circuit']))
 			{
 				$savedCircuit = $data['circuit'];
@@ -4163,7 +4246,7 @@ final class Session
 		foreach($settings as $name => $value) $this->setting((string)$name, $value);
 		// A landscape opens a fresh sky. A demo restores its in-flight meteor separately at the playhead.
 		$this->setStars(new Starfield($this->settings['starBrightness'], $this->settings['starTwinkle'], $this->settings['shootingStars']));
-		$this->course = $course;
+		$this->course = $course; $this->offroad=$offroad;
 		$this->circuit = $circuit; $this->circuitVariant = $variant;
 		if($circuit && is_array($data['circuit']['generator'] ?? null)) {
 			$this->circuitSources ??= new \WeakMap;
@@ -4475,7 +4558,8 @@ final class Session
 		$settings['solarMinute'] = (int)round($this->atmosphere->solarHour() * 60.) % 1440;
 		// A preset transition can change the visible aurora while keeping the author's departure value.
 		if($settings['aurora'] != $this->atmosphere->aurora()) $settings['aurora'] = $this->atmosphere->aurora();
-		return ['circuitWeatherLocked'=>$this->trial !== null,'journeyBraking'=>$this->mode === 'car' && $this->journeyClock?->holdingControls($this->time),
+		return ['offroadBuilding'=>$this->offroadPlanner?->progress,'offroadError'=>$this->offroadError,'offroadActive'=>$this->offroad!==null,'offroadCPU'=>$this->offroad?->driving,
+			'circuitWeatherLocked'=>$this->trial !== null,'journeyBraking'=>$this->mode === 'car' && $this->journeyClock?->holdingControls($this->time),
 			'journeySignVersion'=>$this->journeySigns->version,'journeyCheckpoints'=>$this->journeySigns->checkpoints,
 			'journeySplit'=>$this->mode === 'car' && !$this->delivery && !$this->course->count() ? $this->journeyClock?->split : null,
 			'journeyBuildProgress'=>$this->journeyBuildProgress,'journeyBuildPhase'=>$this->journeyBuildPhase,'journeySurveying'=>$this->onwardWork ? $this->nextSquare : null,

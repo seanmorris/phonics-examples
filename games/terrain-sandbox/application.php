@@ -47,6 +47,7 @@ $music = new BackgroundMusic($app);
 $app->browser(__DIR__ . '/browser/climate-fields.mjs');
 $app->browser(__DIR__ . '/browser/journey-climate.mjs');
 $app->browser(__DIR__ . '/browser/circuit-climate.mjs');
+$app->browser(__DIR__ . '/browser/offroad-editor.mjs');
 $app->browser(__DIR__ . '/browser/journey-editor.mjs');
 $app->browser(__DIR__ . '/browser/grass-editor.mjs');
 $app->browser(__DIR__ . '/browser/game.mjs');
@@ -304,7 +305,16 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 		$survey = null;
 		$request = $input['landformSurvey'];
 		$surveyId = $request['id'];
-		if(isset($request['recipe'])) {
+		if(isset($request['thumbnail'])) {
+			try {
+				$tile=$request['thumbnail'];
+				$r=['seed'=>$tile['seed'],'worldSize'=>$tile['span'],'flipNorthSouth'=>$tile['flip']]+TerrainPhonics\Recipe::showcase($tile['preset']);
+				$r=(new Recipe($r))->values();
+				$survey=(new TerrainPhonics\LandformPreview($r,$r['waterLevel'],32))->survey();
+			} catch(\Throwable $error) {
+				(vrzno_env('terrainSurveyResult'))(json_encode(['id'=>$surveyId,'error'=>$error->getMessage()],JSON_THROW_ON_ERROR));
+			}
+		} elseif(isset($request['recipe'])) {
 			try {
 				$r = $request['recipe'];
 				$grid = new TerrainPhonics\LandformPreview($r,(float)$r['waterLevel']);
@@ -718,7 +728,7 @@ $engine->start(
 		if($arrowBearing !== $previousBearing) $dirty = true;
 		$hadVisibleSmoke = (bool)$visibleSites;
 		$visibleSites = [];
-		foreach($events['sites'] ?? $session->delivery?->beacons($session->time) ?? [] as $site)
+		foreach($events['sites'] ?? $session->delivery?->beacons($session->time) ?? $session->offroad?->beacons($session->race,$session->landscape,$session->time) ?? [] as $site)
 			if(DeliveryRun::beaconInView($site,$viewCamera,$width/$height)) $visibleSites[] = $site;
 		if(count($visibleSites) > 1)
 		{
@@ -963,6 +973,11 @@ $engine->start(
 					. (isset($split['seconds']) ? ' '.CheckpointHud::clock($split['seconds']) : '')
 					. (isset($split['place']) ? ' '.$split['place'].CheckpointHud::suffix($split['place']) : '')
 					. (isset($split['caption']) ? ' '.$split['caption'] : '');
+			static $lastOffroad;
+			if($session->offroad!==$lastOffroad) {
+				(vrzno_env('terrainOffroad'))(json_encode($session->offroad?->data,JSON_THROW_ON_ERROR));
+				$lastOffroad=$session->offroad;
+			}
 			$publish(json_encode($status, JSON_THROW_ON_ERROR));
 			$lastStatus = $now;
 			$statusPending = $urgentStatus = false;
