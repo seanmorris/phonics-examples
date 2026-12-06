@@ -2636,6 +2636,8 @@ $pauseMenu = new TerrainSandbox\SandboxMenu(
 	static function(string $name, mixed $value) use (&$audio): bool { $audio[$name] = $value; return true; },
 	static function(string $command) use (&$pageCommands, &$fullscreen): ?string {
 		if($command === 'fullscreen-state') return $fullscreen;
+		// The menu reads and keeps its key bindings in the page, apart from the commands checked here.
+		if(str_starts_with($command, 'bindings')) return null;
 		$pageCommands[] = $command;
 		if($command === 'fullscreen') $fullscreen = $fullscreen === 'On' ? 'Off' : 'On';
 		return null;
@@ -2703,7 +2705,8 @@ $descriptions = [];
 $describe = function(array $items) use (&$describe, &$descriptions): void {
 	foreach($items as $row) {
 		if(($row['subtext'] ?? '') !== '') $descriptions[] = $row['subtext'];
-		if(isset($row['children'])) $describe($row['children']);
+		// The engine builds its binding pages when they open.
+		if(isset($row['children'])) $describe($row['children'] instanceof Closure ? ($row['children'])() : $row['children']);
 	}
 };
 $pauseMenu->mainMenu = static fn() => null;

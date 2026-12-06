@@ -741,6 +741,8 @@ final class Session
 	private float $sunlitFor = 0.0;
 	/** Buttons the page reports in the last element of a pad packet, one bit each, while they are held. */
 	public const PAD_A = 1, PAD_B = 2, PAD_X = 4, PAD_Y = 8, PAD_LB = 16, PAD_RB = 32, PAD_LS = 64, PAD_RS = 128;
+	/** What now plays each rebound control, by input family and then by the hint symbol of its usual key or button. */
+	public array $hintNames = [];
 	/** A gamepad at rest: both sticks centered, both triggers released and no buttons held. */
 	private const NO_PAD = ['x' => 0.0, 'y' => 0.0, 'lookX' => 0.0, 'lookY' => 0.0, 'lt' => 0.0, 'rt' => 0.0, 'buttons' => 0];
 	private array $keys = [];
@@ -2020,7 +2022,7 @@ final class Session
 	public function hint(): array
 	{
 		return ControlHints::entries($this->mode, $this->inputTheme, $this->jetControls, (bool)$this->balloons->contacts(),
-			$this->race->state === 'running' || isset($this->landscape->recipe()['join']));
+			$this->race->state === 'running' || isset($this->landscape->recipe()['join']), $this->hintNames[$this->inputTheme] ?? []);
 	}
 
 	/**

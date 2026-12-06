@@ -238,7 +238,7 @@ export function activate({module, canvas, session, services})
 		}
 	});
 
-	let latest = null, keys = {}, values = {}, actions = [], clicks = [], look = [0,0], dragging = null;
+	let latest = null, keys = {}, taps = [], values = {}, actions = [], clicks = [], look = [0,0], dragging = null;
 	let lastPointer = null, lastGeneration = -1, lastRoadProjection = '';
 	const status = frame.querySelector('[data-status]');
 	const detail = frame.querySelector('[data-diagnostics]');
@@ -1290,26 +1290,9 @@ export function activate({module, canvas, session, services})
 		event.target.value = '';
 	}, {signal});
 
-	const heldKeys = new Set(
-		['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','KeyZ','KeyX','KeyG','Space','ShiftLeft','ShiftRight']
-	);
-
-	const commands = {
-		KeyP: 'pause'
-		, Escape: 'menu'
-		, KeyF: 'fly'
-		, KeyB: 'craft'
-		, KeyC: 'car'
-		, KeyJ: 'jet'
-		, Home: 'reset-camera'
-		, KeyR: 'race-reset'
-
-		, KeyL: 'headlights'
-		, KeyM: 'vehicle-map'
-		, KeyN: 'vehicle-wide-map'
-		, KeyV: 'jet-view'
-		, KeyT: 'jet-target'
-	};
+	// The game's bindings decide what each key does, so the page sends every key held and every press. Escape always
+	// opens the pause menu. Ctrl, Cmd and Alt combinations belong to the browser, except Ctrl+Z.
+	const GAME_KEYS = /^(Key[A-Z]|Digit[0-9]|Space|Home|End|PageUp|PageDown|Numpad[0-9])$/;
 
 	frame.addEventListener('keydown', event => {
 		if(focusedField(event.target)) return;
@@ -1320,35 +1303,34 @@ export function activate({module, canvas, session, services})
 		const activates = event.code === 'Space' && event.target instanceof HTMLElement
 			&& Boolean(event.target.closest('button,summary,a,label'));
 
-		if(heldKeys.has(event.code) && !event.ctrlKey && !event.metaKey && !activates)
-		{
-			keys[event.code] = true;
-
-			if(event.code === 'Space' && !event.repeat) push('jet-launch');
-
-			event.preventDefault();
-		}
-
 		if((event.ctrlKey || event.metaKey) && event.code === 'KeyZ')
 		{
 			if(!event.repeat) push(event.shiftKey ? 'redo' : 'undo');
 
 			event.preventDefault();
 		}
-		// With Ctrl, Cmd or Alt held the key belongs to the browser, so Cmd+R reloads rather than resetting the race.
-		else if(commands[event.code] && !event.ctrlKey && !event.metaKey && !event.altKey)
+		else if(!event.ctrlKey && !event.metaKey && !event.altKey && !activates)
 		{
-			if(!event.repeat) push(commands[event.code]);
+			// The arrows look around only while the game has the keyboard. In the Lab they move between its controls.
+			const lab = event.code.startsWith('Arrow') && event.target !== canvas && event.target !== frame
+				&& event.target !== document.body;
 
-			event.preventDefault();
+			// A key pressed and let go between two frames still reaches the game as a tap.
+			if(!lab && !keys[event.code]) taps.push(event.code);
+
+			if(!lab) keys[event.code] = true;
+
+			if(event.code === 'Escape' && !event.repeat) push('menu');
+
+			// Arrows only stop the page from scrolling while the game itself has the keyboard.
+			if(GAME_KEYS.test(event.code) || (event.code.startsWith('Arrow') && event.target === canvas))
+				event.preventDefault();
 		}
-
-		if(event.code === 'KeyH' && !event.repeat && !latest?.screenshotView) slideLab(!labShown());
 	}, {signal});
 
 	globalThis.addEventListener('keyup', event => { delete keys[event.code]; }, {signal});
 
-	const clearInput = () => { keys = {}; dragging = null; lastPointer = null; look = [0,0]; };
+	const clearInput = () => { keys = {}; taps = []; dragging = null; lastPointer = null; look = [0,0]; };
 
 	globalThis.addEventListener('blur', clearInput, {signal});
 	document.addEventListener('visibilitychange', () => { if(document.hidden) clearInput(); }, {signal});
@@ -1720,16 +1702,13 @@ export function activate({module, canvas, session, services})
 	instrumentResize.observe(frame);
 	signal.addEventListener('abort', () => instrumentResize.disconnect(), {once: true});
 
-	let previousViewport, previousKeys = '', previousPad = '', padButtons = new Set(), viewChord = false;
-	let previousMenuPad = '';
-	let backShortcut = false, musicShoulders = 0;
+	let previousViewport, previousRaw = '', previousMenuPad = '', startHeld = false;
 
 	const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 	motionPreference.addEventListener('change', () => { previousViewport = undefined; }, {signal});
 
 	shell.bridge('terrainInput', () => {
 		const viewport = view.viewport();
-		const held = Object.keys(keys).filter(key => keys[key]).join(',');
 		// Browsers stop updating gamepads in a background page, so a stick held at blur must not stay held.
 		const gamepad = document.hidden || !document.hasFocus() ? null : readGamepads();
 
@@ -1737,61 +1716,20 @@ export function activate({module, canvas, session, services})
 
 		const buttons = gamepad?.buttons ?? new Set();
 
-		if(buttons.has(8) && !padButtons.has(8)) backShortcut = false;
+		// Start always opens the pause menu. Every other key and button reaches the game's bindings as it is.
+		if(buttons.has(9) && !startHeld) push('menu');
 
-		for(const [index, command] of PAD_COMMANDS)
-		{
-			if(!buttons.has(index) || padButtons.has(index)) continue;
+		startHeld = buttons.has(9);
 
-			if(buttons.has(8) && (index === 13 || index === 3))
-			{
-				push(index === 13 ? 'fly' : 'race-reset');
-				backShortcut = true;
-			}
-			else push(command);
-		}
+		const raw = {
+			keys: Object.keys(keys).filter(key => keys[key])
+			, taps
+			, pad: {axes: (gamepad?.axes ?? []).map(value => Math.round(value * 1000) / 1000), buttons: [...buttons]}
+		};
 
-		let heldMask = PAD_HELD.reduce((mask, [index, bit]) => buttons.has(index) ? mask | bit : mask, 0);
-		const shoulders = heldMask & (LEFT_SHOULDER | RIGHT_SHOULDER);
-		// After a skip, the shoulder belongs to music until its own release, even if Back comes up first.
-		musicShoulders &= shoulders;
+		const rawKey = JSON.stringify([raw.keys, raw.pad]);
 
-		if(buttons.has(8) && shoulders)
-		{
-			const pressed = padButtons.has(8) ? shoulders & ~musicShoulders : shoulders;
-
-			if(pressed === LEFT_SHOULDER) skipTrack(music.previous);
-
-			if(pressed === RIGHT_SHOULDER) skipTrack(music.next);
-
-			musicShoulders = shoulders;
-			backShortcut = true;
-		}
-
-		heldMask &= ~musicShoulders;
-
-		if(gamepad && !buttons.has(8) && padButtons.has(8) && !backShortcut) push('jet-controls');
-
-		// Y+B changes perspective once, including when the second button arrives a poll later.
-		// Keep its throttle buttons released until both are up again.
-		if(!buttons.has(1) && !buttons.has(3)) viewChord = false;
-
-		if(!buttons.has(8) && buttons.has(1) && buttons.has(3) && !viewChord)
-		{
-			push('jet-view');
-			viewChord = true;
-		}
-
-		padButtons = buttons;
-		const pad = gamepad
-			? [...gamepad.axes.map(value => Math.round(value * 1000) / 1000)
-				, viewChord || buttons.has(8) ? heldMask & ~SPEED_BUTTONS : heldMask
-			]
-			: [0,0,0,0,0,0,0];
-
-		const padKey = pad.join(',');
-
-		// The pause menu reads the pad from here too.
+		// The pause menu reads the pad from here too, by its physical buttons, as SDL does.
 		// The D-pad or left stick moves, A chooses, B goes back and Start leaves.
 		const [x, y] = gamepad?.axes ?? [0, 0];
 		const up = buttons.has(12) || y < -.5, down = buttons.has(13) || y > .5;
@@ -1804,22 +1742,22 @@ export function activate({module, canvas, session, services})
 			, buttons.has(0)
 			, buttons.has(1)
 			, buttons.has(9)
-			, Boolean(musicShoulders & LEFT_SHOULDER)
-			, Boolean(musicShoulders & RIGHT_SHOULDER)
 		].map(Number);
 
 		const menuPadKey = menuPad.join(',');
-		const padsSame = padKey === previousPad && menuPadKey === previousMenuPad;
+		const padsSame = rawKey === previousRaw && !taps.length && menuPadKey === previousMenuPad;
 
 		const racing = module.terrainRaceInput?.();
 
-		if(!racing && viewport === previousViewport && hudInset === previousHudInset && held === previousKeys
+		if(!racing && viewport === previousViewport && hudInset === previousHudInset
 			&& padsSame && !actions.length && !editLab
 			&& !planner.hasRequest() && pendingDraft === null && surveyRequest === null && !clicks.length && !look[0]
 				&& !look[1] && !Object.keys(values).length
 		) return '';
 
-		const packet = {keys,values,actions,clicks,look,...racing};
+		const packet = {values,actions,clicks,look,...racing};
+
+		if(rawKey !== previousRaw || taps.length) packet.raw = raw;
 
 		if(editLab)
 		{
@@ -1858,13 +1796,11 @@ export function activate({module, canvas, session, services})
 			packet.reducedMotion = motionPreference.matches;
 		}
 
-		if(padKey !== previousPad) packet.pad = pad.some(value => value !== 0) ? pad : [];
-
 		if(menuPadKey !== previousMenuPad) packet.menuPad = menuPad;
 
-		previousPad = padKey;
+		previousRaw = rawKey;
 		previousMenuPad = menuPadKey;
-		previousKeys = held;
+		taps = [];
 		previousViewport = viewport;
 		values = {};
 		actions = [];
@@ -1883,6 +1819,48 @@ export function activate({module, canvas, session, services})
 
 	// The Lab and the in-engine pause menu share the browser's fullscreen state.
 	shell.bridge('terrainPage', command => {
+		// The game keeps its key and button bindings here, and asks for the Lab and the music by their bound controls.
+		if(command === 'bindings-load')
+		{
+			try
+			{
+				return localStorage.getItem(BINDINGS_PREFERENCE) ?? '';
+			}
+			catch
+			{
+				return '';
+			}
+		}
+
+		if(command.startsWith('bindings-save:'))
+		{
+			// A private window may refuse to store them; the bindings still hold for this visit.
+			try
+			{
+				localStorage.setItem(BINDINGS_PREFERENCE, command.slice(14));
+			}
+			catch
+			{
+				return;
+			}
+
+			return;
+		}
+
+		if(command === 'lab-slide')
+		{
+			if(!latest?.screenshotView) slideLab(!labShown());
+
+			return;
+		}
+
+		if(command === 'music-previous' || command === 'music-next')
+		{
+			skipTrack(command === 'music-next' ? music.next : music.previous);
+
+			return;
+		}
+
 		if(command === 'fullscreen-state')
 		{
 			if(fullscreen.active) return 'On';
@@ -2885,25 +2863,6 @@ const STATUS_BOX_PREFERENCE = 'terrain-sandbox.status-box';
 const CAR_PREFERENCE = 'terrain-sandbox.car';
 const HEADLIGHTS = ['auto', 'on', 'off'];
 
-/** Gamepad buttons in the standard layout that issue a command when pressed. */
-const PAD_COMMANDS = new Map([
-	[9, 'menu'], [12, 'pad-up'], [14, 'car'], [15, 'craft']
-	, [13, 'pad-down']
-	, [3, 'pad-y']
-	, [2, 'pad-x']
-	, [0, 'jet-launch']
-	, [10, 'vehicle-wide-map']
-	, [11, 'pad-rs']
-]);
-
-const LEFT_SHOULDER = 16, RIGHT_SHOULDER = 32;
-
-/** Gamepad buttons PHP reads while held: A, B, X, Y, LB, RB and the two stick clicks, with their bits in the packet. */
-const PAD_HELD = [[0, 1], [1, 2], [2, 4], [3, 8], [4, LEFT_SHOULDER], [5, RIGHT_SHOULDER], [10, 64], [11, 128]];
-
-/** Y and B share speed control with the view chord in flight. */
-const SPEED_BUTTONS = 8 | 2;
-
 /**
  * Remove a radial dead zone from a stick and rescale the rest to reach full travel.
  * @param {number} x Raw horizontal value, -1 to 1.
@@ -2995,6 +2954,8 @@ function readout(value, step)
 
 /** Local storage key for the panel tab shown last. */
 const TAB_PREFERENCE = 'terrain-sandbox.tab';
+/** The player's key and button bindings, as the game's SandboxBindings saves them. */
+const BINDINGS_PREFERENCE = 'terrain-sandbox.bindings';
 const LAB_OPEN_PREFERENCE = 'terrain-sandbox.lab-open';
 const LAB_WIDTH_PREFERENCE = 'terrain-sandbox.lab-width';
 

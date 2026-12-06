@@ -154,6 +154,8 @@ $prepareThunder = vrzno_env('terrainThunderPrepare');
 $pauseMenu = new SandboxMenu(vrzno_env('terrainAudioGet'), vrzno_env('terrainAudioSet'), vrzno_env('terrainPage'));
 // The front menu covers the game when the page asks for it. The pause menu's Main menu row returns to it.
 $frontMenu = new FrontMenu(vrzno_env('terrainPage'), $carModels);
+// The hints name any key or button the player has rebound.
+$session->hintNames = $pauseMenu->hintNames();
 if((vrzno_env('terrainPage'))('front-menu'))
 {
 	$frontMenu->open($session);
@@ -360,10 +362,15 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	$wasSearching = $session->findingCarSite();
 	$wasFindingCircuit = $session->findingCircuit();
 	$previousRoadPoints = count($session->road);
-	$keysChanged = isset($input['keys']) && $heldKeys !== $input['keys'];
-	if($keysChanged) $heldKeys = $input['keys'];
-	// The page sends the pad only when it changes; a pad at rest arrives as an empty list.
-	if(isset($input['pad'])) $heldPad = is_array($input['pad']) && array_filter($input['pad']) ? $input['pad'] : [];
+	// The page sends the keys and pad buttons held, as they are. The player's bindings say what they mean, and give the
+	// session the keys, pad and commands it has always read. While a menu is open they only count presses up.
+	$pauseMenu->bindings->feed($input['raw'] ?? null);
+	$played = $pauseMenu->bindings->step(!$pauseMenu->menu->isOpen && !$frontMenu->shown);
+	$keysChanged = $heldKeys !== $played['keys'];
+	$heldKeys = $played['keys'];
+	$heldPad = array_filter($played['pad']) ? $played['pad'] : [];
+	foreach($played['actions'] as $command) $input['actions'][] = $command;
+	$pauseMenu->request($played['page']);
 	// The page sends the pause menu's pad buttons only when they change.
 	if(isset($input['reducedMotion'])) $reducedMotion = (bool)$input['reducedMotion'];
 	if(isset($input['menuPad']) && is_array($input['menuPad'])) $menuPad = $input['menuPad'];
@@ -402,7 +409,10 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	}
 	$menuShown = $pauseMenu->menu->isOpen;
 	// A quick tap can deliver its SDL events together. Process menu navigation from the next frame.
-	if($menuOpen && $pauseMenu->update($engine, $session, $frameSeconds, $menuPad)) $dirty = $statusPending = true;
+	// A shoulder that Back took for the music does not also page the menu.
+	$shoulders = [7 => (int)(bool)($pauseMenu->bindings->musicShoulders & TerrainSandbox\Session::PAD_LB),
+		8 => (int)(bool)($pauseMenu->bindings->musicShoulders & TerrainSandbox\Session::PAD_RB)];
+	if($menuOpen && $pauseMenu->update($engine, $session, $frameSeconds, array_replace($menuPad, $shoulders))) $dirty = $statusPending = true;
 	if($menuShown && !$pauseMenu->menu->isOpen) $urgentStatus = true;
 	// Choices made in the menu reach the session as the page's would, through its checks.
 	if(($chosen = $pauseMenu->takePending()) !== [])

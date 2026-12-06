@@ -22,10 +22,38 @@ final class ControlHints
 	 * @param string $handling The F5's novice or expert handling.
 	 * @param bool $balloons Whether there are balloons to cycle through.
 	 * @param bool $roadRecovery Whether a car can return to a highway or race course.
+	 * @param array<string,string> $names What now plays a role whose usual key or button an entry draws, by that
+	 * symbol, from SandboxBindings::hintNames().
 	 * @return list<string> Entries, each a button or key followed by its action.
 	 */
 	public static function entries(string $mode, string $theme, string $handling = 'novice', bool $balloons = false,
-		bool $roadRecovery = false): array
+		bool $roadRecovery = false, array $names = []): array
+	{
+		$entries = self::usual($mode, $theme, $handling, $balloons, $roadRecovery);
+
+		if(!$names) return $entries;
+
+		// Only the keys and buttons at the front of an entry name controls; the words after them say what they do.
+		return array_map(static function(string $entry) use ($names): string {
+			$words = explode(' ', $entry);
+
+			for($i = 0; $i < count($words) - 1 && (preg_match('/^\X$/u', $words[$i]) || $words[$i] === 'Right-drag'); $i++)
+				$words[$i] = $names[$words[$i]] ?? $words[$i];
+
+			return implode(' ', $words);
+		}, $entries);
+	}
+
+	/**
+	 * List the controls for a mode with the usual keys and buttons.
+	 * @param string $mode fly, car, craft or jet.
+	 * @param string $theme One of THEMES.
+	 * @param string $handling The F5's novice or expert handling.
+	 * @param bool $balloons Whether there are balloons to cycle through.
+	 * @param bool $roadRecovery Whether a car can return to a highway or race course.
+	 * @return list<string> Entries, each a button or key followed by its action.
+	 */
+	private static function usual(string $mode, string $theme, string $handling, bool $balloons, bool $roadRecovery): array
 	{
 		if($theme === 'touch')
 		return match($mode)
@@ -44,7 +72,7 @@ final class ControlHints
 				: ['⬲ Fly', '❹ ❺ Down, up', '❷ Fast', 'Right-drag Look'],
 			'car' => $pad
 				? ['❼ Accelerate', '❻ Brake, reverse', '⬲ Steer', '⓿ Handbrake', '❹ Nitrous', '❷ Lights', ...($roadRecovery ? ['⓫ Return to road'] : []), '❽ ↓ Fly']
-				: ['🡩 Accelerate', '🡫 Brake, reverse', '🡨 🡪 Steer', '⓿ Handbrake', '❷ Nitrous', 'L Lights', 'F Fly'],
+				: ['🡩 Accelerate', '🡫 Brake, reverse', '🡨 🡪 Steer', '⓿ Handbrake', '❷ Nitrous', 'L Lights', ...($roadRecovery ? ['K Return to road'] : []), 'F Fly'],
 			'craft' => $pad
 				? ['❼ Throttle', '❻ Reverse', '⬲ Steer', '↓ Fly']
 				: ['🡩 Throttle', '🡫 Reverse', '🡨 🡪 Steer', 'F Fly'],
