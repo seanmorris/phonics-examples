@@ -367,17 +367,6 @@ void main()
 		albedo=mix(albedo*(1.-.45*wet),vec3(.82,.88,.93),snow);
 		markingGlow*=1.-snow;
 	}
-	if(uBlowing.x+uBlowing.y>0. && road>0. && uCraft<.5 && vWorld.y>uWaterLevel) {
-		// Snow blows where snow lies, and sand where the ground is bare and dry. They are drawn where they cross
-		// pavement, which is the only ground they stand out against, and they do not cling to a steep face.
-		float snowy=smoothstep(.02,.3,uGroundCover.y);
-		float blowing=mix(uBlowing.y*(1.-wet),uBlowing.x,snowy)*smoothstep(.5,.8,n.y);
-		if(blowing>.001) {
-			float grains=terrainBlowing(vWorld,normalize(-vRelative),n,footprint,blowing,clamp(road,0.,1.));
-			albedo=mix(albedo,mix(uBlowingColor.rgb,vec3(.82,.88,.93),snowy),grains);
-			markingGlow*=1.-grains;
-		}
-	}
 	#endif
 	// Approximate diffuse sky fill follows solar irradiance and fades through twilight.
 	float illumination = uSunIntensity / 20.0 * smoothstep(-0.1,0.05,uSunDirection.y);
@@ -411,6 +400,23 @@ void main()
 		float shallow=.02+.98*pow(1.-max(0.,dot(toEye,halfway)),5.);
 		float streak=mirror*shallow*mix(.04,1.,clamp(road,0.,1.));
 		lit+=wet*(1.-uGroundCover.y)*(sheen+direct*shadow*facing*streak);
+	}
+	#endif
+	#ifdef TERRAIN_WEATHER
+	if(uBlowing.x+uBlowing.y>0. && uCraft<.5 && vWorld.y>uWaterLevel) {
+		// Snow blows where snow lies, and sand where the ground is bare and dry. The layer lies over all open
+		// ground, a little thinner off the road where rough ground breaks it up, and does not cling to a steep
+		// face.
+		float snowy=smoothstep(.02,.3,uGroundCover.y);
+		float blowing=mix(uBlowing.y*(1.-wet),uBlowing.x,snowy)*smoothstep(.5,.8,n.y);
+		if(blowing>.001) {
+			vec3 toEye=normalize(-vRelative);
+			float layer=terrainBlowing(vWorld,toEye,n,blowing)*(.6+.4*clamp(road,0.,1.));
+			// Grains in the air are lit from every side: by the whole sky, and by the sun whichever way the ground
+			// under them faces, brightest where the eye looks toward the sun through them.
+			vec3 grains=mix(uBlowingColor.rgb,vec3(.82,.88,.93),snowy);
+			lit=mix(lit,grains*(ambient+direct*shadow*(.5+.7*pow(max(dot(-toEye,uSunDirection),0.),4.))),layer);
+		}
 	}
 	#endif
 	lit += terrainNightMaterial(albedo, mix(lightingNormal,n,painted), uNightAmbient);

@@ -42,6 +42,8 @@ final class WeatherRenderer
 	private array $blow = [0., 0., 0., 0.];
 	/** The wind's direction, turbulence and eddy width, and the sand's color with a 10-second clock. */
 	private array $blowWind = [0., -1., 1., 1.], $blowColor = [0., 0., 0., 0.];
+	/** How far two slow changes in the wind's eddies have run, each from 0 to 1. */
+	private array $blowClock = [0., 0.];
 	/** Whether the scene is drawn at economical detail, where blown snow and sand are left out. */
 	public bool $economical = false;
 	/** Strikes begun in the last two slots, the controls and square they were listed for, and where each landed. */
@@ -165,17 +167,15 @@ final class WeatherRenderer
 			glActiveTexture(GL_TEXTURE0 + 15);
 			glBindTexture(GL_TEXTURE_2D, $this->texture[0]);
 
-			glTexImage2D(
-				GL_TEXTURE_2D
-				, 0
-				, GL_R8
-				, 128
-				, 128
-				, 0
-				, GL_RED
-				, GL_UNSIGNED_BYTE
-				, file_get_contents(dirname(__DIR__) . '/textures/cloud-noise.r8')
-			);
+			// Two pictures in one texture, so the ground's shader needs no further one: the cloud's smooth noise in
+			// red, and the ragged noise blown sand and snow are drawn from in green.
+			$cloud = file_get_contents(dirname(__DIR__) . '/textures/cloud-noise.r8');
+			$blown = file_get_contents(dirname(__DIR__) . '/textures/blowing-noise.r8');
+			$both = '';
+
+			for($i = 0; $i < 128 * 128; $i++) $both .= $cloud[$i] . $blown[$i];
+
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, 128, 128, 0, GL_RG, GL_UNSIGNED_BYTE, $both);
 
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -592,8 +592,8 @@ final class WeatherRenderer
 	{
 		$c = $this->controls;
 		$t = max(0., min(1., ($c['wind'] - 8.) / 17.));
-		$gust = max(0., min(1., (.5 + .28 * sin(.21 * $time) + .22 * sin(.083 * $time + 1.3) - .34) / .32));
-		$strength = $t * $t * (3. - 2. * $t) * (.25 + .75 * $gust * $gust * (3. - 2. * $gust));
+		// The wind's strength alone. Its gusts are patches that cross the land, which the shader lays out.
+		$strength = $t * $t * (3. - 2. * $t);
 		$snow = $this->ground[1] > 0. ? $c['blowSnow'] / 100. * $strength : 0.;
 		$sand = $c['blowSand'] / 100. * $strength;
 		$this->blow = [$snow, $sand, 0., $c['blowHeight']];
@@ -612,8 +612,10 @@ final class WeatherRenderer
 			(($color >> 16) / 255.) ** 2.2
 			, (($color >> 8 & 255) / 255.) ** 2.2
 			, (($color & 255) / 255.) ** 2.2
-			, fmod($time, 10.)
+			, 0.
 		];
+		// The eddies that push the streamers about change slowly, each at its own pace, and come round again.
+		$this->blowClock = [fmod(.031 * $time, 1.), fmod(.047 * $time, 1.)];
 	}
 
 	/**
@@ -654,6 +656,7 @@ final class WeatherRenderer
 			glUniform4f($p->location('uBlowing'), ...$this->blow);
 			glUniform4f($p->location('uBlowingWind'), ...$this->blowWind);
 			glUniform4f($p->location('uBlowingColor'), ...$this->blowColor);
+			glUniform2f($p->location('uBlowingClock'), ...$this->blowClock);
 		}
 		else
 		glUniform4f($p->location('uBlowing'), 0., 0., 0., 0.);

@@ -136,6 +136,7 @@
     "shaders/water.frag",
     "shaders/water.vert",
     "shaders/weather.glsl",
+    "textures/blowing-noise.r8",
     "textures/cloud-noise.r8",
     "textures/moon-license.txt",
     "textures/moon.rg8",
