@@ -615,6 +615,9 @@ test('minimap markers keep their paint and white outlines in both map shapes', a
 		const ctx = document.querySelector('.terrain-flight-map').getContext('2d');
 		const result = [];
 
+		// The opening Lab can briefly squeeze a circular map to one pixel before the viewport settles.
+		module.drawTerrainMap({vehicle: 'car', map: {size: 1, span: 200, position: [0,0], bearing: 0, circular: true, markers: []}});
+
 		for(const circular of [true, false])
 		{
 			module.drawTerrainMap({

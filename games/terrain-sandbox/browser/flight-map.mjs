@@ -182,7 +182,7 @@ export function activate({module, canvas, session})
 		if(circular)
 		{
 			ctx.beginPath();
-			ctx.arc(mid, mid, mid-1.5, 0, 2*Math.PI);
+			ctx.arc(mid, mid, Math.max(0, mid-1.5), 0, 2*Math.PI);
 			ctx.lineWidth = 3;
 			ctx.strokeStyle = '#26372f';
 			ctx.stroke();
