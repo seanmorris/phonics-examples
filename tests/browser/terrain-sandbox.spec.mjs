@@ -1597,7 +1597,8 @@ test('tight road bends and checkpoint banners return the headlight beam at night
 	expect(errors).toEqual([]);
 });
 
-test('a narrow headlight beam crosses the interior and diagonal of a journey sign', async({page}) => {
+async function journeySignCanvas(page, width, height)
+{
 	const roads = new URL('../../games/terrain-sandbox/assets/roads/', import.meta.url);
 
 	const [vertex, fragment, reflection] = await Promise.all(
@@ -1606,8 +1607,8 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 		)
 	);
 
-	const samples = await page.evaluate(({vertex, fragment}) => {
-		const gl = new OffscreenCanvas(64, 64).getContext('webgl2', {antialias: false});
+	return page.evaluateHandle(({vertex, fragment, width, height}) => {
+		const gl = new OffscreenCanvas(width, height).getContext('webgl2', {antialias: false});
 		const program = gl.createProgram();
 
 		for(const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]])
@@ -1627,7 +1628,13 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 
 		gl.useProgram(program);
 
-		const loc = name => gl.getUniformLocation(program, name);
+		return {gl, loc: name => gl.getUniformLocation(program, name)};
+	}, {vertex, fragment: fragment.replace('// RETROREFLECTION', reflection), width, height});
+}
+
+test('a narrow headlight beam crosses the interior and diagonal of a journey sign', async({page}) => {
+	const surface = await journeySignCanvas(page, 64, 64);
+	const samples = await surface.evaluate(({gl, loc}) => {
 		// A ten-meter printed face fills the viewport. Both triangles have all three vertices outside the beam.
 		gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
 		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-5,-5,0, 5,-5,0, -5,5,0, 5,5,0]), gl.STATIC_DRAW);
@@ -1681,7 +1688,7 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 		};
 
 		return {dark, lit, colors, steered, flashed: struck(-600, 1), behind: struck(600, 1), spent: struck(-600, 0)};
-	}, {vertex, fragment: fragment.replace('// RETROREFLECTION', reflection)});
+	});
 
 	const green = samples.lit.map(rgb => rgb[1]);
 	expect(green[0]).toBe(samples.dark[0][1]);
@@ -1704,6 +1711,76 @@ test('a narrow headlight beam crosses the interior and diagonal of a journey sig
 
 	expect(samples.behind).toEqual(samples.dark);
 	expect(samples.spent).toEqual(samples.dark);
+});
+
+test('printing mileage preserves the tops of the journey sign captions', async({page}) => {
+	const roads = new URL('../../games/terrain-sandbox/assets/roads/', import.meta.url);
+	const meta = JSON.parse(await fs.readFile(new URL('journey-signs.json', roads), 'utf8'));
+	const packed = await fs.readFile(new URL('journey-signs.mesh.bin.gz', roads));
+	const mesh = gunzipSync(packed);
+	const indexStart = 16 + 28 * mesh.readUInt32LE(0);
+	const atlasStart = indexStart + 2 * mesh.readUInt32LE(4);
+	const atlasSize = [mesh.readUInt32LE(8), mesh.readUInt32LE(12)];
+	const surface = await journeySignCanvas(page, 500, 226);
+
+	await surface.evaluate(async ({gl, loc}, {packed, atlasStart, atlasSize, meta}) => {
+		const bytes = Uint8Array.from(atob(packed), c => c.charCodeAt(0));
+		const data = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+		gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, ...atlasSize, 0, gl.RGBA, gl.UNSIGNED_BYTE,
+			new Uint8Array(data, atlasStart));
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+		gl.generateMipmap(gl.TEXTURE_2D);
+		gl.uniform2f(loc('tangent'), 0, 1);
+		gl.uniform2f(loc('panelFit'), 1, 0);
+		gl.uniform3f(loc('eye'), 0, 0, -15);
+		gl.uniform3f(loc('sun'), 0, 0, -1);
+		gl.uniform1f(loc('day'), 1);
+		gl.uniform4f(loc('textV'), meta.glyphV, meta.glyphHeight, meta.greenScale, meta.panelBottom);
+		const {span, top} = meta.mounts.mile, height = top-meta.panelBottom;
+		gl.uniformMatrix4fv(loc('vp'), false, [-2/span,0,0,0, 0,2/height,0,0, 0,0,0,0, 0,-(top+meta.panelBottom)/height,0,1]);
+		gl.vertexAttrib3f(1, 0, 0, -1);
+		gl.vertexAttrib2f(4, 0, 10/255);
+		gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+		gl.enableVertexAttribArray(0);
+		gl.enableVertexAttribArray(2);
+		gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+		gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 20, 12);
+	}, {packed: packed.toString('base64'), atlasStart, atlasSize, meta});
+
+	for(const caption of ['finishLine', 'junction', 'stage'])
+	{
+		const [start, count] = meta.ranges[caption], face = [];
+		for(let i = start; i < start+count; i++) {
+			const v = 16 + 28*mesh.readUInt16LE(indexStart+2*i);
+			if(mesh[v+27] === 10) face.push(mesh.readFloatLE(v), mesh.readFloatLE(v+4), mesh.readFloatLE(v+8),
+				mesh.readUInt16LE(v+18)/65535, mesh.readUInt16LE(v+20)/65535);
+		}
+		expect(face.length).toBe(6*5);
+
+		const counts = await surface.evaluate(({gl, loc}, {face, meta}) => {
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(face), gl.STATIC_DRAW);
+			const draw = slot => {
+				gl.uniform4fv(loc('textSlots[0]'), slot);
+				gl.drawArrays(gl.TRIANGLES, 0, 6);
+				const pixels = new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);
+				gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+				return pixels;
+			};
+			const plain = draw([0,0,0,0]);
+			const [u, w] = meta.glyphs.MILES;
+			const printed = draw([1, w*.0238, (u+.5)/meta.atlasWidth, (w-1)/meta.atlasWidth]);
+			let erased = 0, added = 0;
+			for(let i = 0; i < plain.length; i += 4) {
+				if(printed[i]+2 < plain[i]) erased++;
+				if(printed[i] > plain[i]+100) added++;
+			}
+			return {erased, added};
+		}, {face, meta});
+
+		expect(counts.added, caption).toBeGreaterThan(500);
+		expect(counts.erased, caption).toBe(0);
+	}
 });
 
 async function observeCheckpointDraws(page, watchClock = false)

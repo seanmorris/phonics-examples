@@ -28,7 +28,8 @@ vec4 mileageInk(vec4 panel) {
 		if(lettering.x<slot.x || lettering.x>slot.x+slot.y) continue;
 		vec2 scale=vec2(slot.w/slot.y,textV.y);
 		vec2 coord=vec2(slot.z,textV.x)+(pixel-vec2(slot.x,0.))*scale;
-		return textureGrad(artwork,coord,dx*scale,dy*scale);
+		vec4 glyph=textureGrad(artwork,coord,dx*scale,dy*scale);
+		return glyph+panel*(1.-glyph.a);
 	}
 	return panel;
 }

@@ -43,12 +43,7 @@ const wrongWay=paste(render(await read('wrong-way-sign.svg'),256),764,536);
 
 let cursor=240;
 const glyphY=548, glyphHeight=64;
-// Precompose the variable row on the sign's own green. Minified strokes then keep the
-// same fractional pixel coverage as the two fixed captions, even in the distance.
-const green=atlas.subarray(4*(18*width+220),4*(18*width+220)+3);
-const backing=Buffer.from([...green,255]);
-for(let y=glyphY-8;y<glyphY+glyphHeight+8;y++)
-	atlas.fill(backing,4*(y*width+232),4*(y*width+wrongWay[0]-6));
+// Keep the glyphs on transparent stock so their margins leave the printed caption visible.
 for(const value of [...'0123456789.','MILE','MILES']) {
 	const image=render('<svg xmlns="http://www.w3.org/2000/svg" width="170" height="64"><text x="3" y="48" font-family="Highway Gothic" font-size="48" fill="#f9f9f9">'+value+'</text></svg>');
 	const pixels=image.pixels;
@@ -58,11 +53,7 @@ for(const value of [...'0123456789.','MILE','MILES']) {
 	if(r<l) throw Error('Missing Highway Gothic glyph '+value);
 	const w=r-l+3;
 	if(cursor+w>wrongWay[0]-6) throw Error('Mileage lettering exceeds its atlas strip');
-	for(let row=0;row<glyphHeight;row++) for(let col=0;col<w;col++) {
-		const a=pixels[4*(row*image.width+l-1+col)+3]/255;
-		const offset=4*((glyphY+row)*width+cursor+col);
-		for(let c=0;c<3;c++) atlas[offset+c]=Math.round(green[c]+a*(249-green[c]));
-	}
+	paste(image,cursor,glyphY,l-1,w);
 	glyphs[value]=[cursor,w]; cursor+=w+5;
 }
 
