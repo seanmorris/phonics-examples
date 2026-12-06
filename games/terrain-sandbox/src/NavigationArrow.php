@@ -92,6 +92,11 @@ GLSL);
 		$aim = $target['waypoint'] ?? $target;
 		$dx = $aim['x'] - $vehicle['x'];
 		$dz = $aim['z'] - $vehicle['z'];
+		// A vehicle already over an unmarked waypoint's line is done with it, though the target may name it for a
+		// moment longer: it moves on between steps, and between a demo's samples. Pointing back at it would flick the
+		// arrow around. A missed scored gate is still pointed back to.
+		if(isset($target['waypoint']) && $dx*sin($aim['yaw']) + $dz*cos($aim['yaw']) < 0.)
+			return $previous ?? M_PI - $aim['yaw'];
 		if($target['kind'] === 'checkpoint')
 		{
 			// Project the vehicle onto the opening segment. Beyond an end, aim at that end.
