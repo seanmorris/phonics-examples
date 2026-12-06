@@ -103,6 +103,13 @@ check($inputs===str_repeat(CircuitTrial::controls(1.,.5,false,false,false),60),'
 foreach(str_split($inputs,3) as $input) $replay->step($input);
 check($local->car->state()===$replay->car->state(),'A ghost reproduces the same tumble from the recorded stick.');
 check($replay->car->state()['rpm']>7900.,'The recorded accelerator spins the engine in a modern challenge.');
+foreach(['56192ab220ff3498f6ab28421bb80491224d92e913d7031ec80ee2e5728c0436',
+	'5231d905ef579c13ca220ab536a5732db61f0ef16c80bd4671b2cd4ba9784493'] as $gyroBuild) {
+	$previousTrial=$remote->prepareTrial(array_replace($spec,['simulator'=>$gyroBuild]));
+	$previousTrial->car->resume($pose,$motion,$remote->landscape,$remote->water->level());
+	foreach(str_split($inputs,3) as $input) $previousTrial->step($input);
+	check($previousTrial->car->state()===$replay->car->state(),'Earlier gyro challenges retain their tumble model.');
+}
 $older=array_replace($spec,['simulator'=>$prior]);
 $legacy=$remote->prepareTrial($older);
 $legacy->car->resume($pose,$motion,$remote->landscape,$remote->water->level());

@@ -28,7 +28,7 @@
     "lineHeight": 150,
     "base": 114,
     "scaleW": 2048,
-    "scaleH": 1024,
+    "scaleH": 2048,
     "pages": 1,
     "packed": 0,
     "alphaChnl": 0,
@@ -58,6 +58,18 @@
       "xoffset": 0,
       "yoffset": 17,
       "xadvance": 41,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 34,
+      "x": 4,
+      "y": 1028,
+      "width": 71,
+      "height": 40,
+      "xoffset": 32,
+      "yoffset": 17,
+      "xadvance": 70,
       "page": 0,
       "chnl": 15
     },
@@ -110,6 +122,18 @@
       "chnl": 15
     },
     {
+      "id": 39,
+      "x": 83,
+      "y": 1028,
+      "width": 41,
+      "height": 40,
+      "xoffset": 32,
+      "yoffset": 17,
+      "xadvance": 40,
+      "page": 0,
+      "chnl": 15
+    },
+    {
       "id": 40,
       "x": 1204,
       "y": 852,
@@ -158,6 +182,18 @@
       "chnl": 15
     },
     {
+      "id": 44,
+      "x": 132,
+      "y": 1028,
+      "width": 48,
+      "height": 44,
+      "xoffset": -5,
+      "yoffset": 91,
+      "xadvance": 41,
+      "page": 0,
+      "chnl": 15
+    },
+    {
       "id": 45,
       "x": 1636,
       "y": 910,
@@ -166,6 +202,30 @@
       "xoffset": 14,
       "yoffset": 69,
       "xadvance": 66,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 46,
+      "x": 188,
+      "y": 1028,
+      "width": 38,
+      "height": 30,
+      "xoffset": 5,
+      "yoffset": 91,
+      "xadvance": 41,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 47,
+      "x": 234,
+      "y": 1028,
+      "width": 120,
+      "height": 110,
+      "xoffset": 3,
+      "yoffset": 14,
+      "xadvance": 79,
       "page": 0,
       "chnl": 15
     },
@@ -290,6 +350,42 @@
       "chnl": 15
     },
     {
+      "id": 58,
+      "x": 362,
+      "y": 1028,
+      "width": 60,
+      "height": 81,
+      "xoffset": 5,
+      "yoffset": 40,
+      "xadvance": 41,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 59,
+      "x": 430,
+      "y": 1028,
+      "width": 70,
+      "height": 95,
+      "xoffset": -5,
+      "yoffset": 40,
+      "xadvance": 41,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 60,
+      "x": 508,
+      "y": 1028,
+      "width": 88,
+      "height": 86,
+      "xoffset": 18,
+      "yoffset": 29,
+      "xadvance": 89,
+      "page": 0,
+      "chnl": 15
+    },
+    {
       "id": 61,
       "x": 1902,
       "y": 889,
@@ -298,6 +394,30 @@
       "xoffset": 11,
       "yoffset": 48,
       "xadvance": 88,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 62,
+      "x": 604,
+      "y": 1028,
+      "width": 88,
+      "height": 86,
+      "xoffset": 6,
+      "yoffset": 29,
+      "xadvance": 89,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 63,
+      "x": 700,
+      "y": 1028,
+      "width": 92,
+      "height": 104,
+      "xoffset": 24,
+      "yoffset": 17,
+      "xadvance": 89,
       "page": 0,
       "chnl": 15
     },
@@ -626,6 +746,42 @@
       "chnl": 15
     },
     {
+      "id": 91,
+      "x": 800,
+      "y": 1028,
+      "width": 95,
+      "height": 118,
+      "xoffset": 1,
+      "yoffset": 14,
+      "xadvance": 67,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 92,
+      "x": 903,
+      "y": 1028,
+      "width": 59,
+      "height": 110,
+      "xoffset": 48,
+      "yoffset": 14,
+      "xadvance": 113,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 93,
+      "x": 970,
+      "y": 1028,
+      "width": 95,
+      "height": 118,
+      "xoffset": -1,
+      "yoffset": 14,
+      "xadvance": 67,
+      "page": 0,
+      "chnl": 15
+    },
+    {
       "id": 94,
       "x": 781,
       "y": 858,
@@ -646,6 +802,18 @@
       "xoffset": -10,
       "yoffset": 120,
       "xadvance": 96,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 96,
+      "x": 1073,
+      "y": 1028,
+      "width": 28,
+      "height": 32,
+      "xoffset": 45,
+      "yoffset": 17,
+      "xadvance": 48,
       "page": 0,
       "chnl": 15
     },
@@ -958,6 +1126,54 @@
       "xoffset": -1,
       "yoffset": 44,
       "xadvance": 76,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 123,
+      "x": 1109,
+      "y": 1028,
+      "width": 79,
+      "height": 118,
+      "xoffset": 22,
+      "yoffset": 14,
+      "xadvance": 74,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 124,
+      "x": 1196,
+      "y": 1028,
+      "width": 40,
+      "height": 122,
+      "xoffset": 6,
+      "yoffset": 11,
+      "xadvance": 42,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 125,
+      "x": 1244,
+      "y": 1028,
+      "width": 80,
+      "height": 118,
+      "xoffset": -1,
+      "yoffset": 14,
+      "xadvance": 74,
+      "page": 0,
+      "chnl": 15
+    },
+    {
+      "id": 126,
+      "x": 1332,
+      "y": 1028,
+      "width": 76,
+      "height": 43,
+      "xoffset": 25,
+      "yoffset": 46,
+      "xadvance": 88,
       "page": 0,
       "chnl": 15
     }

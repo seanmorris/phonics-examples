@@ -6,6 +6,7 @@ use Phonics\Asset\Resource;
 use Phonics\Engine;
 use Phonics\Render\BitmapFont;
 use Phonics\Tiled\Loader;
+use Phonics\Ui\BindingMenu;
 use Phonics\Ui\Menu;
 use Phonics\Ui\MenuInput;
 use Phonics\Ui\MenuRenderer;
@@ -21,6 +22,10 @@ final class SandboxMenu
 {
 	public const TITLE = 'PAUSED';
 	private const SCREENSHOT = 'Screenshot view';
+	/** Panel width at the renderer's largest scale: room for the longest description and the hint line in the menu face. */
+	public const WIDTH = 960;
+	/** The menu face, a BMFont the front menu's lettering also comes from. Its small size is drawn nearest one to one. */
+	private const FONT = 'cruisin-php-menu-small.json';
 	/** Headings for each mode's controls. */
 	private const MODES = ['fly' => 'Free flight', 'car' => 'Car', 'craft' => 'Watercraft', 'jet' => 'F5'];
 	/** Grass detail levels in the order the session numbers them. */
@@ -53,6 +58,11 @@ final class SandboxMenu
 	private $page;
 	/** Returns to the front menu, when the game was opened with one. */
 	public ?\Closure $mainMenu = null;
+	/** The player's keys and buttons, and the engine's pages that change them. */
+	public SandboxBindings $bindings;
+	private BindingMenu $bindingMenu;
+	/** The session the menu last opened over, which shows the bindings in its hints. */
+	private ?Session $session = null;
 
 	/**
 	 * Make a closed menu. Graphics are created on the first draw.
@@ -67,6 +77,64 @@ final class SandboxMenu
 		$this->page = $page;
 		$this->menu = new Menu([], self::TITLE);
 		$this->controls = new MenuInput;
+		$this->bindings = new SandboxBindings;
+		$this->bindings->load(self::text(($this->page)('bindings-load')));
+		$this->bindingMenu = new BindingMenu(
+			$this->bindings->bindings
+			, SandboxBindings::rows()
+			, $this->saveBindings(...)
+			, function(string $device): void {
+				$this->bindings->reset($device);
+				$this->saveBindings();
+			}
+			, SandboxBindings::allowed(...)
+			, pauseHint: 'Pause menu: Escape / Start'
+		);
+	}
+
+	/**
+	 * Read a page bridge's answer as text.
+	 * @param mixed $answer What the bridge returned.
+	 * @return ?string The text, or null for anything else.
+	 */
+	private static function text(mixed $answer): ?string
+	{
+		return is_string($answer) ? $answer : null;
+	}
+
+	/**
+	 * Keep the bindings in the page and show them in the session's hints.
+	 * @return void Sends them to the page's storage.
+	 */
+	private function saveBindings(): void
+	{
+		($this->page)('bindings-save:' . $this->bindings->save());
+
+		if($this->session !== null) $this->session->hintNames = $this->hintNames();
+	}
+
+	/**
+	 * Name what now plays each rebound control, for every input family's hints.
+	 * @return array<string,array<string,string>> SandboxBindings::hintNames() by input family.
+	 */
+	public function hintNames(): array
+	{
+		$names = [];
+
+		foreach(ControlHints::THEMES as $theme) if($theme !== 'touch') $names[$theme] = $this->bindings->hintNames($theme);
+
+		return $names;
+	}
+
+	/**
+	 * Pass the bindings' requests to the page: the Lab to slide and songs to skip.
+	 * @param list<string> $requests Page commands from SandboxBindings::step().
+	 * @return void Sends each one.
+	 */
+	public function request(array $requests): void
+	{
+		if($this->bindingMenu->capturing()) return;
+		foreach($requests as $request) ($this->page)($request);
 	}
 
 	/**
@@ -76,6 +144,8 @@ final class SandboxMenu
 	 */
 	public function open(Session $session): void
 	{
+		$this->session = $session;
+		$this->bindingMenu->theme = $session->inputTheme === 'touch' ? 'keyboard' : $session->inputTheme;
 		$this->menu->title = self::TITLE;
 		$this->menu->setItems($this->items($session));
 		// Every pause starts on Resume, whatever was chosen last time.
@@ -349,6 +419,31 @@ final class SandboxMenu
 	}
 
 	/**
+	 * The Controls page: what the controls do now, then the engine's pages that change the keyboard's and the
+	 * gamepad's.
+	 * @param Session $session The running sandbox.
+	 * @return array A row whose page lists the controls and opens the binding pages.
+	 */
+	private function controlsItem(Session $session): array
+	{
+		$item = $this->bindingMenu->item('Controls');
+		$pages = $item['children'];
+
+		/**
+		 * Put the list of controls first among the binding pages' rows, after the pages' hidden rows.
+		 * @return array<string,array> The Controls page's rows.
+		 */
+		$item['children'] = function() use ($pages, $session): array {
+			$rows = $pages();
+			$hidden = array_filter($rows, static fn(array $row): bool => !empty($row['hidden']));
+
+			return $hidden + ['list' => ['label' => 'Show controls', 'text' => $this->controlsPage($session)]] + $rows;
+		};
+
+		return $item;
+	}
+
+	/**
 	 * List the current mode's controls for the device in use, button art beside each action.
 	 * @param Session $session The running sandbox.
 	 * @return list<string|array> Text page blocks.
@@ -357,14 +452,17 @@ final class SandboxMenu
 	{
 		$theme = $session->inputTheme;
 		$blocks = [['heading' => self::MODES[$session->mode] ?? 'Controls']];
+		// Names of rebound keys and buttons, which may be words such as Home.
+		$bound = array_flip(explode(' ', implode(' ', $session->hintNames[$theme] ?? [])));
 
 		foreach($session->hint() as $entry)
 		{
-			// An entry leads with its buttons, each one character or a short gesture, then names the action.
+			// An entry leads with its buttons, each one character, a short gesture or a rebound key's name, then names
+			// the action.
 			$words = explode(' ', $entry);
 			$buttons = [];
 
-			while(count($words) > 1 && (preg_match('/^\X$/u', $words[0]) || $words[0] === 'Right-drag'))
+			while(count($words) > 1 && (preg_match('/^\X$/u', $words[0]) || $words[0] === 'Right-drag' || isset($bound[$words[0]])))
 				$buttons[] = array_shift($words);
 
 			$blocks[] = ['name' => implode(' ', $words), 'value' => implode(' ', $buttons)];
@@ -444,7 +542,7 @@ final class SandboxMenu
 
 		return [
 			'audio' => ['label' => 'Audio', 'children' => $this->audioItems()]
-			, 'controls' => ['label' => 'Controls', 'text' => $this->controlsPage($session)]
+			, 'controls' => $this->controlsItem($session)
 			, 'headlights' => [
 				'label' => 'Car headlights'
 				, 'input' => 'select'
@@ -562,6 +660,16 @@ final class SandboxMenu
 			// The entire canvas is the screenshot page's Back row, including on touchscreens.
 			$regions = [['id' => '@back', 'rect' => [0, 0, INF, INF]]];
 		}
+		// While a binding page waits for a key or button, that press belongs to it and not to the menu.
+		$this->bindingMenu->theme = $session->inputTheme === 'touch' ? 'keyboard' : $session->inputTheme;
+
+		if($this->bindingMenu->update($this->menu, $this->bindings->input, true))
+		{
+			$this->show($session);
+
+			return true;
+		}
+
 		$this->controls->update($this->menu, $this->withPad($frame['buttons'], $pad), $dt, $frame['events'], $regions);
 
 		if($this->finish($session))
@@ -647,20 +755,41 @@ final class SandboxMenu
 
 		if($this->renderer === null)
 		{
-			$this->renderer = new MenuRenderer(new BitmapFont(
-				new Loader
-				, Resource::framework('resources/font.tsj')
-				, [Resource::framework('resources/buttons.tsj')]
-			));
-			// Wide enough for the renderer's hint line, Move through Hold Reset, at its largest scale.
-			$this->renderer->style['width'] = 820;
+			$this->renderer = new MenuRenderer(self::font());
+			$this->renderer->style['width'] = self::WIDTH;
+			// The panel takes at most half the screen's height, and longer pages scroll.
+			$this->renderer->style['maxHeight'] = .5;
 		}
 
 		$this->renderer->font->theme = $theme === 'touch' ? 'keyboard' : $theme;
+
+		// A controller's binding page draws pad buttons, even right after the keyboard was used.
+		if(in_array($theme, ['keyboard', 'touch'], true))
+		foreach($this->menu->rows() as $row)
+		if(($row['bindingDevice'] ?? null) === \Phonics\Input\Source::CONTROLLER)
+		{
+			$this->renderer->font->theme = 'generic';
+			break;
+		}
 		glDisable(GL_DEPTH_TEST);
 		glEnable(GL_BLEND);
 		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		$this->renderer->render($this->menu, $width, $height, $this->time);
+	}
+
+	/**
+	 * The pause menu's lettering: the game's own menu face, its capitals as tall as the core font's, so its rows keep
+	 * their height. The core font draws the few characters the face lacks, and the controller buttons are the core's.
+	 * @return BitmapFont A font for MenuRenderer, and for measuring the menu's text.
+	 */
+	public static function font(): BitmapFont
+	{
+		return new BitmapFont(
+			new Loader
+			, dirname(__DIR__) . '/assets/fonts/' . self::FONT
+			, [Resource::framework('resources/buttons.tsj')]
+			, ['capHeight' => 12, 'fill' => [Resource::framework('resources/font.tsj')]]
+		);
 	}
 
 	/**

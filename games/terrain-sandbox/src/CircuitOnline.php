@@ -28,11 +28,21 @@ final class CircuitOnline
 	public const BEFORE_TUMBLE_GYRO = '51d5a7739c399e0baad9139f52894730e7afc6345166a4eb759895b92969d26a';
 	private const WITH_TUMBLE_GYRO = '56192ab220ff3498f6ab28421bb80491224d92e913d7031ec80ee2e5728c0436';
 
+	// Delivery-only recovery and naming the unchanged rest threshold changed the source fingerprint.
+	private const GYRO_BUILDS = [
+		self::WITH_TUMBLE_GYRO,
+		'5231d905ef579c13ca220ab536a5732db61f0ef16c80bd4671b2cd4ba9784493',
+		'f92cd9c3000adb890c671c46e01856ead932eb23654e010c0298088d8e3df1b4',
+	];
+
 	public static function supportsEarlierSimulator(string $current,mixed $published,mixed $world): bool
 	{
 		if(!is_string($published) || !is_array($world)) return false;
 		// These challenges choose the former tumble model for both the driver and the verifier.
-		if($current===self::WITH_TUMBLE_GYRO) $current=self::BEFORE_TUMBLE_GYRO;
+		if(in_array($current,self::GYRO_BUILDS,true)) {
+			if(in_array($published,self::GYRO_BUILDS,true)) return true;
+			$current=self::BEFORE_TUMBLE_GYRO;
+		}
 		if($published===$current) return true;
 		$current=self::SAME_PHYSICS[$current] ?? $current;
 		if($published===$current) return true;

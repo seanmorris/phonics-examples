@@ -2636,6 +2636,8 @@ $pauseMenu = new TerrainSandbox\SandboxMenu(
 	static function(string $name, mixed $value) use (&$audio): bool { $audio[$name] = $value; return true; },
 	static function(string $command) use (&$pageCommands, &$fullscreen): ?string {
 		if($command === 'fullscreen-state') return $fullscreen;
+		// The menu reads and keeps its key bindings in the page, apart from the commands checked here.
+		if(str_starts_with($command, 'bindings')) return null;
 		$pageCommands[] = $command;
 		if($command === 'fullscreen') $fullscreen = $fullscreen === 'On' ? 'Off' : 'On';
 		return null;
@@ -2697,14 +2699,14 @@ expect(isset($calm['vehicle']['children']['fly']['callback']) && !isset($calm['r
 	&& $racing['vehicle']['children']['fly']['children']['confirm']['subtext'] === 'This abandons the race in progress.'
 	&& $racing['leave']['children']['main-menu']['subtext'] === 'This abandons the race in progress.',
 	'A race in progress puts Restart race on top, and leaving it asks first and says the race is abandoned');
-// Each description gets one line under the rows. At the menu's full size that is 788 pixels at scale 2.
-$menuFont = new Phonics\Render\BitmapFont(new Phonics\Tiled\Loader, Phonics\Asset\Resource::framework('resources/font.tsj'),
-	[Phonics\Asset\Resource::framework('resources/buttons.tsj')]);
+// Each description gets one line under the rows, in the menu's own face: the panel less its padding at scale 2.
+$menuFont = TerrainSandbox\SandboxMenu::font();
 $descriptions = [];
 $describe = function(array $items) use (&$describe, &$descriptions): void {
 	foreach($items as $row) {
 		if(($row['subtext'] ?? '') !== '') $descriptions[] = $row['subtext'];
-		if(isset($row['children'])) $describe($row['children']);
+		// The engine builds its binding pages when they open.
+		if(isset($row['children'])) $describe($row['children'] instanceof Closure ? ($row['children'])() : $row['children']);
 	}
 };
 $pauseMenu->mainMenu = static fn() => null;
@@ -2720,7 +2722,7 @@ $paused->race->state = 'idle';
 $paused->inputTheme = $themeBefore;
 $pauseMenu->mainMenu = null;
 $menuFont->theme = 'keyboard';
-$tooWide = array_filter(array_unique($descriptions), static fn(string $text): bool => $menuFont->measure($text, 2)['width'] > 788);
+$tooWide = array_filter(array_unique($descriptions), static fn(string $text): bool => $menuFont->width($text, 2) > TerrainSandbox\SandboxMenu::WIDTH - 32);
 expect(count($descriptions) > 10 && $tooWide === [], 'Every pause-menu description fits on its one line: ' . implode(' | ', $tooWide));
 $paused->mode = 'fly';
 $controls = $pauseMenu->controlsPage($paused);
