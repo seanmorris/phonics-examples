@@ -83,6 +83,7 @@ function chart(canvas, spec, land = null)
 	const k = canvas.clientWidth ? w / canvas.clientWidth : 1;
 
 	const view = framing(spec), scale = w / view.width;
+
 	const xy = ([x,z]) => [(x - view.x) * scale, (z - view.z) * scale];
 
 	c.fillStyle = '#192a2e';
