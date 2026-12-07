@@ -926,7 +926,7 @@ final class FrontMenu
 			$this->art ??= new MenuArt;
 			$this->art->begin($width, $height, 0.);
 			if($this->curtain !== null) $this->art->veil(($this->clock - $this->curtain) / self::FADE);
-			else $this->text('PRESS A OR ENTER FOR MENU', 640., 682., 14.);
+			else $this->text('PRESS A OR ENTER FOR MENU', 640., 398., 14.);
 			$this->art->flush();
 
 			return;
