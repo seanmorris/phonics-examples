@@ -3656,8 +3656,9 @@ test('a rollover settles on the roof before the Testarossa recovers', async({pag
 	test.setTimeout(slow(360_000));
 	const errors = [];
 	page.on('pageerror', error => errors.push(error.message));
-	await page.setViewportSize({width: 400,height: 280});
-	await boot(page);
+	await page.setViewportSize({width: 400, height: 280});
+	await page.goto('/games/terrain-sandbox/');
+	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
 
 	const fixture = fileURLToPath(new URL('./fixtures/rollover.php', import.meta.url));
 	const buffer = execFileSync('php', [fixture]);
