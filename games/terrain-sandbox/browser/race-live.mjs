@@ -6,15 +6,19 @@ export function interpolate(a, b, t)
 {
 	// The optional seventh value is the remaining restart hold. Snap to the road on placement.
 	const fromHold = a[6] ?? 0, toHold = b[6] ?? 0;
+
 	if(toHold > fromHold) return t < 1 ? a : b;
-	const pose = a.slice(0,6).map((v, i) => {
+
+	const pose = a.slice(0, 6).map((v, i) => {
 		let d = b[i]-v;
 
 		if(i >= 3) d = Math.atan2(Math.sin(d), Math.cos(d));
 
 		return v + d*t;
 	});
+
 	if(fromHold > 0) pose.push(fromHold+(toHold-fromHold)*t);
+
 	return pose;
 }
 
@@ -37,16 +41,22 @@ export function ghostAt(poses, tick)
 }
 
 // A verified ghost's gate crossings and finish use the original simulation clock (60 ticks per second).
+
 export function ghostMapLeg({splits, ticks}, tick)
 {
 	if(tick >= ticks) return [2,-ticks];
+
 	if(!splits.length || tick < (splits[0].at-splits[0].time)*60) return [0,0];
+
 	let lo = 0, hi = splits.length;
+
 	while(lo < hi)
 	{
 		const mid = (lo+hi)>>>1;
+
 		if(splits[mid].at*60 <= tick) lo = mid+1; else hi = mid;
 	}
+
 	return [1,lo];
 }
 
@@ -232,7 +242,8 @@ export class LiveCircuit
 		if(channel === 'realtime')
 		{
 			if(m.type !== 'pose' || !Number.isSafeInteger(m.tick) || m.tick < 0 || !Array.isArray(m.pose)
-				|| !(m.pose.length === 6 || (m.pose.length === 7 && m.pose[6] >= 0 && m.pose[6] <= 1.5)) || !m.pose.every(v => Number.isFinite(v) && Math.abs(v)<1000000)
+				|| !(m.pose.length === 6 || (m.pose.length === 7 && m.pose[6] >= 0 && m.pose[6] <= 1.5))
+					|| !m.pose.every(v => Number.isFinite(v) && Math.abs(v)<1000000)
 			) return;
 
 			const previous = this.poses.get(id);
@@ -358,11 +369,16 @@ export class LiveCircuit
 	mapLeg(id)
 	{
 		const sample = this.poses.get(id);
+
 		if(!sample) return null;
+
 		// Use the same delayed sample as view(), including when a gate changes during interpolation.
 		const leg = (now()-sample.at < 100 ? sample.a : sample.b).mapLeg;
+
 		return Array.isArray(leg) && leg.length === 2 && [-1,0,1,2].includes(leg[0])
-			&& Number.isSafeInteger(leg[1]) && Math.abs(leg[1]) <= 864000 ? leg : null;
+			&& Number.isSafeInteger(leg[1]) && Math.abs(leg[1]) <= 864000
+			? leg
+			: null;
 	}
 
 	close()

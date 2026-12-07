@@ -194,7 +194,8 @@ export function activate({module,session,canvas,signal})
 	};
 
 	let spec = null, parent = null, verified = null, run = null, attempt = null, live = null, localTick = 0, lastAt = 0;
-	let startTimer, countdownAt = null, lastBeat = null, nextPage = null, parentLoaded = false, lastPoseKey = '', selectedKey = ''
+	let startTimer, countdownAt = null, lastBeat = null, nextPage = null, parentLoaded = false, lastPoseKey = ''
+		, selectedKey = ''
 		, open = false;
 
 	const entries = new Map();
@@ -964,12 +965,16 @@ export function activate({module,session,canvas,signal})
 	module.terrainRaceInput = () => {
 		const command = commands.shift();
 		let packet = command ? {onlineCommand: command} : null;
-		if(countdownAt !== null) {
-			const beat = Math.min(3,Math.max(1,Math.ceil((countdownAt-performance.now())/1000)));
-			if(beat !== lastBeat) {
+
+		if(countdownAt !== null)
+		{
+			const beat = Math.min(3, Math.max(1, Math.ceil((countdownAt-performance.now())/1000)));
+
+			if(beat !== lastBeat)
+			{
 				packet ??= {};
 				packet.onlineCountdown = lastBeat = beat;
-				notice.textContent = 'Ready '+beat;
+				notice.textContent = 'Ready ' + beat;
 			}
 		}
 
@@ -982,7 +987,7 @@ export function activate({module,session,canvas,signal})
 				? live.view(rival)
 				: verified ? ghostAt(verified.poses, local) : null;
 
-			const rivalLeg = live ? live.mapLeg(rival) : verified ? ghostMapLeg(verified,local) : null;
+			const rivalLeg = live ? live.mapLeg(rival) : verified ? ghostMapLeg(verified, local) : null;
 			const followLeg = follow ? live.mapLeg(live.table.players[0]) : null;
 			const key = JSON.stringify([pose,follow,rivalLeg,followLeg]);
 
@@ -992,7 +997,7 @@ export function activate({module,session,canvas,signal})
 				packet.onlineRival = pose;
 				packet.onlineRivalLeg = rivalLeg;
 
-				if(follow) Object.assign(packet,{onlineFollow:follow, onlineFollowLeg:followLeg});
+				if(follow) Object.assign(packet, {onlineFollow: follow, onlineFollowLeg: followLeg});
 
 				lastPoseKey = key;
 			}

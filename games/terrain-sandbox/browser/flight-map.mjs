@@ -477,19 +477,23 @@ export function activate({module, canvas, session})
 		}
 
 		const traffic = data.traffic ?? [];
+
 		if(chart.driverOrder)
 		{
 			const rivals = traffic.filter(([kind]) => kind === 'car');
+
 			for(const driver of chart.driverOrder)
 			{
 				if(driver === 0) drawVehicle();
 				else if(rivals[driver-1]) drawContact(rivals[driver-1]);
 			}
+
 			for(const contact of traffic) if(contact[0] !== 'car') drawContact(contact);
 		}
 		else
 		{
 			drawVehicle();
+
 			for(const contact of traffic) drawContact(contact);
 		}
 

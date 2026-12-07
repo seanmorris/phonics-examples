@@ -100,27 +100,27 @@ test('stable course identity, finite laps, and shortest-path ghost heading inter
 });
 
 test('ghost and live map markers use the leg shown at playback time', () => {
-	const ghost = {ticks: 601, splits: [{at:5, time:3}, {at:10.01, time:8.01}]};
-	assert.deepEqual([0,120,299,300,601].map(t => ghostMapLeg(ghost,t)),
-		[[0,0],[1,0],[1,0],[1,1],[2,-601]]);
+	const ghost = {ticks: 601, splits: [{at: 5, time: 3}, {at: 10.01, time: 8.01}]};
 
-	const sample = {at:performance.now(), a:{mapLeg:[1,0]}, b:{mapLeg:[1,1]}};
-	const link = {poses:new Map([['other',sample]])};
-	assert.deepEqual(LiveCircuit.prototype.mapLeg.call(link,'other'),[1,0]);
+	assert.deepEqual([0,120,299,300,601].map(t => ghostMapLeg(ghost, t)), [[0,0],[1,0],[1,0],[1,1],[2,-601]]);
+
+	const sample = {at: performance.now(), a: {mapLeg: [1,0]}, b: {mapLeg: [1,1]}};
+	const link = {poses: new Map([['other',sample]])};
+	assert.deepEqual(LiveCircuit.prototype.mapLeg.call(link, 'other'), [1,0]);
 	sample.at -= 150;
-	assert.deepEqual(LiveCircuit.prototype.mapLeg.call(link,'other'),[1,1]);
+	assert.deepEqual(LiveCircuit.prototype.mapLeg.call(link, 'other'), [1,1]);
 	delete sample.b.mapLeg;
-	assert.equal(LiveCircuit.prototype.mapLeg.call(link,'other'),null);
+	assert.equal(LiveCircuit.prototype.mapLeg.call(link, 'other'), null);
 });
 
 test('ghost recovery snaps to the road and counts down the same blink hold as the driver', () => {
 	const wreck = [28,80,68,0,1,3], road = [0,0,40,0,0,0];
 	const poses = [[0,...wreck],[12,...road,1.5],[24,...road,1.3],[102,...road]];
 
-	assert.deepEqual(ghostAt(poses,11),wreck);
-	assert.deepEqual(ghostAt(poses,12),[...road,1.5]);
-	assert.deepEqual(ghostAt(poses,18),[...road,1.4]);
-	assert.equal(ghostAt(poses,102)[6] ?? 0,0);
+	assert.deepEqual(ghostAt(poses, 11), wreck);
+	assert.deepEqual(ghostAt(poses, 12), [...road,1.5]);
+	assert.deepEqual(ghostAt(poses, 18), [...road,1.4]);
+	assert.equal(ghostAt(poses, 102)[6] ?? 0, 0);
 });
 
 test('only matching replacement media can restore an unavailable ghost', async() => {

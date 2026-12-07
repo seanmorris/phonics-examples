@@ -184,7 +184,7 @@ test.beforeEach(async({page}) => {
 });
 
 test('race a separate CPU car on a dry circuit, restart both cars and return to solo driving', async({page}) => {
-	await page.emulateMedia({reducedMotion:'no-preference'});
+	await page.emulateMedia({reducedMotion: 'no-preference'});
 	await observeCheckpointDraws(page);
 	await page.setViewportSize({width: 960, height: 540});
 	await page.goto('/games/terrain-sandbox/');
@@ -236,21 +236,31 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 	await expect.poll(() => page.evaluate(() => window.checkpointDraws.some(draw => draw[4] === 6))).toBe(true);
 
 	const map = page.locator('.terrain-flight-map');
-	const [mapBox, dialBox] = await Promise.all([map.boundingBox(), page.locator('.terrain-speedometer').boundingBox()]);
+
+	const [mapBox, dialBox] = await Promise.all(
+		[map.boundingBox(), page.locator('.terrain-speedometer').boundingBox()]
+	);
+
 	expect(mapBox.x + mapBox.width + 6).toBeLessThanOrEqual(dialBox.x);
+
 	await map.evaluate(el => {
 		const ctx = el.getContext('2d'), rect = ctx.rect.bind(ctx);
+
 		ctx.rect = (x, y, w, h) => {
 			if(w === h && (w === 7 || w === 10)) el.topDriver = w === 10 ? 'player' : 'rival';
+
 			// The local car draws its square around the translated origin in its own paint color.
-			if(w === h && x === -w/2 && y === -h/2) {
+			if(w === h && x === -w/2 && y === -h/2)
+			{
 				const {e, f} = ctx.getTransform();
 				const diameter = parseFloat(getComputedStyle(el).getPropertyValue('--flight-map-size'));
 				el.carMarkerOffset = Math.hypot(e - el.width/2, f - el.height/2) / diameter;
 			}
+
 			return rect(x, y, w, h);
 		};
 	});
+
 	const carOffset = () => map.evaluate(el => el.carMarkerOffset ?? Infinity);
 	await expect.poll(carOffset).toBeLessThan(.02);
 	await view.evaluate(el => el.terrainSandboxDebug.action('vehicle-wide-map'));
@@ -261,12 +271,17 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 	// The three glyphs of GO! light up three times at release. Capture the actual draw opacity.
 	await expect.poll(() => page.evaluate(() => {
 		const levels = window.checkpointDraws.filter(draw => draw[4] === 3).map(draw => draw[2]);
-		return levels.filter((value,i) => value === 1 && levels[i-1] !== 1).length;
+
+		return levels.filter((value, i) => value === 1 && levels[i-1] !== 1).length;
 	})).toBe(3);
+
 	const startDraws = await page.evaluate(() => window.checkpointDraws);
-	for(const glyphs of [6,3]) {
+
+	for(const glyphs of [6,3])
+	{
 		expect(startDraws.some(([,reveal,,,count]) => count === glyphs && reveal > 0 && reveal < 1)).toBe(true);
 	}
+
 	await expect.poll(async() => (await status(page)).cpuRace?.place).toBe(2);
 	await expect.poll(() => map.evaluate(el => el.topDriver)).toBe('rival');
 	expect((await status(page)).car.speed).toBe(0);
@@ -283,15 +298,22 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 		await page.keyboard.up('w');
 	}
 
-	await page.emulateMedia({reducedMotion:'reduce'});
+	await page.emulateMedia({reducedMotion: 'reduce'});
 	await page.evaluate(() => { window.checkpointDraws = []; });
+
 	await page.keyboard.press('r');
 	await expect.poll(async() => (await status(page)).cpuRace?.countdown ?? 0).toBeGreaterThan(0);
 	expect((await status(page)).car.speed).toBe(0);
 
-	await expect.poll(() => page.evaluate(() => window.checkpointDraws.filter(draw => draw[4] === 3).length)).toBeGreaterThan(0);
+	await expect.poll(
+		() => page.evaluate(() => window.checkpointDraws.filter(draw => draw[4] === 3).length)
+	).toBeGreaterThan(0);
+
 	await expect.poll(async() => (await status(page)).checkpointAnnouncement ?? '').not.toBe('GO!');
-	expect(await page.evaluate(() => window.checkpointDraws.filter(draw => draw[4] === 3).every(draw => draw[2] === 1))).toBe(true);
+
+	expect(
+		await page.evaluate(() => window.checkpointDraws.filter(draw => draw[4] === 3).every(draw => draw[2] === 1))
+	).toBe(true);
 
 	const end = await field(page, '#terrain-section-race [data-action="cpu-race"]');
 	const otherDifficulty = page.locator('#terrain-section-race [data-value="cpuDifficulty"]');
@@ -619,76 +641,123 @@ test('minimap centers contacts on its rim, turns north and keeps gates at their 
 			, {role: 'start', x: -32, z: -24, width: 24, yaw: 0}
 			, {role: 'checkpoint', x: 0, z: 800, width: 20, yaw: 0}
 		];
+
 		const state = {course: {gates}, journeySquare: 'A'};
 		const close = activate({module, canvas: document.querySelector('canvas'), session: {terrainSandbox: {state}}});
 		const ctx = document.querySelector('.terrain-flight-map').getContext('2d');
 		const result = [];
 		const north = [];
 		const fillText = ctx.fillText.bind(ctx);
+
 		ctx.fillText = (label, x, y) => {
 			if(label === 'N')
 			{
 				const p = ctx.getTransform().transformPoint({x,y});
 				north.push([p.x, p.y].map(Math.round));
 			}
+
 			fillText(label, x, y);
 		};
+
 		for(const circular of [true, false])
 		{
-			const map = {size: 200, span: 200, position: [0,0], bearing: 0, circular, markers: [], nextCheckpoint: [32,-24]};
-			map.markers = [{kind:'drop', x: -32, z: 24, color:'#cc2020'}];
-			const frame = {vehicle: 'car', paint: '#101010', map, range: {selected:1}, targets:{1:[32,0,24]},
-				traffic: [['car',400,0,'#181818'],['car',-400,400,'#f01818']]};
+			const map = {
+				size: 200
+				, span: 200
+				, position: [0,0]
+				, bearing: 0
+				, circular
+				, markers: []
+				, nextCheckpoint: [32,-24]
+			};
+
+			map.markers = [{kind: 'drop', x: -32, z: 24, color: '#cc2020'}];
+			const frame = {
+				vehicle: 'car'
+				, paint: '#101010'
+				, map
+				, range: {selected: 1}
+				, targets: {1: [32,0,24]}
+				, traffic: [['car',400,0,'#181818'],['car',-400,400,'#f01818']]
+			};
+
 			module.drawTerrainMap({...frame, map: {...map, size: 1}});
 			module.drawTerrainMap(frame);
 			const pad = (ctx.canvas.width-map.size)/2;
 			const south = ctx.getImageData(pad+84, pad+180, 32, 24).data;
+
 			// A clamped checkpoint would leave its ivory rectangle inside the bottom rim.
-			const anchored = !south.some((red,i) => i%4 === 0 && red === 245 && south[i+1] === 241 && south[i+2] === 223);
+			const anchored = !south.some(
+				(red, i) => i%4 === 0 && red === 245 && south[i+1] === 241 && south[i+2] === 223
+			);
+
 			const pixel = (x, y) => Array.from(ctx.getImageData(pad+x, pad+y, 1, 1).data).join(',');
-			const rim = (x,y) => {
-				const area = ctx.getImageData(pad+x-9,pad+y-9,19,19).data;
+
+			const rim = (x, y) => {
+				const area = ctx.getImageData(pad+x-9, pad+y-9, 19, 19).data;
 				let white = 0;
-				for(let i=0; i<area.length; i+=4)
-					if(Math.min(area[i],area[i+1],area[i+2],area[i+3]) >= 235) white++;
+
+				for(let i = 0; i<area.length; i += 4)
+					if(Math.min(area[i], area[i+1], area[i+2], area[i+3]) >= 235) white++;
+
 				return white >= 4;
 			};
-			const outlines = [[100,100],[200,100],[132,124],[68,124]].map(([x,y]) => rim(x,y));
-			const dropCenter = pixel(68,124);
+
+			const outlines = [[100,100],[200,100],[132,124],[68,124]].map(([x,y]) => rim(x, y));
+			const dropCenter = pixel(68, 124);
 			const corner = circular ? 71 : 100;
 			const local = [
-				pixel(100,100), pixel(202,100), pixel(204,100), pixel(100-corner,100+corner)
-				, pixel(132,82), pixel(136,76), pixel(58,74), pixel(58,77), pixel(68,81), pixel(100,202)
+				pixel(100, 100)
+				, pixel(202, 100)
+				, pixel(204, 100)
+				, pixel(100-corner, 100+corner)
+				, pixel(132, 82)
+				, pixel(136, 76)
+				, pixel(58, 74)
+				, pixel(58, 77)
+				, pixel(68, 81)
+				, pixel(100, 202)
 			];
+
 			// A sector marker stays at its surveyed position with guidance off and on a full-course chart.
 			Object.assign(map, {nextCheckpoint: [-32,-24], overview: true, span: 400, showRoute: false});
 			module.drawTerrainMap(frame);
-			const overview = [pixel(78,87), pixel(78,90), pixel(84,92), pixel(116,90)];
+			const overview = [pixel(78, 87), pixel(78, 90), pixel(84, 92), pixel(116, 90)];
 			delete map.nextCheckpoint;
 			map.span = 200;
 			map.journeyGates = [
-				{role:'mile', square:0, station:.25, x:-60,z:0,width:16,yaw:0}
-				, {role:'finish', square:0,station:'finish', x:-30,z:0,width:16,yaw:0}
+				{role: 'mile', square: 0, station: .25, x: -60,z: 0,width: 16,yaw: 0}
+				, {role: 'finish', square: 0,station: 'finish', x: -30,z: 0,width: 16,yaw: 0}
 			];
+
 			module.drawTerrainMap(frame);
-			const before = pixel(40,100);
-			map.journeyPassed = {'A/0.25':true};
+			const before = pixel(40, 100);
+			map.journeyPassed = {'A/0.25': true};
 			module.drawTerrainMap(frame);
-			const after = [pixel(40,100),pixel(70,104)];
+			const after = [pixel(40, 100),pixel(70, 104)];
 			map.bearing = Math.PI/2;
 			module.drawTerrainMap(frame);
-			module.drawTerrainMap({...frame, westbound:true});
+			module.drawTerrainMap({...frame, westbound: true});
 			result.push({local, overview, before, after, anchored, outlines, dropCenter, north: north.slice(-2), pad});
 		}
+
 		close();
+
 		return result;
-	}, source);
+	}, source
+	);
 
 	const yellow = '255,220,53,255', ivory = '245,241,223,255', black = '24,34,31,255', clear = '0,0,0,0';
+
 	for(const {local,overview,before,after,anchored,outlines,dropCenter,north,pad} of samples)
 	{
-		expect(local).toEqual(['16,16,16,255','24,24,24,255','255,255,255,255','240,24,24,255',
-			yellow,clear,black,ivory,clear,clear]);
+		expect(local).toEqual(['16,16,16,255'
+			, '24,24,24,255'
+			, '255,255,255,255'
+			, '240,24,24,255'
+			, yellow,clear,black,ivory,clear,clear
+		]);
+
 		expect(overview).toEqual([black,ivory,yellow,ivory]);
 		expect([before,...after]).toEqual([yellow,ivory,yellow]);
 		expect(anchored).toBe(true);
@@ -702,25 +771,43 @@ test('overlapping minimap drivers show the leader on the road and at the rim', a
 	const path = new URL('../../games/terrain-sandbox/browser/flight-map.mjs', import.meta.url);
 	const source = 'data:text/javascript;base64,' + (await fs.readFile(path)).toString('base64');
 	await page.setContent('<div class="terrain-sandbox"><canvas></canvas></div>');
+
 	const colors = await page.evaluate(async url => {
-		const module = {terrainUnits:{FOOT:.3048}};
-		const close = (await import(url)).activate({module,canvas:document.querySelector('canvas'),session:{}});
+		const module = {terrainUnits: {FOOT: .3048}};
+		const close = (await import(url)).activate({module,canvas: document.querySelector('canvas'),session: {}});
 		const ctx = document.querySelector('.terrain-flight-map').getContext('2d');
 		const result = [];
-		for(const x of [0,400]) {
-			const map = {size:200,span:200,position:[0,0],bearing:0,circular:true,vehiclePosition:[x,0],markers:[]};
+
+		for(const x of [0,400])
+		{
+			const map = {
+				size: 200
+				, span: 200
+				, position: [0,0]
+				, bearing: 0
+				, circular: true
+				, vehiclePosition: [x,0]
+				, markers: []
+			};
+
 			const traffic = [['car',x,0,'#00bb00'],['car',x,0,'#0000cc']];
-			const frame = {vehicle:'car',paint:'#aa0000',map,traffic};
-			for(const order of [[2,1,0],[0,2,1],[0,1,2]]) {
+			const frame = {vehicle: 'car',paint: '#aa0000',map,traffic};
+
+			for(const order of [[2,1,0],[0,2,1],[0,1,2]])
+			{
 				map.driverOrder = order;
 				module.drawTerrainMap(frame);
 				const mid = ctx.canvas.width/2;
-				result.push([...ctx.getImageData(mid+Math.min(x,100),mid,1,1).data]);
+				result.push([...ctx.getImageData(mid+Math.min(x, 100), mid, 1, 1).data]);
 			}
 		}
+
 		close();
+
 		return result;
-	},source);
+	}, source
+	);
+
 	expect(colors).toEqual(Array(2).fill([[170,0,0,255],[0,187,0,255],[0,0,204,255]]).flat());
 });
 
@@ -1408,10 +1495,12 @@ test('controller Start opens the title prompt once and A selects the first menu 
 	await expect(row).toContainText('Press any key', {timeout: slow(60_000)});
 	await page.evaluate(() => window.testCarButton(9, true));
 	await expect(row).toHaveText('Main Menu: Single Player');
+
 	await page.evaluate(async() => {
 		for(let frame = 0; frame < 30; frame++) await new Promise(requestAnimationFrame);
 		window.testCarButton(9, false);
 	});
+
 	await expect(row).toHaveText('Main Menu: Single Player');
 	await page.evaluate(() => window.testCarButton(0, true));
 	await expect(row).toHaveText('Single Player: Circuit');
@@ -1428,17 +1517,21 @@ test('B backs up one setup row and exits Circuit or Journey only from Car', asyn
 	const pressPad = async(button, expected) => {
 		await page.evaluate(i => window.testCarButton(i, true), button);
 		await expect(row).toHaveText(expected);
+
 		await page.evaluate(async i => {
 			window.testCarButton(i, false);
 			await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-		}, button);
+		}, button
+		);
 	};
 
 	await pressPad(9, 'Main Menu: Single Player');
 	await pressPad(0, 'Single Player: Circuit');
 
-	for(const event of ['Circuit', 'Journey']) {
+	for(const event of ['Circuit', 'Journey'])
+	{
 		if(event === 'Journey') await pressPad(13, 'Single Player: Journey');
+
 		await pressPad(0, /^Car:/);
 		const car = await row.textContent();
 		await pressPad(0, event === 'Circuit' ? /^Track:/ : /^Route:/);
@@ -1448,7 +1541,8 @@ test('B backs up one setup row and exits Circuit or Journey only from Car', asyn
 		await page.evaluate(() => window.testCarButton(15, false));
 		const choices = [car, await row.textContent()];
 
-		if(event === 'Circuit') {
+		if(event === 'Circuit')
+		{
 			await pressPad(0, /^Laps:/);
 			choices.push(await row.textContent());
 			await pressPad(0, /rival/i);
@@ -1456,6 +1550,7 @@ test('B backs up one setup row and exits Circuit or Journey only from Car', asyn
 		}
 
 		await pressPad(0, event === 'Circuit' ? 'Start race' : 'Start journey');
+
 		for(const choice of choices.reverse()) await pressPad(1, choice);
 		await pressPad(1, 'Single Player: ' + event);
 	}
@@ -1723,6 +1818,7 @@ async function journeySignCanvas(page, width, height)
 
 test('a narrow headlight beam crosses the interior and diagonal of a journey sign', async({page}) => {
 	const surface = await journeySignCanvas(page, 64, 64);
+
 	const samples = await surface.evaluate(({gl, loc}) => {
 		// A ten-meter printed face fills the viewport. Both triangles have all three vertices outside the beam.
 		gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -1814,10 +1910,24 @@ test('printing mileage preserves the tops of the journey sign captions', async({
 
 	await surface.evaluate(async ({gl, loc}, {packed, atlasStart, atlasSize, meta}) => {
 		const bytes = Uint8Array.from(atob(packed), c => c.charCodeAt(0));
-		const data = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+
+		const data = await new Response(
+			new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+		).arrayBuffer();
+
 		gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, ...atlasSize, 0, gl.RGBA, gl.UNSIGNED_BYTE,
-			new Uint8Array(data, atlasStart));
+
+		gl.texImage2D(
+			gl.TEXTURE_2D
+			, 0
+			, gl.RGBA8
+			, ...atlasSize
+			, 0
+			, gl.RGBA
+			, gl.UNSIGNED_BYTE
+			, new Uint8Array(data, atlasStart)
+		);
+
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
 		gl.generateMipmap(gl.TEXTURE_2D);
 		gl.uniform2f(loc('tangent'), 0, 1);
@@ -1827,7 +1937,13 @@ test('printing mileage preserves the tops of the journey sign captions', async({
 		gl.uniform1f(loc('day'), 1);
 		gl.uniform4f(loc('textV'), meta.glyphV, meta.glyphHeight, meta.greenScale, meta.panelBottom);
 		const {span, top} = meta.mounts.mile, height = top-meta.panelBottom;
-		gl.uniformMatrix4fv(loc('vp'), false, [-2/span,0,0,0, 0,2/height,0,0, 0,0,0,0, 0,-(top+meta.panelBottom)/height,0,1]);
+
+		gl.uniformMatrix4fv(
+			loc('vp')
+			, false
+			, [-2/span,0,0,0, 0,2/height,0,0, 0,0,0,0, 0,-(top+meta.panelBottom)/height,0,1]
+		);
+
 		gl.vertexAttrib3f(1, 0, 0, -1);
 		gl.vertexAttrib2f(4, 0, 10/255);
 		gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -1840,30 +1956,47 @@ test('printing mileage preserves the tops of the journey sign captions', async({
 	for(const caption of ['finishLine', 'junction', 'stage'])
 	{
 		const [start, count] = meta.ranges[caption], face = [];
-		for(let i = start; i < start+count; i++) {
+
+		for(let i = start; i < start+count; i++)
+		{
 			const v = 16 + 28*mesh.readUInt16LE(indexStart+2*i);
-			if(mesh[v+27] === 10) face.push(mesh.readFloatLE(v), mesh.readFloatLE(v+4), mesh.readFloatLE(v+8),
-				mesh.readUInt16LE(v+18)/65535, mesh.readUInt16LE(v+20)/65535);
+
+			if(mesh[v+27] === 10)
+			face.push(
+				mesh.readFloatLE(v)
+				, mesh.readFloatLE(v+4)
+				, mesh.readFloatLE(v+8)
+				, mesh.readUInt16LE(v+18)/65535
+				, mesh.readUInt16LE(v+20)/65535
+			);
 		}
+
 		expect(face.length).toBe(6*5);
 
 		const counts = await surface.evaluate(({gl, loc}, {face, meta}) => {
 			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(face), gl.STATIC_DRAW);
+
 			const draw = slot => {
 				gl.uniform4fv(loc('textSlots[0]'), slot);
 				gl.drawArrays(gl.TRIANGLES, 0, 6);
 				const pixels = new Uint8Array(gl.drawingBufferWidth*gl.drawingBufferHeight*4);
 				gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+
 				return pixels;
 			};
+
 			const plain = draw([0,0,0,0]);
 			const [u, w] = meta.glyphs.MILES;
 			const printed = draw([1, w*.0238, (u+.5)/meta.atlasWidth, (w-1)/meta.atlasWidth]);
 			let erased = 0, added = 0;
-			for(let i = 0; i < plain.length; i += 4) {
+
+			for(let i = 0; i < plain.length; i += 4)
+			{
 				if(printed[i]+2 < plain[i]) erased++;
+
 				if(printed[i] > plain[i]+100) added++;
 			}
+
 			return {erased, added};
 		}, {face, meta});
 
@@ -2687,17 +2820,23 @@ test('drive the Testarossa from a dry clearing and switch vehicles', async({page
 	const diameter = await dial.evaluate((el, size) => {
 		const pad = el.width-size, y = pad+Math.floor(size/2);
 		const rgba = el.getContext('2d').getImageData(pad, y, size, 1).data;
+
 		return rgba.filter((value, i) => i%4 === 3 && value > 100).length;
-	}, face);
+	}, face
+	);
+
 	expect(diameter).toBe(face);
 	expect(mapBox.width).toBe(mapBox.height);
 	expect(await view.evaluate(el => el.chartSamples)).toEqual([true,true,true,true,true,false,false,false,false]);
 
 	const outline = await map.evaluate((el, pad) => {
 		const ctx = el.getContext('2d'), mid = Math.floor(el.width/2);
+
 		return [[2,2],[el.width-3,el.height-3],[mid,pad+1]].map(([x,y]) => ctx.getImageData(x, y, 1, 1).data[3]);
-	}, pad);
-	expect(outline.slice(0,2)).toEqual([0,0]);
+	}, pad
+	);
+
+	expect(outline.slice(0, 2)).toEqual([0,0]);
 	expect(outline[2]).toBeGreaterThan(200);
 	const fromLeft = mapBox.x + mapBox.width/2 - viewport.x;
 	const fromRight = viewport.x + viewport.width - (dialBox.x + dialBox.width - face/2);
@@ -2707,7 +2846,7 @@ test('drive the Testarossa from a dry clearing and switch vehicles', async({page
 
 	const statusBox = await page.locator('.terrain-hud').boundingBox();
 	const fitsBetween = statusBox.x >= mapBox.x+mapBox.width && statusBox.x+statusBox.width <= dialBox.x;
-	const clearsAbove = statusBox.y+statusBox.height <= Math.min(mapBox.y,dialBox.y);
+	const clearsAbove = statusBox.y+statusBox.height <= Math.min(mapBox.y, dialBox.y);
 	expect(fitsBetween || clearsAbove).toBe(true);
 
 	const needle = () => dial.evaluate(element => {
@@ -6778,74 +6917,98 @@ test('journey files restore editable coasts, branches and weather before buildin
 });
 
 test('a night boundary near a journey seam fades the aurora into the framebuffer', async({page}) => {
-	await page.setViewportSize({width:540,height:360});
+	await page.setViewportSize({width: 540,height: 360});
 	await page.goto('/games/terrain-sandbox/');
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/);
 	const current = await status(page);
 	const doc = fixture(), span = 16384, edge = 2048;
-	doc.landscape.recipe.join = {version:2,span,destinations:[{...doc.landscape.recipe,preset:'alaska-range'}]};
-	doc.camera = {position:[edge + .01 * span,5000,0],yaw:0,pitch:.1};
-	const initial = {...current.settings,...current.weather.controls,elevation:-35,aurora:0,auroraSkyDim:100};
-	doc.journeyClimate = {initial,stages:{E:[{at:2,state:{...initial,aurora:100}}]}};
+	doc.landscape.recipe.join = {version: 2,span,destinations: [{...doc.landscape.recipe,preset: 'alaska-range'}]};
+	doc.camera = {position: [edge + .01 * span,5000,0],yaw: 0,pitch: .1};
+	const initial = {...current.settings,...current.weather.controls,elevation: -35,aurora: 0,auroraSkyDim: 100};
+	doc.journeyClimate = {initial,stages: {E: [{at: 2,state: {...initial,aurora: 100}}]}};
 
 	await canvas(page).evaluate(el => {
 		const gl = el.getContext('webgl2'), draw = gl.drawArrays;
+
 		gl.drawArrays = function(mode, first, count) {
-			draw.call(gl,mode,first,count);
+			draw.call(gl, mode, first, count);
+
 			if(count !== 3) return;
+
 			const program = gl.getParameter(gl.CURRENT_PROGRAM);
-			const visibility = gl.getUniformLocation(program,'uVisibility');
-			if(!visibility || !gl.getUniformLocation(program,'uEdgeOnShown')) return;
+			const visibility = gl.getUniformLocation(program, 'uVisibility');
+
+			if(!visibility || !gl.getUniformLocation(program, 'uEdgeOnShown')) return;
+
 			gl.drawArrays = draw;
-			const strength = gl.getUniform(program,visibility);
+			const strength = gl.getUniform(program, visibility);
 			const viewport = gl.getParameter(gl.VIEWPORT), target = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING);
-			const readTarget = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING), texture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+
+			const readTarget = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+			const texture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+
 			const blending = gl.isEnabled(gl.BLEND), depth = gl.isEnabled(gl.DEPTH_TEST);
 			const fb = gl.createFramebuffer(), result = gl.createTexture(), light = gl.createTexture();
 			const pixel = new Uint8Array(4), samples = [];
-			function texel(handle, bytes) {
-				gl.bindTexture(gl.TEXTURE_2D,handle);
-				gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,bytes);
-				gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+
+			function texel(handle, bytes)
+			{
+				gl.bindTexture(gl.TEXTURE_2D, handle);
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
 			}
-			try {
+
+			try
+			{
 				// Keep the same curtain radiance throughout the sweep, including a bright core.
-				texel(result,null);
-				gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
-				gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,result,0);
-				texel(light,new Uint8Array([64,255,128,255]));
-				gl.viewport(0,0,1,1);
+				texel(result, null);
+				gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+				gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, result, 0);
+				texel(light, new Uint8Array([64,255,128,255]));
+				gl.viewport(0, 0, 1, 1);
 				gl.disable(gl.BLEND);
 				gl.disable(gl.DEPTH_TEST);
-				for(const value of [0,.01,.1,.5,1,.5,.1,.01,0]) {
-					gl.uniform1f(visibility,value);
-					draw.call(gl,mode,first,count);
-					gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+
+				for(const value of [0,.01,.1,.5,1,.5,.1,.01,0])
+				{
+					gl.uniform1f(visibility, value);
+					draw.call(gl, mode, first, count);
+					gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
 					samples.push([pixel[1],pixel[3]]);
 				}
+
 				window.auroraFade = {strength,samples};
-			} finally {
-				gl.uniform1f(visibility,strength);
-				gl.bindTexture(gl.TEXTURE_2D,texture);
-				gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,target);
-				gl.bindFramebuffer(gl.READ_FRAMEBUFFER,readTarget);
+			}
+			finally
+			{
+				gl.uniform1f(visibility, strength);
+				gl.bindTexture(gl.TEXTURE_2D, texture);
+				gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target);
+				gl.bindFramebuffer(gl.READ_FRAMEBUFFER, readTarget);
 				gl.viewport(...viewport);
+
 				if(blending) gl.enable(gl.BLEND);
+
 				if(depth) gl.enable(gl.DEPTH_TEST);
+
 				gl.deleteFramebuffer(fb);
 				gl.deleteTexture(result);
 				gl.deleteTexture(light);
 			}
 		};
 	});
-	await load(page,doc);
+
+	await load(page, doc);
 	await page.waitForFunction(() => window.auroraFade);
 	const {strength,samples} = await page.evaluate(() => window.auroraFade);
-	expect(strength).toBeCloseTo(.5,3);
-	for(const channel of [0,1]) {
+	expect(strength).toBeCloseTo(.5, 3);
+
+	for(const channel of [0,1])
+	{
 		const values = samples.map(pair => pair[channel]);
 		expect(values[4]).toBeGreaterThan(180);
 		expect(values).toEqual([...values].reverse());
+
 		for(const [i,fraction] of [0,.01,.1,.5,1].entries())
 			expect(Math.abs(values[i] - fraction * values[4])).toBeLessThanOrEqual(1);
 	}
@@ -6890,6 +7053,7 @@ test('circuit lap weather saves regular and first-place settings independently',
 
 	await load(page, world);
 	await labPage(page, 'Circuit');
+
 	if(!await editor.evaluate(node => node.open)) await editor.locator('summary').click();
 
 	await expect(lap).toHaveValue('1');
