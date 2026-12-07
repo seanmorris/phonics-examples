@@ -9,6 +9,9 @@ const el = (tag, text = '') => Object.assign(document.createElement(tag), {textC
 
 const safeTitle = s => String(s).replaceAll('-', ' ').slice(0, 70);
 
+/** A landscape's name as a title: "canyon" reads "Canyon". */
+const titled = s => String(s).replace(/\b\w/g, letter => letter.toUpperCase());
+
 const descriptor = spec => {
 	const world = spec.world, gates = world.course.gates;
 	const points = world.circuit?.route?.points ?? gates.map(g => [g.x,g.z]);
@@ -25,13 +28,25 @@ const descriptor = spec => {
 		, spec.laps + ' lap' + (spec.laps === 1 ? '' : 's')
 		, (meters/1609.344).toFixed(1) + ' mi per lap'
 		, Math.round(settings.elevation ?? 0) + '° sun'
-		, safeTitle(world.weather?.controls?.kind ?? 'clear')
+		, safeTitle(world.weather?.controls?.kind === 'none' ? 'clear' : world.weather?.controls?.kind ?? 'clear')
 	].join(' · ');
 };
+
+/** Size a canvas's pixels to the space it is shown in, so a map is drawn sharp and to the edges. */
+function fit(canvas, height)
+{
+	const width = canvas.clientWidth || canvas.parentElement?.clientWidth || 420;
+	const scale = Math.min(2, globalThis.devicePixelRatio || 1);
+
+	canvas.width = Math.round(width * scale);
+	canvas.height = Math.round(height * scale);
+}
 
 function chart(canvas, spec)
 {
 	const c = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+	// Canvas pixels to a CSS pixel, so lines keep their width on a sharp canvas.
+	const k = canvas.clientWidth ? w / canvas.clientWidth : 1;
 	c.fillStyle = '#192a2e';
 	c.fillRect(0, 0, w, h);
 	const points = spec.world.circuit?.route?.points ?? spec.world.course.gates.map(g => [g.x,g.z]);
@@ -45,13 +60,13 @@ function chart(canvas, spec)
 		zmax = Math.max(zmax, z);
 	}
 
-	const scale = Math.min((w-30)/Math.max(1, xmax-xmin), (h-22)/Math.max(1, zmax-zmin));
+	const scale = Math.min((w-30*k)/Math.max(1, xmax-xmin), (h-22*k)/Math.max(1, zmax-zmin));
 
 	const xy = ([x,z]) => [w/2+(x-(xmin+xmax)/2)*scale,h/2-(z-(zmin+zmax)/2)*scale];
 	c.strokeStyle = '#375256';
-	c.lineWidth = 1;
+	c.lineWidth = k;
 
-	for(let x = 0; x<w; x += 24)
+	for(let x = 0; x<w; x += 24*k)
 	{
 		c.beginPath();
 		c.moveTo(x, 0);
@@ -59,7 +74,7 @@ function chart(canvas, spec)
 		c.stroke();
 	}
 
-	for(let y = 0; y<h; y += 24)
+	for(let y = 0; y<h; y += 24*k)
 	{
 		c.beginPath();
 		c.moveTo(0, y);
@@ -68,7 +83,7 @@ function chart(canvas, spec)
 	}
 
 	c.beginPath();
-	c.lineWidth = 3;
+	c.lineWidth = 3*k;
 	c.strokeStyle = '#e6e2bd';
 	points.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...xy(p)));
 
@@ -77,7 +92,7 @@ function chart(canvas, spec)
 	c.stroke();
 	const start = spec.world.course.gates[0], [x,y] = xy([start.x,start.z]);
 	c.fillStyle = '#ffad44';
-	c.fillRect(x-4, y-4, 8, 8);
+	c.fillRect(x-4*k, y-4*k, 8*k, 8*k);
 	canvas.setAttribute('aria-label', 'Course map. The orange square marks the start.');
 }
 
@@ -90,40 +105,119 @@ export function activate({module,session,canvas,signal})
 	const {frame} = module.terrainRaceHost;
 	overlay.setGameSurface(frame);
 
-	const card = el('section'), preview = el('canvas'), description = el('p'), notice = el('p'), list = el('select');
-	const thumbnails = el('div'), landThumb = el('canvas');
+	// The solo and ghost races: a card in the lobby's own style, under its section for live races. It has three
+	// parts, each with its own line for what happens: the drive just finished, the circuit to record a challenge
+	// on, and the ghosts other drivers have posted.
+	const card = el('section');
+	card.className = 'phonics-ui-card terrain-race-card';
+	card.setAttribute('aria-label', 'Solo and ghost races');
+
+	const zone = (name, heading) => {
+		const part = el('div'), status = el('p');
+		part.dataset.zone = name;
+		status.setAttribute('role', 'status');
+		status.className = 'terrain-race-status';
+
+		if(heading) part.append(el('h3', heading));
+
+		part.append(status);
+
+		return [part, status];
+	};
+
+	// The drive just finished, and the course a live race is on.
+	const [resultsZone, notice] = zone('results', 'Your drive');
+	const results = el('div');
+	results.className = 'terrain-race-results';
+	notice.dataset.raceStatus = '';
+	resultsZone.insertBefore(results, notice.nextSibling);
+
+	// The circuit a challenge is recorded on: its relief and route, what it is, and the choices.
+	const [circuitZone, circuitStatus] = zone('circuit', 'Record a challenge');
+	const course = el('div'), preview = el('canvas'), landThumb = el('canvas'), facts = el('div');
+	const courseName = el('strong'), chips = el('div');
+
+	course.className = 'terrain-race-course';
+	facts.className = 'terrain-race-facts';
+	chips.className = 'phonics-ui-chips';
+	facts.append(courseName, chips);
+
+	const thumbnails = el('div');
 	thumbnails.className = 'terrain-race-preview';
 	thumbnails.append(landThumb, preview);
+	course.append(thumbnails, facts);
 	landThumb.hidden = true;
 	landThumb.setAttribute('aria-label', 'Landscape relief and water');
+	preview.width = 420;
+	preview.height = 130;
 
-	const titled = el('h2', 'Circuit racing'), actions = el('div'), ghostActions = el('div'), results = el('div');
-	card.className = 'terrain-race-card';
-	actions.className = ghostActions.className = results.className = 'terrain-race-actions';
+	const picks = el('div'), source = el('select'), lapsPick = el('select');
+	picks.className = 'terrain-race-picks';
+
+	const pickLabel = (text, control) => {
+		const label = el('label');
+		label.append(el('span', text), control);
+
+		return label;
+	};
+
+	picks.append(pickLabel('Circuit', source), pickLabel('Laps', lapsPick));
+	const actions = el('div');
+	actions.className = 'phonics-ui-row';
+	circuitZone.insertBefore(course, circuitStatus);
+	circuitZone.insertBefore(picks, circuitStatus);
+	circuitZone.insertBefore(actions, circuitStatus);
+
+	// The ghosts in the room: the list, the chosen ghost's route and who drove it, and what can be done with it.
+	const [ghostZone, ghostStatus] = zone('ghosts', 'Race a ghost');
+
+	const ghostPart = el('div'), list = el('select'), ghostCourse = el('div');
+	const ghostChart = el('canvas'), ghostFacts = el('p');
+
+	ghostPart.className = 'terrain-race-ghost';
+	ghostCourse.className = 'terrain-race-preview';
+	ghostCourse.append(ghostChart);
+	ghostChart.width = 420;
+	ghostChart.height = 110;
+	ghostCourse.hidden = true;
+	ghostFacts.className = 'terrain-race-facts';
+
+	const ghostActions = el('div');
+	ghostActions.className = 'phonics-ui-row';
+	ghostPart.append(list, ghostCourse, ghostFacts, ghostActions);
+	ghostZone.insertBefore(ghostPart, ghostStatus);
+	list.setAttribute('aria-label', 'Ghosts in the room');
 
 	const style = el('style', `
-	.terrain-race-card{padding:1rem;border:1px solid #73898a;border-radius:8px;background:#17292d;color:#f2f4ee;margin:.5rem 0}
-	.terrain-race-card h2,.terrain-race-card h3{margin:.3rem 0 .5rem}.terrain-race-card p{margin:.55rem 0}
-	.terrain-race-card [hidden]{display:none!important}.terrain-race-card canvas{display:block;width:100%;height:auto;max-height:130px;object-fit:contain;background:#192a2e}
-	.terrain-race-preview{display:flex;align-items:center;gap:.5rem}.terrain-race-preview canvas:first-child{width:25%;max-width:100px}.terrain-race-preview canvas:last-child{flex:1;min-width:0}
-	.terrain-race-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}
-	.terrain-race-laps{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin:.55rem 0}
-	.terrain-race-laps input[type=checkbox]{margin:0}.terrain-race-card select{max-width:100%;width:100%}
+	.terrain-race-card{margin:.5rem 0;gap:1rem}
+	.terrain-race-card>[data-zone]{display:flex;flex-direction:column;gap:.6rem}
+	.terrain-race-card>[data-zone]+[data-zone]{border-top:1px solid var(--ui-line,#3a4a44);padding-top:1rem}
+	.terrain-race-card>[data-zone][hidden]{display:none!important}
+	.terrain-race-status{color:var(--ui-muted,#a9b5ad);font-size:.9rem}.terrain-race-status:empty{display:none}
+	.terrain-race-course{display:flex;flex-direction:column;gap:.55rem}
+	.terrain-race-preview{display:flex;align-items:stretch;gap:.5rem}
+	.terrain-race-preview canvas{display:block;border-radius:8px;background:#192a2e;height:auto;min-width:0}
+	.terrain-race-preview canvas:last-child{flex:1;max-height:130px;object-fit:contain}
+	.terrain-race-preview canvas:first-child:not(:last-child){width:28%;max-width:120px;aspect-ratio:1;object-fit:cover}
+	.terrain-race-facts strong{display:block;margin-bottom:.3rem}
+	p.terrain-race-facts{color:var(--ui-muted,#a9b5ad);font-size:.9rem}p.terrain-race-facts:empty{display:none}
+	.terrain-race-picks{display:grid;grid-template-columns:minmax(0,1fr) 7.5rem;gap:.5rem}
+	.terrain-race-picks label{display:flex;flex-direction:column;gap:.25rem;min-width:0;font-size:.8rem;color:var(--ui-muted,#a9b5ad)}
+	.terrain-race-picks select,.terrain-race-ghost select{width:100%;max-width:100%}
+	.terrain-race-ghost{display:flex;flex-direction:column;gap:.55rem}
+	.terrain-race-results{display:flex;flex-direction:column;gap:.5rem}.terrain-race-results:empty{display:none}
+	.terrain-race-results details p{margin:.2rem 0;color:var(--ui-muted,#a9b5ad);font-size:.9rem}
 	.terrain-race-bar{position:absolute;z-index:12;left:50%;top:1rem;transform:translateX(-50%);display:flex;align-items:center;
 	gap:.6rem;padding:.35rem .65rem;border-radius:5px;color:white;background:#17292df2;font:600 15px system-ui}
 	.terrain-race-bar[hidden]{display:none}.phonics-room-stage>.terrain-sandbox{width:100%;height:100%}
 	`
 	);
 
-	card.append(style, titled, thumbnails, description, actions);
-	card.append(el('h3', 'Ghost challenges'), list, ghostActions, notice, results);
+	const intro = el('p', 'Race the clock on a circuit, then post your drive as a ghost for other drivers to chase.');
+	card.append(style, el('strong', 'Solo & ghost races'), intro, resultsZone, circuitZone, ghostZone);
+	resultsZone.hidden = true;
 
-	overlay.waitingCard.after(card);
-	list.setAttribute('aria-label', 'Ghost challenges');
-	notice.setAttribute('role', 'status');
-	preview.width = 420;
-	preview.height = 130;
-	preview.hidden = true;
+	(overlay.tableList?.closest('section') ?? overlay.waitingCard).after(card);
 
 	const bar = el('div'), clock = el('span');
 	bar.className = 'terrain-race-bar';
@@ -131,15 +225,43 @@ export function activate({module,session,canvas,signal})
 	frame.append(bar);
 	bar.append(clock);
 
-	const announce = text => { notice.textContent = text; clock.textContent = text; };
+	// The part of the card that a button is working in. Its messages show beside it; others show with the drive.
+	let zoneStatus = null;
 
-	const button = (parent, label, task) => {
+	/** Show the drive's part of the card whenever it has something to say. */
+	const syncResults = () => { resultsZone.hidden = !notice.textContent && !results.childElementCount; };
+
+	const announce = text => {
+		(zoneStatus ?? notice).textContent = text;
+		clock.textContent = text;
+		syncResults();
+	};
+
+	/** A message for one part of the card, whatever else is going on. */
+	const say = (status, text) => {
+		status.textContent = text;
+		syncResults();
+	};
+
+	/**
+	 * A button that disables itself while its task runs. What the task says, and any failure, shows in the part
+	 * of the card the button is in.
+	 * @param {HTMLElement} parent Where it goes.
+	 * @param {string} label Its words.
+	 * @param {Function} task What it does.
+	 * @param {string} [kind] 'primary' for the one action that matters, 'small' or 'quiet' for the rest.
+	 */
+	const button = (parent, label, task, kind = '') => {
 		const b = el('button', label);
 		b.type = 'button';
+		b.className = kind.split(' ').filter(Boolean).map(name => 'is-' + name).join(' ');
 		parent.append(b);
+
+		const status = () => parent.closest('[data-zone]')?.querySelector('.terrain-race-status') ?? null;
 
 		b.addEventListener('click', async () => {
 			b.disabled = true;
+			zoneStatus = status();
 
 			try
 			{
@@ -147,11 +269,13 @@ export function activate({module,session,canvas,signal})
 			}
 			catch(e)
 			{
-				// Room actions may have closed the lobby. Announce failures in the race HUD as well.
+				// Room actions may have closed the lobby. Failures show in the race HUD as well.
+				zoneStatus = status();
 				announce(e.message);
 			}
 			finally
 			{
+				zoneStatus = null;
 				b.disabled = false;
 			}
 		}, {signal});
@@ -292,11 +416,23 @@ export function activate({module,session,canvas,signal})
 	let shownCourse = null;
 	const thumbnailsByRecipe = new Map();
 
-	function showCourse(s)
+	/**
+	 * Show a course in the card: its relief, its route, its name and what kind of race it is.
+	 * @param {object} s The race.
+	 * @param {string|null} name What to call it; null for the landscape's own name.
+	 */
+	function showCourse(s, name = null)
 	{
-		preview.hidden = false;
+		fit(preview, 130);
 		chart(preview, s);
-		description.textContent = descriptor(s);
+
+		const [land, ...parts] = descriptor(s).split(' · ');
+
+		const chip = part => Object.assign(el('span', part), {className: 'phonics-ui-chip'});
+
+		courseName.textContent = name ?? titled(land);
+		chips.replaceChildren(...parts.map(chip));
+
 		const key = JSON.stringify([s.world.landscape.recipe,s.world.settings.waterLevel]);
 		shownCourse = key;
 		landThumb.hidden = true;
@@ -389,12 +525,16 @@ export function activate({module,session,canvas,signal})
 			? run.ticks<verified.ticks ? 'Faster' : run.ticks===verified.ticks ? 'Tie' : 'Behind'
 			: 'Finished';
 
-		announce(
-			verdict + ' · ' + format(run.ticks) + (parent && verified ? ' · target ' + format(verified.ticks) : '')
-		);
+		const where = titled(descriptor(spec).split(' · ')[0]);
+
+		const target = parent && verified ? ' · target ' + format(verified.ticks) : '';
+
+		announce(verdict + ' · ' + format(run.ticks) + target + ' · ' + where);
 
 		const splits = el('details');
 		splits.append(el('summary', 'Checkpoint splits'));
+		const after = el('div');
+		after.className = 'phonics-ui-row';
 
 		for(const [i,s] of (run.splits??[]).entries())
 		{
@@ -412,19 +552,25 @@ export function activate({module,session,canvas,signal})
 			);
 		}
 
-		results.append(splits);
+		results.append(splits, after);
 
 		if(!parent || (parentLoaded && run.ticks<verified.ticks))
-		button(results, 'Post my ghost', async() => {
-			if(!lobby.protocol.snapshot().connected) throw new Error('Sign in to the race room to post this run.');
+		{
+			const post = button(after, 'Post my ghost', async() => {
+				if(!lobby.protocol.snapshot().connected) throw new Error('Sign in to the race room to post this run.');
 
-			const record = await media.publish(spec, run, parent, descriptor(spec));
-			announce('Ghost posted to the room.');
-			await refresh();
-			list.value = record.event_id;
-		});
+				const record = await media.publish(spec, run, parent, descriptor(spec));
 
-		button(results, 'Save recorded run', () => {
+				post.remove();
+				announce('Your ghost is posted. Anyone in the room can race it now.');
+				list.value = record.event_id;
+				await refresh();
+				list.value = record.event_id;
+			}, 'primary'
+			);
+		}
+
+		button(after, 'Save recorded run', () => {
 			const a = el('a');
 
 			const url = URL.createObjectURL(new Blob([JSON.stringify({spec,run})], {type: 'application/json'}));
@@ -433,9 +579,11 @@ export function activate({module,session,canvas,signal})
 			a.click();
 
 			setTimeout(() => URL.revokeObjectURL(url), 1000);
-		});
+		}, 'small'
+		);
 
-		button(results, 'Race again', () => beginGhost(spec, parent, verified, ghostLane));
+		button(after, 'Race again', () => beginGhost(spec, parent, verified, ghostLane), 'small');
+		syncResults();
 	}
 
 	async function exitDrive(withResult = false)
@@ -488,48 +636,185 @@ export function activate({module,session,canvas,signal})
 		startTimer = setTimeout(() => go().catch(e => announce(e.message)), 3000);
 	}
 
-	async function capture()
-	{
-		const laps = finite.checked ? Number(lapInput.value) : undefined;
+	/**
+	 * The circuit a challenge is recorded on: the one the player has open, or one the game comes with. Its race is
+	 * built when the choice changes, so the card shows what will be raced before anything is pressed.
+	 */
+	const OPEN = 'open';
+	let challenge = null, openCourse = 'unknown', circuitLoad = 0;
 
-		return rpc('spec', laps===undefined ? {} : {laps});
+	/** The open circuit's race over the chosen laps, or over its own when 'As set' is chosen. */
+	async function capture(laps = Number(lapsPick.value) || undefined)
+	{
+		return rpc('spec', laps === undefined ? {} : {laps});
 	}
 
-	const finite = el('input'),lapInput = el('input'),choice = el('label');
-	finite.type = 'checkbox';
-	lapInput.type = 'number';
-	lapInput.min = '1';
-	lapInput.max = '20';
-	lapInput.value = '1';
-	lapInput.disabled = true;
-	lapInput.setAttribute('aria-label', 'Laps in challenge copy');
+	function fillSources()
+	{
+		const keep = source.value;
+		source.replaceChildren();
 
-	lapInput.style.width = '4em';
-	finite.addEventListener('change', () => {lapInput.disabled = !finite.checked;}, {signal});
-	// The checkbox, its words and the lap box sit on one centered line.
-	choice.className = 'terrain-race-laps';
-	choice.append(finite, el('span', 'Set laps for a challenge copy'), lapInput);
-	actions.before(choice);
-	button(actions, 'Preview current circuit', async() => showCourse(await capture()));
+		const own = el(
+			'option'
+			, openCourse === 'none' ? 'The circuit I have open (none open)' : 'The circuit I have open'
+		);
 
-	button(
-		actions
-		, 'Record a challenge'
-		, async() => {const s = await capture();showCourse(s);await beginGhost(s, null, null);}
+		own.value = OPEN;
+		own.disabled = openCourse === 'none';
+		source.append(own);
+
+		for(const circuit of catalog?.circuits ?? [])
+		{
+			const option = el('option', circuit.name);
+			option.value = circuit.id;
+			source.append(option);
+		}
+
+		const usable = [...source.options].filter(option => !option.disabled);
+		source.value = usable.some(option => option.value === keep) ? keep : usable[0]?.value ?? '';
+	}
+
+	/** Laps: 'As set' keeps a circuit's own, and an endless circuit, which has none, starts at three. */
+	function fillLaps()
+	{
+		const keep = lapsPick.value;
+		lapsPick.replaceChildren();
+		const endless = source.value === OPEN && openCourse === 'endless';
+
+		if(!endless)
+		{
+			const own = el('option', 'As set');
+			own.value = '';
+			lapsPick.append(own);
+		}
+
+		for(const laps of [1, 2, 3, 5, 10])
+		{
+			const option = el('option', laps + (laps === 1 ? ' lap' : ' laps'));
+			option.value = String(laps);
+			lapsPick.append(option);
+		}
+
+		lapsPick.value = [...lapsPick.options].some(option => option.value === keep) ? keep : endless ? '3' : '';
+	}
+
+	/**
+	 * The open circuit's race, or null when nothing open can be raced. A circuit without a finish runs until the
+	 * player stops, so its race takes the chosen laps instead of its own.
+	 */
+	async function openRace()
+	{
+		try
+		{
+			const s = await capture();
+
+			if(openCourse === 'unknown') openCourse = 'finite';
+
+			return s;
+		}
+		catch(error)
+		{
+			if(/finite race/.test(error.message) && openCourse !== 'endless')
+			{
+				openCourse = 'endless';
+				fillLaps();
+
+				return openRace();
+			}
+
+			if(!/road course|gate/.test(error.message)) throw error;
+
+			openCourse = 'none';
+
+			return null;
+		}
+	}
+
+	/** Build the chosen circuit's race and show it. */
+	async function loadChallenge()
+	{
+		const load = ++circuitLoad;
+		challenge = null;
+		record.disabled = true;
+		say(circuitStatus, 'Loading the circuit…');
+
+		try
+		{
+			let s;
+
+			if(source.value === OPEN)
+			{
+				s = await openRace();
+
+				// With no circuit open the game's own are offered, and the first of them shown.
+				if(s === null)
+				{
+					fillSources();
+					fillLaps();
+					lapsPick.value = '';
+
+					if(source.value === OPEN)
+						throw new Error('There is no circuit to race. Build one in the Landscape Lab.');
+
+					s = (await rpc('packaged', {circuit: source.value,laps: Number(lapsPick.value) || 0})).spec;
+				}
+			}
+			else s = (await rpc('packaged', {circuit: source.value,laps: Number(lapsPick.value) || 0})).spec;
+
+			if(load !== circuitLoad) return;
+
+			challenge = s;
+
+			const name = source.value === OPEN
+				? null
+				: catalog?.circuits.find(circuit => circuit.id === source.value)?.name;
+
+			showCourse(s, name ?? 'Your circuit');
+
+			const none = 'You have no circuit open, so here are the game\'s own. Build your own in the Landscape Lab.';
+
+			say(circuitStatus, openCourse === 'none' ? none : '');
+		}
+		catch(error)
+		{
+			if(load === circuitLoad) say(circuitStatus, error.message);
+		}
+
+		// A newer choice that took over sets the button itself.
+		if(load === circuitLoad) record.disabled = challenge === null;
+	}
+
+	/** Look again at the open circuit, which the player may have changed since the lobby last showed. */
+	async function freshChallenge()
+	{
+		await known;
+
+		if(openCourse !== 'none') openCourse = 'unknown';
+
+		fillSources();
+		fillLaps();
+		await loadChallenge();
+	}
+
+	source.addEventListener('change', () => { fillLaps(); void loadChallenge(); }, {signal});
+	lapsPick.addEventListener('change', () => void loadChallenge(), {signal});
+
+	const record = button(actions, 'Record a challenge', async() => {
+		if(source.value === OPEN) await loadChallenge();
+
+		if(!challenge) throw new Error(circuitStatus.textContent || 'Choose a circuit first.');
+
+		await beginGhost(challenge, null, null);
+	}, 'primary'
 	);
 
-	const retained = button(actions, 'Last finished run', () => showResult());
-	retained.hidden = true;
+	record.disabled = true;
 
 	async function refresh(more = false)
 	{
-		if(!lobby.protocol.snapshot().connected)
-		{
-			announce('Sign in to browse and post Matrix ghosts.');
+		if(!lobby.protocol.snapshot().connected) return;
 
-			return;
-		}
-
+		say(ghostStatus, more ? 'Loading earlier ghosts…' : 'Loading the room\'s ghosts…');
 		const page = await media.page(more ? nextPage : null), old = list.value;
 
 		if(!more) entries.clear();
@@ -540,29 +825,32 @@ export function activate({module,session,canvas,signal})
 
 		for(const e of entries.values())
 		{
-			const option = el(
-				'option'
-				, safeTitle(e.content.summary) + ' · ' + format(e.content.ticks) + ' · ' + e.sender
-			);
+			const where = titled(safeTitle(e.content.summary).split(' · ')[0]);
+			const option = el('option', where + ' · ' + format(e.content.ticks) + ' · ' + who(e.sender));
 
 			option.value = e.event_id;
 			list.append(option);
 		}
 
-		if(entries.has(old)) list.value = old;
+		if(!entries.size)
+		{
+			const none = el('option', 'No ghosts in this room yet');
+			none.value = '';
+			none.disabled = true;
+			list.append(none);
+		}
 
 		moreButton.hidden = !nextPage;
+		say(ghostStatus, entries.size ? '' : 'Record a challenge above and post it to be the first.');
+		list.value = entries.has(old) ? old : entries.keys().next().value ?? '';
+		syncGhost();
 
-		announce(
-			entries.size
-				? 'Select a ghost to preview its course.'
-				: 'No ghost challenges in this part of the room history.'
-		);
+		if(list.value && selection?.item.event_id !== list.value) await previewGhost(list.value);
 	}
 
-	button(ghostActions, 'Refresh', () => refresh());
-	const moreButton = button(ghostActions, 'Earlier challenges', () => refresh(true));
-	moreButton.hidden = true;
+	/** A driver's name as the lobby shows it. */
+	const who = id => overlay.displayName?.(id) ?? id;
+
 	let selection = null;
 	const checkedParents = new Map();
 
@@ -603,17 +891,16 @@ export function activate({module,session,canvas,signal})
 		return record.root;
 	}
 
-	async function selectGhost(key)
+	/** Fetch a ghost and show its route and who drove it. Its drive is checked when it is raced. */
+	async function previewGhost(key)
 	{
-		if(!key) throw new Error('Choose a ghost first.');
-
-		selectedKey = key;
 		selection = null;
+		syncGhost();
 		const item = entries.get(key)??await provider.roomEvent(key);
 
 		if(item.type!==ghostEvent || !item.content?.media) throw new Error('This ghost was removed or is unavailable.');
 
-		announce('Downloading race…');
+		say(ghostStatus, 'Downloading the ghost…');
 		restoreButton.hidden = true;
 		let bundle;
 
@@ -623,7 +910,7 @@ export function activate({module,session,canvas,signal})
 		}
 		catch(error)
 		{
-			if(error.status===404 && selectedKey===key) restoreButton.hidden = false;
+			if(error.status===404 && list.value===key) restoreButton.hidden = false;
 
 			throw error;
 		}
@@ -633,66 +920,115 @@ export function activate({module,session,canvas,signal})
 		if(id!==item.content.course || bundle.run?.ticks!==item.content.ticks)
 		throw new Error('The ghost and its room record disagree.');
 
-		showCourse(bundle.spec);
-		announce('Checking the recorded drive…');
+		if(list.value !== key) return;
+
+		selection = {item,spec: bundle.spec,run: bundle.run,verified: null,lane: bundle.run?.lane ?? null};
+		ghostCourse.hidden = false;
+		fit(ghostChart, 110);
+		chart(ghostChart, bundle.spec);
+		ghostFacts.textContent = 'Driven by ' + who(item.sender) + ' in ' + format(item.content.ticks) + ' · '
+			+ descriptor(bundle.spec);
+
+		say(ghostStatus, '');
+		syncGhost();
+	}
+
+	/** Replay the chosen ghost's drive here, and the drives it beat, before racing it. */
+	async function verifyGhost()
+	{
+		const {item,spec: s,run: drive} = selection;
+		say(ghostStatus, 'Checking the recorded drive…');
 		cancelCheck.hidden = Boolean(liveState);
-		let derived;
 
 		try
 		{
-			derived = await rpc('verify', {spec: bundle.spec,run: bundle.run});
+			const derived = await rpc('verify', {spec: s,run: drive});
 
-			await checkParent(item, id, derived.ticks);
+			await checkParent(item, item.content.course, derived.ticks);
+
+			if(selection?.item === item) selection.verified = derived;
 		}
 		finally
 		{
 			cancelCheck.hidden = true;
 		}
-
-		if(selectedKey!==key) return;
-
-		selection = {item,spec: bundle.spec,verified: derived,lane: bundle.run?.lane ?? null};
-		announce('Verified finish · ' + format(derived.ticks) + ' · ' + item.sender);
 	}
 
-	let repairing = null;
+	/**
+	 * Race and Copy link need a ghost. The card waits for sign-in: before it, the lobby's one action is signing in,
+	 * and solo races are on the front menu.
+	 */
+	function syncGhost()
+	{
+		const connected = lobby.protocol.snapshot().connected;
+		card.hidden = !connected;
+		raceGhost.disabled = copyLink.disabled = !list.value;
 
-	const restoreButton = button(ghostActions, 'Restore missing media', () => {
-		repairing = list.value;
-		file.click();
-	});
+		if(!selection)
+		{
+			ghostCourse.hidden = true;
+			ghostFacts.textContent = '';
+		}
+	}
 
-	restoreButton.hidden = true;
-	button(ghostActions, 'Preview ghost', () => selectGhost(list.value));
+	list.addEventListener('change', () => {
+		zoneStatus = ghostStatus;
 
-	const cancelCheck = button(ghostActions, 'Stop checking', () => rpc('cancel'));
-	cancelCheck.hidden = true;
+		void previewGhost(list.value).catch(error => say(ghostStatus, error.message)).finally(
+			() => { zoneStatus = null; }
+		);
+	}, {signal});
 
-	button(ghostActions, 'Race selected ghost', async() => {
+	const raceGhost = button(ghostActions, 'Race ghost', async() => {
 		if(!list.value) throw new Error('Choose a ghost first.');
 
-		if(selection?.item.event_id!==list.value) await selectGhost(list.value);
+		if(selection?.item.event_id !== list.value) await previewGhost(list.value);
 
-		if(selection) await beginGhost(selection.spec, selection.item, selection.verified, selection.lane);
-	});
+		if(!selection) return;
 
-	button(ghostActions, 'Copy ghost link', async() => {
+		if(!selection.verified) await verifyGhost();
+
+		if(selection.verified) await beginGhost(selection.spec, selection.item, selection.verified, selection.lane);
+	}, 'primary'
+	);
+
+	const copyLink = button(ghostActions, 'Copy link', async() => {
 		if(!list.value) throw new Error('Choose a ghost first.');
 
 		const url = new URL(location.href);
 		url.hash = new URLSearchParams({'terrain-ghost': list.value}).toString();
 		await navigator.clipboard.writeText(url.href);
-		announce('Ghost link copied.');
-	});
+		say(ghostStatus, 'Link copied. Anyone who opens it can race this ghost.');
+	}, 'small'
+	);
+
+	button(ghostActions, 'Refresh', () => refresh(), 'small quiet');
+	const moreButton = button(ghostActions, 'Earlier ghosts', () => refresh(true), 'small quiet');
+	moreButton.hidden = true;
+	let repairing = null;
+
+	const restoreButton = button(ghostActions, 'Restore missing media', () => {
+		repairing = list.value;
+		file.click();
+	}, 'small'
+	);
+
+	restoreButton.hidden = true;
+	const cancelCheck = button(ghostActions, 'Stop checking', () => rpc('cancel'), 'small');
+	cancelCheck.hidden = true;
+	syncGhost();
 
 	const file = el('input');
 	file.type = 'file';
 	file.accept = 'application/json,.json';
 	file.hidden = true;
 	card.append(file);
-	button(actions, 'Open saved run', () => {repairing = null;file.click();});
+	button(actions, 'Open saved run', () => {repairing = null;file.click();}, 'quiet');
 
 	file.addEventListener('change', async() => {
+		// A saved run is checked and shown as a drive. Restoring a ghost's media belongs with the ghosts.
+		zoneStatus = repairing ? ghostStatus : null;
+
 		try
 		{
 			const f = file.files[0];
@@ -706,21 +1042,23 @@ export function activate({module,session,canvas,signal})
 			{
 				const target = entries.get(repairing)??await provider.roomEvent(repairing);
 				await media.restore(target, data.spec, data.run);
-				await selectGhost(repairing);
+				await previewGhost(repairing);
 
 				return;
 			}
 
-			announce('Verifying saved run…');
+			announce('Checking the saved run…');
+
 			const result = await rpc('verify', data);
+
 			spec = data.spec;
 			run = {...data.run,splits: result.splits};
+
 			parent = null;
 			verified = null;
 			parentLoaded = false;
 
-			showCourse(spec);
-			retained.hidden = false;
+			zoneStatus = null;
 			showResult();
 		}
 		catch(e)
@@ -729,6 +1067,7 @@ export function activate({module,session,canvas,signal})
 		}
 		finally
 		{
+			zoneStatus = null;
 			// Clearing the picker lets the player retry the same file after a failed verification.
 			file.value = '';
 			repairing = null;
@@ -1031,6 +1370,9 @@ export function activate({module,session,canvas,signal})
 
 		const table = series.standing(state.detail.players, state.entries, state.length);
 
+		// A decided table keeps nothing in the driver's browser, from the moment the result is known.
+		if(table.over) storedClear(state);
+
 		if(series.round(state.entries) !== index)
 		{
 			// Both results are in. The countdown and the wait for a result end with the race.
@@ -1148,7 +1490,6 @@ export function activate({module,session,canvas,signal})
 				// The page closed after the finish. The drive is checked again and sent.
 				run = saved.run;
 				await rpc('verify', {spec,run});
-				retained.hidden = false;
 				waiting = 'Sending the drive you finished…';
 				void submitDrive(state);
 			}
@@ -1245,8 +1586,8 @@ export function activate({module,session,canvas,signal})
 
 			try
 			{
-				const s = await capture(), id = await specId(s);
-				showCourse(s);
+				const s = await rpc('spec'), id = await specId(s);
+				showCourse(s, 'Your circuit');
 				announce('Uploading your circuit for the other driver…');
 				current = {course: id,ref: await media.put(s),summary: descriptor(s),laps: s.laps};
 				announce('Choose the match and its circuits.');
@@ -1353,7 +1694,6 @@ export function activate({module,session,canvas,signal})
 			}
 			else announce(outcome.reason??'Race ended.');
 
-			if(run) retained.hidden = false;
 		})
 	});
 
@@ -1446,7 +1786,6 @@ export function activate({module,session,canvas,signal})
 		if(!frame.run) return;
 
 		run = frame.run;
-		retained.hidden = false;
 
 		if(liveState)
 		{
@@ -1481,6 +1820,7 @@ export function activate({module,session,canvas,signal})
 				// In a match the race before's result stays up through the next countdown.
 				const before = liveState?.length > 1 && liveState.lastResult ? liveState.lastResult + ' · ' : '';
 				notice.textContent = before + 'Ready ' + beat;
+				syncResults();
 			}
 		}
 
@@ -1616,7 +1956,7 @@ export function activate({module,session,canvas,signal})
 				}
 
 				list.value = key;
-				await selectGhost(key);
+				await previewGhost(key);
 			}).catch(e => announce(e.message));
 		} };
 
@@ -1657,7 +1997,7 @@ export function activate({module,session,canvas,signal})
 		}
 	}
 
-	lobby.protocol.addEventListener('change', () => {entered();queueMicrotask(offerPreviews);}, {signal});
+	lobby.protocol.addEventListener('change', () => {syncGhost();entered();queueMicrotask(offerPreviews);}, {signal});
 
 	lobby.protocol.addEventListener(
 		'closed'
@@ -1676,14 +2016,19 @@ export function activate({module,session,canvas,signal})
 		lobbyOpened = true;
 		padTimer ??= setInterval(padFocus, 100);
 
+		// The card's own races need no sign-in, so its circuit loads either way.
+		void freshChallenge();
+
 		try
 		{
 			await lobby.open();
+			syncGhost();
 			entered();
 		}
 		catch(error)
 		{
-			announce(error.message);
+			// Signed out, the lobby's own card asks the player to sign in.
+			if(lobby.protocol.snapshot().connected) announce(error.message);
 		}
 	};
 
