@@ -31,7 +31,7 @@ final class OffroadRun
 	public readonly Course $course;
 	public readonly array $data;
 
-	public function __construct(OffroadRace $planner, array $plan, ?Landscape $groundLand = null)
+	public function __construct(OffroadRace $planner, array $plan, ?Landscape $groundLand = null, ?GateShapes $shapes = null)
 	{
 		$this->rally = ($plan['format'] ?? null) === 'phonics-rally';
 		$line = $plan['line'] ?? [];
@@ -73,7 +73,8 @@ final class OffroadRun
 		if($loop ? $line[0] !== end($line) : end($indices) !== array_key_last($line))
 		throw new \InvalidArgumentException('Invalid off-road finish.');
 
-		$course = new Course;
+		$course = new Course($shapes);
+		$height = $this->rally ? $course->shapes->roadRaceHeight() : OffroadRace::HEIGHT;
 		$prev = -1;
 
 		$ground = static fn(float $x, float $z) => $land->height($x, $z);
@@ -99,7 +100,7 @@ final class OffroadRun
 				, $yaw
 				, 1
 				, $this->rally ? $road['width'] + 2. : OffroadRace::WIDTH
-				, $this->rally ? null : OffroadRace::HEIGHT
+				, $height
 				, $ground
 				, $this->rally
 			);

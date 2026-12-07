@@ -207,6 +207,13 @@ final class GateShapes
 	 */
 	public function kind(string $kind): array { return $this->kinds[$kind]; }
 
+	/** Opening height for generated road races, measured from the deck to the banner. */
+	public function roadRaceHeight(): float
+	{
+		$size = $this->kinds['road']['size'];
+		return min(2 * $size['default'][1], $size['height'][1]);
+	}
+
 	/**
 	 * Fit a requested opening to a kind's sizes.
 	 * @param string $kind road, water or air.

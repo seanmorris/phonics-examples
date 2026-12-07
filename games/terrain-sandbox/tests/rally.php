@@ -33,6 +33,9 @@ $run=$game->offroad;
 check($run?->rally===true,'Could not board the single-tile stage: '.$game->status()['message']);
 check($game->mode==='car' && $game->race->state==='idle','The timer must wait for the start crossing.');
 check(count($game->landscape->roads())===1 && count($run->data['gates'])===3,'Expected paved start, split and finish.');
+$roadOpening=$game->gateShapes->kind('road')['size']['default'][1];
+foreach($run->course->gates(false) as $gate)
+	check(abs($run->course->measure($gate)['window']['top']-2.*$roadOpening)<1e-6,"The rally {$gate['role']} should have dry circuit clearance.");
 $game->input(['actions'=>['rally-watch']],0.,1.6);
 for($i=0;$i<14000 && $game->race->state!=='finished';$i++) $game->step(1./60.);
 check($game->race->state==='finished','The driver did not cross the prairie finish.');
@@ -168,6 +171,8 @@ $copy->load($copy->save());
 check($copy->offroad->data==$custom->data && $copy->course->export()==$custom->course->export(),'Custom geometry changed on reload.');
 $legacy=json_decode($game->save(),true);
 unset($legacy['offroad']['road']);
+foreach($legacy['course']['gates'] as &$oldGate) $oldGate['height']=$roadOpening;
+unset($oldGate);
 $copy->load(json_encode($legacy,JSON_THROW_ON_ERROR));
 check($copy->offroad->data==$run->data && $copy->course->export()==$run->course->export(),'Old rally file lost its geometry.');
 generate($copy,$layout,$pins,['gradePreference'=>100.]);

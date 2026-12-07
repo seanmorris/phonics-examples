@@ -56,7 +56,7 @@ final class Session
 	}
 	private function openOffroad(OffroadRace $planner,array $plan): void
 	{
-		$run=new OffroadRun($planner,$plan);
+		$run=new OffroadRun($planner,$plan,shapes:$this->gateShapes);
 		$world=['schema'=>'phonics-landscape-sandbox','version'=>4,'landscape'=>json_decode($planner->land->save(),true),
 			'course'=>$run->course->export(),'weather'=>$this->weather->snapshot($this->time)];
 		// Verify a safe approach before replacing the running landscape.
@@ -4281,7 +4281,7 @@ final class Session
 			if(isset($data['offroad'])) {
 				$plan=$data['offroad']; $planner=new OffroadRace($plan['layout'] ?? []);
 				if($planner->land->recipe()!=$candidate->recipe() || isset($data['circuit'])) throw new \InvalidArgumentException('Off-road layout disagrees with the saved terrain.');
-				$offroad=new OffroadRun($planner,$plan,$candidate); $course=$offroad->course;
+				$offroad=new OffroadRun($planner,$plan,$candidate,$this->gateShapes); $course=$offroad->course;
 			}
 			if(isset($data['circuit']))
 			{

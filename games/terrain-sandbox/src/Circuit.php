@@ -345,7 +345,7 @@ final class Circuit
 		$regional = $this->featureArea !== null;
 		$width = $flooded ? ($regional ? 24. : null) : $legacyWidth;
 		$fitPavement = !$flooded && $legacyWidth === null;
-		$height = $flooded ? null : 2 * $shapes->kind('road')['size']['default'][1];
+		$height = $flooded ? null : $shapes->roadRaceHeight();
 		foreach(($legacyDensity ? $this->waypoints() : $this->gates($legacySites)) as $i => [$x,$z,$yaw])
 		{
 			// Keep the original footing over a stock generated road. An edited section uses its own pavement span.

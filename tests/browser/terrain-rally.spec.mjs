@@ -71,4 +71,6 @@ test('the three-tile rally example opens for driving across the two landscape se
 	expect(state.rallyActive).toBe(true);
 	expect(state.mode).toBe('car');
 	expect(state.recipe.grid.tiles).toHaveLength(3);
+	expect(state.course.gates).toHaveLength(34);
+	for(const gate of state.course.gates) expect(gate.height).toBeCloseTo(2 * state.gateSizes.road.height, 4);
 });
