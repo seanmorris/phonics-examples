@@ -112,6 +112,8 @@ test('durable ghost, verified successor, live race, spectator, recovery and rema
 		await Promise.all([accelerate(host),accelerate(challenger)]);
 		for(const p of [host,challenger,watcher]) await expect(notice(p)).toContainText(/wins · .* \/ |Tie · .* \/ /,{timeout:180000});
 		expect(await notice(host).textContent()).toBe(await notice(challenger).textContent());
+		// Both peers can show the finish times before Matrix confirms the result. Rematch opens after confirmation.
+		await expect(button(host,'Rematch')).toBeVisible();
 		// A finished table leaves nothing behind in the driver's browser.
 		expect(await host.evaluate(()=>Object.keys(localStorage).filter(key=>key.startsWith('terrain.live.')))).toEqual([]);
 		await expect(button(watcher,'Rematch')).toHaveCount(0);
