@@ -117,6 +117,9 @@ final class FrontMenu
 	 * 'mesh' once uploaded, whether newer data is 'fresh' and waits for upload, and when it was last 'shown'.
 	 */
 	private array $pictures = [];
+	private ?string $shownJourney = null;
+	private float $journeyShownAt = 0.;
+	private const RELIEF_TURN_RATE = .16;
 	/** How many pictures are kept. Each holds about a megabyte here and another on the graphics card. */
 	private const PICTURES = 8;
 	/** Inputs for the session, and a car choice and the level's rivals for the app, taken once each. */
@@ -938,6 +941,7 @@ final class FrontMenu
 		$this->models ??= new MenuModels($this->art->art);
 		$this->art->begin($width, $height, $reducedMotion ? 0. : $this->clock);
 		$pictures = [0, 0];
+		if($this->screen !== 'select' || $this->event !== 'journey') $this->shownJourney = null;
 
 		if($this->screen === 'attract')
 		{
@@ -979,10 +983,21 @@ final class FrontMenu
 				$this->pictures[$file]['fresh'] = false;
 			}
 
+			$elapsed = $this->clock;
+			$yaw = .6;
+			if($this->event === 'journey') {
+				if($this->shownJourney !== $file || empty($this->pictures[$file]['mesh'])) {
+					$this->shownJourney = $file;
+					$this->journeyShownAt = $this->clock;
+				}
+				$elapsed -= $this->journeyShownAt;
+				$yaw = 0.;
+			}
+			if(!$reducedMotion) $yaw += $elapsed * self::RELIEF_TURN_RATE;
 			$pictures = [
 				$this->models->car(dirname(__DIR__) . '/assets/' . $this->cars[$this->car]['id'] . '/mesh.bin.gz', ...$size(self::CAR_PANEL),
 					turn: 2.5 + ($reducedMotion ? 0. : $this->clock * .42), paint: $this->paints[$this->cars[$this->car]['id']] ?? null, glass: $this->glass[$this->cars[$this->car]['id']] ?? null),
-				$this->models->relief($this->pictures[$file]['mesh'] ?? null, $this->pictures[$file]['ranges'] ?? [], ...$size(self::TRACK_PANEL), yaw: .6 + ($reducedMotion ? 0. : $this->clock * .16)),
+				$this->models->relief($this->pictures[$file]['mesh'] ?? null, $this->pictures[$file]['ranges'] ?? [], ...$size(self::TRACK_PANEL), yaw: $yaw),
 			];
 		}
 

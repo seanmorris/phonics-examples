@@ -92,6 +92,8 @@ final class MenuRelief
 			$water = (float)$this->picture['water'];
 			$paths = [$this->picture['road']];
 		}
+		// +Z is nearest the initial menu camera. Put the departure there and leave both forks handed as driven.
+		$direction = $this->journey ? -1. : 1.;
 		$n = self::GRID;
 		$heights = array_fill(0, $n * $n, 0.);
 		$count = 0;
@@ -106,7 +108,7 @@ final class MenuRelief
 				// A sample the stage before took stands.
 				if($taken && $i % $taken === 0 && $j % $taken === 0) continue;
 
-				$heights[$j * $n + $i] = max($water, $field->height($cx + ($i / ($n - 1) * 2 - 1) * $half, $cz + ($j / ($n - 1) * 2 - 1) * $half));
+				$heights[$j * $n + $i] = max($water, $field->height($cx + ($i / ($n - 1) * 2 - 1) * $half, $cz + $direction * ($j / ($n - 1) * 2 - 1) * $half));
 
 				if((++$count & 15) === 0) yield null;
 			}
@@ -117,7 +119,7 @@ final class MenuRelief
 			if($stride === 1) $stage = $heights;
 			else for($j = 0; $j < $n; $j += $stride) for($i = 0; $i < $n; $i += $stride) $stage[] = $heights[$j * $n + $i];
 
-			yield yield from $this->assemble($stage, $samples, $cx, $cz, $half, $paths);
+			yield yield from $this->assemble($stage, $samples, $cx, $cz, $half, $direction, $paths);
 		}
 	}
 
@@ -126,7 +128,7 @@ final class MenuRelief
 	 * @param list<float> $heights Heights in meters, $n to a row, already raised to the water where it covers the land.
 	 * @return \Generator Gives way between rows, and returns the baked mesh and its draw ranges.
 	 */
-	private function assemble(array $heights, int $n, float $cx, float $cz, float $half, array $paths): \Generator
+	private function assemble(array $heights, int $n, float $cx, float $cz, float $half, float $direction, array $paths): \Generator
 	{
 		[$low, $high] = [min($heights), max($heights)];
 		// A whole landscape is far wider than it is tall, so its relief is raised to read at the size of a menu panel.
@@ -154,15 +156,17 @@ final class MenuRelief
 				$y = ($meters - $low) * $scale;
 				$gx = ($r - $l) / ($spacing * ($i === 0 || $i === $n - 1 ? 1 : 2)); $gz = ($b - $t) / ($spacing * ($j === 0 || $j === $n - 1 ? 1 : 2));
 				$x = $cx + ($i * $cell - 1) * $half;
-				$z = $cz + ($j * $cell - 1) * $half;
-				$tile = $this->picture;
-				$altitude = $meters;
+				$z = $cz + $direction * ($j * $cell - 1) * $half;
+				$slope = 1 - 1 / sqrt(1 + $gx * $gx + $gz * $gz);
 				if($this->journey) {
-					[$id,$x,$z] = $this->journey->site($x,$z);
-					$tile = $this->journey->plan['nodes'][$id];
-					$altitude += $tile['water'];
-				}
-				$color = $this->ground($tile,$y / $top, $ny / $length, $altitude, 1 - 1 / sqrt(1 + $gx * $gx + $gz * $gz), $x, $z);
+					$color = [0.,0.,0.];
+					foreach($this->journey->materials($x,$z) as $id=>$weight) {
+						$tile=$this->journey->plan['nodes'][$id];
+						[$side,$along]=$this->journey->tiles[$id];
+						$tint=$this->ground($tile,$y/$top,$ny/$length,$meters+$tile['water'],$slope,$z-$along,$x-$side);
+						foreach($tint as $channel=>$value) $color[$channel]+=$weight*$value;
+					}
+				} else $color=$this->ground($this->picture,$y/$top,$ny/$length,$meters,$slope,$x,$z);
 				$row .= pack('g3s3v2C6', $i * $cell - 1, $y, $j * $cell - 1, (int)round(32767 * $nx / $length), (int)round(32767 * $ny / $length),
 					(int)round(32767 * $nz / $length), 0, 0, (int)round(255 * $color[0]), (int)round(255 * $color[1]), (int)round(255 * $color[2]), 255, 0, self::GROUND);
 			}
@@ -177,7 +181,7 @@ final class MenuRelief
 		if($this->journey) {
 			for($j=0;$j<$n-1;$j++) {
 				for($i=0;$i<$n-1;$i++) $occupied[$j][$i]=$this->journey->contains(
-					$cx+(($i+.5)*$cell-1)*$half, $cz+(($j+.5)*$cell-1)*$half);
+					$cx+(($i+.5)*$cell-1)*$half, $cz+$direction*(($j+.5)*$cell-1)*$half);
 				yield null;
 			}
 		}
@@ -249,7 +253,7 @@ final class MenuRelief
 			$start = count($indices);
 			foreach($paths as $road) {
 				if(count($road) < ($closed ? 3 : 2)) continue;
-				$path = array_map(static fn(array $p): array => [($p[0]-$cx)/$half, ($p[1]-$cz)/$half], $road);
+				$path = array_map(static fn(array $p): array => [($p[0]-$cx)/$half, $direction*($p[1]-$cz)/$half], $road);
 				$points = count($path);
 				$stations = [];
 				$length = 0.;

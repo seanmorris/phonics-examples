@@ -133,6 +133,20 @@ foreach($levels['journeys'] as $level)
 	iterator_count($work);
 	$paths = $work->getReturn();
 	check(connectedHighways($paths), $level['name'] . ' highlights a connected road network through the fork and rejoin gaps');
+	$span = $model->plan['span'];
+	$pitch = $span + TerrainPhonics\JoinedTerrain::GAP;
+	check($model->contains(0.,$pitch/2) && $model->contains(0.,$pitch)
+		&& !$model->contains($pitch,0.), 'The fork and the gap between siblings are land while the outside of the triangle stays open');
+	$source = $model->plan['nodes']['A'];
+	$field = new TerrainPhonics\JoinedTerrain($source['recipe']+['join'=>['version'=>$source['joinVersion'],'span'=>$span,
+		'destinations'=>array_map(fn($id)=>$model->plan['nodes'][$id]['recipe'],$source['exits'])]]);
+	foreach([[0.,$pitch/2],[0.,$pitch],[-600.,$pitch/2+1400.]] as [$x,$z])
+		check(abs($model->height($x,$z)-max(0.,$field->height($z-$pitch/2,$x)-$source['water']))<1.e-6,
+			'The relief samples the same connecting terrain as the driving window');
+	check($model->materials(0.,$pitch/2) === ['A'=>.5,'B'=>.25,'C'=>.25], 'All three landscape palettes meet smoothly at the fork');
+	foreach($paths as $path) foreach($path as [$x,$z]) {
+		if(!$model->contains($x,$z)) throw new RuntimeException($level['name'] . ' has highway hanging beyond the terrain');
+	}
 	foreach($model->tiles as $id => [$x,$z]) {
 		check($model->contains($x,$z) && $model->site($x,$z)[0] === $id, 'The model samples the named square at its center');
 		$reached = false;
@@ -304,6 +318,10 @@ $counts = unpack('Vvertices/Vindices',$mesh);
 check($ranges['journey'] && $ranges['road'][1] === $ranges['edge'][1] && $ranges['road'][1] > 0
 	&& array_sum($ranges['road']) === $counts['indices'] && $counts['vertices'] < 65536, 'The Pascal model has a single set of drawable ground, outline and highway ranges');
 check(strlen($mesh) === 20 + 28*$counts['vertices'] + 2*$counts['indices'], 'The complete route menu mesh fits its declared buffers');
+$firstIndex = 16 + 28*$counts['vertices'] + 2*$ranges['road'][0];
+$vertex = unpack('vindex',$mesh,$firstIndex)['index'];
+$start = unpack('gx/gy/gz',$mesh,16+28*$vertex);
+check($start['z']>.98 && abs($start['x'])<.1, 'The road starts at the bottom center when a journey is first selected');
 
 // A typed hex color repaints a car when the catalog says where its own paint is.
 $cars = json_decode(file_get_contents(dirname(__DIR__) . '/assets/vehicles/cars.json'), true, flags: JSON_THROW_ON_ERROR);

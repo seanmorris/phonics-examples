@@ -4,13 +4,13 @@ namespace TerrainSandbox;
 
 use TerrainPhonics\{Edits, JoinedTerrain, Landscape, Recipe, SurfaceLayers, TerrainAppearance};
 
-/** Places each named landscape once in the route panel. Travel runs down the model, left exits go left. */
+/** Places each named landscape once in the route panel. Travel runs from the tip to the last row. */
 final class MenuJourney
 {
 	public readonly float $half, $middle;
 	public readonly array $rows, $tiles;
 	private readonly float $pitch;
-	private array $fields = [];
+	private array $fields = [], $junctions = [];
 
 	public function __construct(public readonly array $plan)
 	{
@@ -53,12 +53,13 @@ final class MenuJourney
 		$nodes = [];
 		foreach($stages as $id => [$recipe,$exits]) {
 			if($id === $active) $recipe = $current;
+			$joinVersion = (int)($recipe['join']['version'] ?? 1);
 			unset($recipe['join']);
 			$recipe['worldSize'] = $span;
 			$style = $recipe['preset'];
 			$appearance = TerrainAppearance::PRESET_DEFAULTS[$style] ?? [];
 			$layers = SurfaceLayers::landscape($recipe,new TerrainAppearance($appearance));
-			$nodes[$id] = ['recipe'=>$recipe, 'exits'=>$exits, 'water'=>$id === $active ? $water : $recipe['waterLevel'],
+			$nodes[$id] = ['recipe'=>$recipe, 'exits'=>$exits, 'joinVersion'=>$joinVersion, 'water'=>$id === $active ? $water : $recipe['waterLevel'],
 				'look'=>$id === $active ? $look : MenuLevels::look($style,['waterColor'=>Session::presetWaterColor($style)] + $appearance,
 					['layers'=>$layers->layers,'fields'=>$layers->fields]),
 				'roads'=>$document['journeyWindows'][$id]['roads'] ?? []];
@@ -68,7 +69,7 @@ final class MenuJourney
 		return ['journey'=>$plan];
 	}
 
-	/** The nearest tile owns its ground, with a narrow gap showing where a road bridges two tiles. */
+	/** The nearest tile owns its ground, in the diagram. */
 	public function site(float $x, float $z): array
 	{
 		$row = max(0,min(count($this->rows)-1,(int)round($z/$this->pitch)));
@@ -79,19 +80,103 @@ final class MenuJourney
 		return [$id,$z-$along,$x-$side];
 	}
 
+	/** The width of a row includes the land between siblings. Across a fork the outline widens to the next row. */
 	public function contains(float $x, float $z): bool
 	{
-		[, $u, $v] = $this->site($x,$z);
-		return max(abs($u),abs($v)) <= $this->plan['span']/2;
+		$half = $this->plan['span']/2;
+		$last = count($this->rows)-1;
+		if($z < -$half || $z > $last*$this->pitch+$half) return false;
+		$row = min($last,max(0,(int)floor($z/$this->pitch)));
+		$width = count($this->rows[$row]);
+		if($row<$last) {
+			$t = max(0.,min(1.,($z-$row*$this->pitch-$half)/JoinedTerrain::GAP));
+			// Leave a shoulder outside bends that start turning as soon as they clear the landscape.
+			$next = count($this->rows[$row+1]);
+			$t = $next >= $width ? $t*(2.-$t) : $t*$t;
+			$width += $t*($next-$width);
+		}
+		return abs($x) <= ($width-1)*$this->pitch/2 + $half;
 	}
 
-	public function height(float $x, float $z): float
+	/** Weights of the one or two landscapes across a row, using the driving terrain's connector easing. */
+	private function across(int $row, float $x): array
 	{
-		[$id,$u,$v] = $this->site($x,$z);
+		$ids = $this->rows[$row];
+		$col = max(0,min(count($ids)-1,(int)floor($x/$this->pitch + (count($ids)-1)/2)));
+		$left = $ids[$col];
+		if(!isset($ids[$col+1])) return [$left=>1.];
+		$t = JoinedTerrain::connectorWeight($x-$this->tiles[$left][0]-$this->pitch/2);
+		if($t<=0.) return [$left=>1.];
+		$right = $ids[$col+1];
+		return $t>=1. ? [$right=>1.] : [$left=>1.-$t,$right=>$t];
+	}
+
+	/** Surface colors crossfade through the same two strips as the height field. */
+	public function materials(float $x,float $z): array
+	{
+		$row = max(0,min(count($this->rows)-1,(int)floor($z/$this->pitch)));
+		$t = isset($this->rows[$row+1]) ? JoinedTerrain::connectorWeight($z-($row+.5)*$this->pitch) : 0.;
+		if($t<=0.) return $this->across($row,$x);
+		if($t>=1.) return $this->across($row+1,$x);
+		$weights=$this->across($row,$x);
+		foreach($weights as &$weight) $weight*=1.-$t;
+		unset($weight);
+		foreach($this->across($row+1,$x) as $id=>$weight) $weights[$id]=$t*$weight;
+		return $weights;
+	}
+
+	private function landHeight(string $id,float $u,float $v): float
+	{
 		$node = $this->plan['nodes'][$id];
 		$field = $this->fields[$id] ??= new Recipe($node['recipe']);
+		return $field->height($u,$v)-$node['water'];
+	}
+
+	/** Reuse the driveable fork's terrain when its children occupy their physical locations in the diagram. */
+	private function junction(string $id): ?JoinedTerrain
+	{
+		if(array_key_exists($id,$this->junctions)) return $this->junctions[$id];
+		$node = $this->plan['nodes'][$id];
+		$this->junctions[$id] = null;
+		if(!$node['exits']) return null;
+		[$x,$z] = $this->tiles[$id];
+		$sites = JoinedTerrain::origins($this->plan['span'],count($node['exits']));
+		$destinations = [];
+		foreach($node['exits'] as $i=>$child) {
+			[$side,$along] = $this->tiles[$child];
+			if(abs($along-$z-$this->pitch)>.01 || abs($side-$x-$sites[$i+1][1])>.01) return null;
+			$destinations[]=$this->plan['nodes'][$child]['recipe'];
+		}
+		return $this->junctions[$id]=new JoinedTerrain($node['recipe']+['join'=>[
+			'span'=>$this->plan['span'],'version'=>$node['joinVersion'],'destinations'=>$destinations]]);
+	}
+
+	public function height(float $x,float $z): float
+	{
+		[$id,$u,$v] = $this->site($x,$z);
 		$half = $this->plan['span']/2;
-		return max(0., $field->height(max(-$half,min($half,$u)),max(-$half,min($half,$v))) - $node['water']);
+		if(max(abs($u),abs($v)) <= $half) return max(0.,$this->landHeight($id,$u,$v));
+
+		// This parent window includes both the outgoing fork and the strip between its two destinations.
+		$row = (int)floor(($z-$half)/$this->pitch);
+		if(isset($this->rows[$row],$this->rows[$row+1])) {
+			$height=0.; $matched=true;
+			foreach($this->across($row,$x) as $parent=>$weight) {
+				$window=$this->junction($parent);
+				if(!$window) { $matched=false; break; }
+				[$side,$along]=$this->tiles[$parent];
+				$height+=$weight*($window->height($z-$along-$this->pitch/2,$x-$side)-$this->plan['nodes'][$parent]['water']);
+			}
+			if($matched) return max(0.,$height);
+		}
+
+		// A custom graph can lay out neighbors at different offsets from its driving window.
+		$height=0.;
+		foreach($this->materials($x,$z) as $tile=>$weight) {
+			[$side,$along]=$this->tiles[$tile];
+			$height+=$weight*$this->landHeight($tile,max(-$half,min($half,$z-$along)),max(-$half,min($half,$x-$side)));
+		}
+		return max(0.,$height);
 	}
 
 	/** Map a junction window into the diagram, also when a custom plan's rows have different widths. */
