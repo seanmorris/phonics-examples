@@ -266,7 +266,8 @@ check($resumed->twoGoals && $resumed->blueDepot==$blueHome && $resumed->depot==$
 foreach([true,false] as $humanCarrying) {
 	$state=['twoGoals'=>true]+$matchState(0,0,$humanCarrying,!$humanCarrying);
 	$home=$humanCarrying ? $red : $blueHome; $wrong=$humanCarrying ? $blueHome : $red;
-	$other=[$neutral['x'],$neutral['z'],0.];
+	// Keep the other driver clear of midfield so the new neutral box can be observed before collection.
+	$other=[$wrong['x']+64.,$wrong['z'],0.];
 	$onWrong=[$wrong['x'],$wrong['z'],0.];
 	$run=$setRound($state,[$red,$blueHome],$humanCarrying ? $onWrong : $other,$humanCarrying ? $other : $onWrong);
 	$s->step(1/60);
