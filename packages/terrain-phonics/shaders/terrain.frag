@@ -406,12 +406,18 @@ void main()
 	if(uBlowing.x+uBlowing.y>0. && uCraft<.5 && vWorld.y>uWaterLevel) {
 		// Snow blows where snow lies, and sand where the ground is bare and dry. The layer lies over all open
 		// ground, a little thinner off the road where rough ground breaks it up, and does not cling to a steep
-		// face.
-		float snowy=smoothstep(.02,.3,uGroundCover.y);
-		float blowing=mix(uBlowing.y*(1.-wet),uBlowing.x,snowy)*smoothstep(.5,.8,n.y);
+		// face. Snow starts to drift with the first of it to lie, faintly, and comes to full strength once half
+		// the ground is covered: quickly at first, then ever more slowly. So wisps crossing a road that is still
+		// bare are the first sign of the snow to come. Sand stops as snow starts to lie.
+		float cover=uGroundCover.y, rise=clamp(2.*cover,0.,1.);
+		float sand=uBlowing.y*(1.-wet)*(1.-smoothstep(0.,.1,cover)), snow=uBlowing.x*rise*(2.-rise);
+		float blowing=(sand+snow)*smoothstep(.5,.8,n.y);
 		if(blowing>.001) {
+			// How much of what blows here is snow. It sets the grains' color, so a trace of snow blows white and
+			// not in the sand's color, and how strongly the layer is drawn.
+			float snowy=snow/(sand+snow);
 			vec3 toEye=normalize(-vRelative);
-			float layer=terrainBlowing(vWorld,toEye,n,blowing)*(.6+.4*clamp(road,0.,1.));
+			float layer=terrainBlowing(vWorld,toEye,n,blowing,snowy)*(.6+.4*clamp(road,0.,1.));
 			// Grains in the air are lit from every side: by the whole sky, and by the sun whichever way the ground
 			// under them faces, brightest where the eye looks toward the sun through them.
 			vec3 grains=mix(uBlowingColor.rgb,vec3(.82,.88,.93),snowy);
