@@ -20,6 +20,15 @@ final class MenuArt
 	public const WIDTH = 1280., HEIGHT = 720.;
 	/** How far a box's top edge sits to the right of its bottom edge, per pixel of height. The lettering leans the same. */
 	public const SLANT = .42;
+	/**
+	 * Pairs the lettering's own spacing leaves too far apart, closed up by these fractions of a capital's height: their
+	 * diagonals and overhangs leave three times the gap of straight-sided pairs. The narrow 1 stands in a digit's full
+	 * width, so it closes up to whatever comes before it and after it.
+	 */
+	private const KERN = ['LT' => -.24, 'AT' => -.25, 'RY' => -.11];
+	private const ONE_AFTER = -.30, ONE_BEFORE = -.15;
+	/** The period's and colon's width, and the gap from the letter before to their dot, as fractions of a capital. */
+	private const DOT_WIDTH = .23, DOT_LEAD = .08;
 	public const CREAM = [.992, .925, .745];
 	/** Box outlines. */
 	public const BAR = 0, PANEL = 1, RULE = 2;
@@ -431,15 +440,35 @@ GLSL;
 		$metrics = $this->atlas['metrics'][$name];
 		$width = 0.;
 
+		$previous = null;
+
 		foreach(preg_split('//u', $text, -1, PREG_SPLIT_NO_EMPTY) as $char)
-			$width += match(true) { $char === ' ' => $metrics['space'], $char === '.' => $metrics['cap'] * .34, $char === '•' => $metrics['cap'] * .8,
+		{
+			$width += self::kern($previous, $char) * $metrics['cap'] + match(true) { $char === ' ' => $metrics['space'],
+				$char === '.' || $char === ':' => $metrics['cap'] * self::DOT_WIDTH, $char === '•' => $metrics['cap'] * .8,
 				default => $this->atlas['glyphs'][$name][$char][6] ?? 0 };
+			$previous = $char;
+		}
 
 		return $width * $size / $metrics['cap'];
 	}
 
 	/**
-	 * Queue a line of lettering. The atlas holds menu and prompt lettering. The period and bullet are drawn as shapes.
+	 * How far to close up two characters, beyond their own advances.
+	 * @param string|null $previous The character before, or null at the start.
+	 * @param string $char The character.
+	 * @return float A fraction of a capital's height, negative to close up.
+	 */
+	private static function kern(?string $previous, string $char): float
+	{
+		if($previous === null || $previous === ' ' || $char === ' ') return 0.;
+
+		return (self::KERN[$previous . $char] ?? 0.) + ($char === '1' ? self::ONE_AFTER : 0.) + ($previous === '1' ? self::ONE_BEFORE : 0.);
+	}
+
+	/**
+	 * Queue a line of lettering. The atlas holds menu and prompt lettering. The period, colon and bullet are drawn as
+	 * shapes.
 	 * @param float $x Its left, middle or right in page pixels, by align.
 	 * @param float $y The middle of its capitals.
 	 * @param float $size Height of its capitals.
@@ -456,13 +485,28 @@ GLSL;
 		$pen = $x - match($options['align'] ?? 'center') { 'left' => 0., 'right' => 1., default => .5 } * $this->measure($text, $size);
 		$top = $y - ($metrics['capTop'] + $metrics['cap'] / 2) * $scale;
 
+		$previous = null;
+
 		foreach(preg_split('//u', $text, -1, PREG_SPLIT_NO_EMPTY) as $char)
 		{
-			if($char === '.' || $char === '•')
+			$pen += self::kern($previous, $char) * $size;
+			$previous = $char;
+
+			if($char === '•')
 			{
-				$wide = $metrics['cap'] * ($char === '.' ? .34 : .8) * $scale; $r = $size * ($char === '.' ? .10 : .19);
-				$this->shape(self::DISK, $pen + $wide / 2, $char === '.' ? $y + $size / 2 - $r : $y, 2 * $r, 2 * $r, ['alpha' => $alpha]);
+				$wide = $metrics['cap'] * .8 * $scale; $r = $size * .19;
+				$this->shape(self::DISK, $pen + $wide / 2, $y, 2 * $r, 2 * $r, ['alpha' => $alpha]);
 				$pen += $wide;
+				continue;
+			}
+			if($char === '.' || $char === ':')
+			{
+				// A dot sits on the line just after the letter before. A colon's upper dot stands higher and further
+				// right by the lettering's lean.
+				$r = $size * .10; $low = $pen + $size * self::DOT_LEAD + $r; $rise = $size * .52;
+				$this->shape(self::DISK, $low, $y + $size / 2 - $r, 2 * $r, 2 * $r, ['alpha' => $alpha]);
+				if($char === ':') $this->shape(self::DISK, $low + self::SLANT * $rise, $y + $size / 2 - $r - $rise, 2 * $r, 2 * $r, ['alpha' => $alpha]);
+				$pen += $metrics['cap'] * self::DOT_WIDTH * $scale;
 				continue;
 			}
 			if($char === ' ') { $pen += $metrics['space'] * $scale; continue; }

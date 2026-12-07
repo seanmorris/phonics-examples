@@ -1870,6 +1870,11 @@ export function activate({module, canvas, session, services})
 			}
 		}
 
+		// The player's best times on the front menu's levels.
+		if(command === 'records-load') return readStored(RECORDS_PREFERENCE);
+
+		if(command.startsWith('records-save:')) return void keepStored(RECORDS_PREFERENCE, command.slice(13));
+
 		if(command.startsWith('bindings-save:'))
 		{
 			// A private window may refuse to store them; the bindings still hold for this visit.
@@ -3007,6 +3012,8 @@ function readout(value, step)
 const TAB_PREFERENCE = 'terrain-sandbox.tab';
 /** The player's key and button bindings, as the game's SandboxBindings saves them. */
 const BINDINGS_PREFERENCE = 'terrain-sandbox.bindings';
+/** The player's best times on the front menu's levels, as the game's BestTimes saves them. */
+const RECORDS_PREFERENCE = 'terrain-sandbox.records';
 const LAB_OPEN_PREFERENCE = 'terrain-sandbox.lab-open';
 const LAB_WIDTH_PREFERENCE = 'terrain-sandbox.lab-width';
 
@@ -4674,4 +4681,32 @@ function markup(journeyMarkup, grassMarkup, offroadMarkup)
 	<p data-waiting="road" hidden><span>Road edited</span><button type="button" data-waiting-do="road">Apply</button><button type="button" data-waiting-do="road-revert">Discard</button></p>
 	</div><div class="terrain-row lab-file"><button data-action="save">Save file</button><button data-action="load">Load file</button><button data-action="reset-camera">Home view</button></div><input data-file type="file" accept=".json,application/json" hidden></div>
 	</div></div></details><p class="terrain-menu-live" data-menu-live aria-live="polite"></p><output class="terrain-demo-status" data-demo-status aria-live="off" hidden></output><output class="terrain-split-time" data-split-time aria-live="polite" aria-atomic="true"></output><div class="terrain-hud"><p data-journey-sign hidden></p><p data-status role="status">Preparing the landscape…</p><p class="terrain-race" data-race hidden></p><p class="terrain-pending" data-pending>Preparing terrain…</p><pre data-diagnostics></pre></div>`;
+}
+
+/** Read text the page kept, or an empty string when there is none or storage is refused. */
+function readStored(key)
+{
+	try
+	{
+		return localStorage.getItem(key) ?? '';
+	}
+	catch
+	{
+		// Storage can be refused, as in a private window.
+	}
+
+	return '';
+}
+
+/** Keep text in the page. A private window may refuse; what it holds then lasts for this visit. */
+function keepStored(key, text)
+{
+	try
+	{
+		localStorage.setItem(key, text);
+	}
+	catch
+	{
+		// Storage can be refused, as in a private window.
+	}
 }

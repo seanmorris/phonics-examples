@@ -437,6 +437,8 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	}
 	// The front menu reads the same keys and pad. The steps that start its race reach the session as inputs.
 	if($frontOpen && $frontMenu->update($engine, $session, $frameSeconds, $menuPad)) $dirty = true;
+	// A run the front menu started and the player finished may be a new best time, which the page keeps.
+	foreach($session->takeFinishedRuns() as $run) $frontMenu->recordTime($run);
 	// A race started from the menu fades to black once its closing lettering has run, and the menu comes back.
 	$playing = !$menuOpen && !$menuShown;
 	if(!$frontOpen && $frontMenu->curtain($session, $frameSeconds, $playing && $session->raceConcluded(), $playing && $confirmPressed)) $dirty = true;

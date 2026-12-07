@@ -83,9 +83,14 @@ check(array_column($rivalSplit, 'gate') === [$gate] && $rivalSplit[0]['time'] !=
 check($session->race->status($course, $session->time)['splits'] === $localSplit && $session->message === $localMessage,
 	'The rival crossing leaves the local splits and HUD alone.');
 $driveRival = false;
+$session->timedRun = ['kind' => 'circuit', 'level' => 'test-loop', 'laps' => 1, 'signature' => $course->signature()];
 for($i = 0; $i < 600 && $session->race->state !== 'finished'; $i++) $systems->update($dt);
 check($session->race->state === 'finished' && $rivalRace->nextGate($course)['id'] === $finish
 	&& $rivalRace->status($course, $session->time)['best'] === null, 'Only the finisher records a result.');
+$runs = $session->takeFinishedRuns();
+check(count($runs) === 1 && $runs[0]['level'] === 'test-loop' && $runs[0]['laps'] === 1
+	&& $runs[0]['seconds'] === $session->race->status($course, $session->time)['time'] && $session->takeFinishedRuns() === [],
+	'A race the front menu started hands over the player\'s time once, when the player finishes.');
 $session->input(['actions' => ['fly']], $dt, 1.);
 $systems->update($dt);
 check($rivalRace->state === 'running' && $rivalRace->nextGate($course)['id'] === $finish,

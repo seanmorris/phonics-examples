@@ -127,10 +127,17 @@ final class FrontMenu
 	private ?string $chosenCar = null;
 	private ?array $chosenRivals = null;
 	private ?MenuLaunch $launch = null;
+	/** The level the launch under way started, whose finished runs count toward its best times. */
+	private ?array $launching = null;
+	/** The player's best times, which the page keeps between visits, read when first wanted. */
+	private ?BestTimes $times = null;
 	private int $settle = 0;
 	private ?MenuArt $art = null;
 	private ?MenuModels $models = null;
-	/** @var callable(string): mixed The page: 'online', 'lab', 'front-menu:on', 'front-menu:off' and 'announce:…'. */
+	/**
+	 * @var callable(string): mixed The page: 'online', 'lab', 'front-menu:on', 'front-menu:off', 'announce:…', and
+	 * 'records-load' and 'records-save:…' for the best times.
+	 */
 	private $page;
 
 	/**
@@ -340,6 +347,8 @@ final class FrontMenu
 			// level that lists no rivals is raced alone whatever the selector says.
 			$rivals = $this->event === 'journey' || $rival === '' ? [] : array_slice($track['rivals'] ?? [['car' => null, 'paint' => null, 'tint' => null]], 0, Session::MAX_RIVALS);
 			$this->chosenRivals = $rivals;
+			$this->launching = $this->event === 'journey' ? ['kind' => 'journey', 'level' => $track['id']]
+				: ['kind' => 'circuit', 'level' => $track['id'], 'laps' => self::LAPS[$this->laps]];
 			// The level is a sandbox save with its road already surveyed, so starting it is a load.
 			$this->launch = new MenuLaunch(['save' => $track['file']] + ($this->event === 'journey' ? ['event' => 'journey']
 				: ['event' => 'circuit', 'laps' => self::LAPS[$this->laps], 'rival' => $rivals ? $rival : null, 'rivals' => count($rivals)]));
@@ -470,6 +479,14 @@ final class FrontMenu
 
 			if($this->launch->done)
 			{
+				// From here the level's finished runs count. A circuit counts while its course stays as it started.
+				if($this->launching !== null)
+				{
+					$session->timedRun = $this->launching
+						+ ($this->launching['kind'] === 'circuit' ? ['signature' => $session->course->signature()] : []);
+					$this->launching = null;
+				}
+
 				// The cars are placed. The screen lifts once the scene has drawn the land a few times.
 				if($this->settle <= 0) {
 					$this->launch = null;
@@ -831,7 +848,8 @@ final class FrontMenu
 
 		if(!$field) return;
 
-		[$size, $chip, $gap, $room] = [12., 13., 12., 318.];
+		// The names run no further right than before the selectors were widened to Start's ends.
+		[$size, $chip, $gap, $room] = [12., 13., 12., 1240. - $x];
 		$width = $this->art->measure('VS', $size) + $gap;
 
 		foreach($field as [$name]) $width += $chip + 5 + $this->art->measure($name, $size) + $gap;
@@ -885,39 +903,130 @@ final class FrontMenu
 		$this->button(['id' => 'track', 'index' => $row('track'), 'x' => 983., 'y' => 463., 'w' => 496., 'h' => 50., 'label' => $track['name'], 'focused' => $focus === 'track',
 			'selector' => true, 'size' => strlen($track['name']) > 22 ? 16. : (strlen($track['name']) > 13 ? 19. : 25.), 'k' => $this->appear(5)]);
 		$this->text($car['by'] === null ? $car['full'] : $car['full'] . ' • MODEL BY ' . $car['by'], 367, 517, 13, $this->appear(6), ['alpha' => .9]);
-		$this->text($journey ? 'STARTS IN ' . $track['first'] . ' • ' . $track['landscapes'] . ' LANDSCAPES' : 'CIRCUIT • ' . number_format($track['miles'], 1) . ' MI',
+		$best = $journey ? null : $this->times()->circuit((string)($track['id'] ?? ''), self::LAPS[$this->laps]);
+		$this->text($journey ? 'STARTS IN ' . $track['first'] . ' • ' . $track['landscapes'] . ' LANDSCAPES'
+			: 'CIRCUIT • ' . number_format($track['miles'], 1) . ' MI' . ($best === null ? '' : ' • BEST ' . BestTimes::clock($best)),
 			983, 517, $journey ? 13 : 15, $this->appear(6));
+
+		[$start, $short, $row2] = [['x' => 637., 'y' => 617., 'w' => 540., 'h' => 61.], 36., 562.];
 
 		if(!$journey)
 		{
+			// The laps and rival selectors' outer ends lie on the lines of Start's slanted ends, and they meet between.
+			// A slanted box's width is across its widest, so an end at the middle of its height sits in from that.
+			$end = static fn(float $side, float $y, float $h): float => $start['x'] + $side * ($start['w'] / 2 - MenuArt::SLANT * $start['h'] / 2)
+				+ MenuArt::SLANT * ($start['y'] - $y) + $side * MenuArt::SLANT * $h / 2;
+			[$left, $meet, $right] = [$end(-1., $row2, $short), 614., $end(1., $row2, $short)];
 			$laps = self::LAPS[$this->laps];
-			$this->button(['id' => 'laps', 'index' => $row('laps'), 'x' => 508., 'y' => 562., 'w' => 214., 'h' => 36., 'label' => $laps . ($laps === 1 ? ' LAP' : ' LAPS'),
-				'focused' => $focus === 'laps', 'selector' => true, 'size' => 15., 'k' => $this->appear(7), 'border' => 4., 'radius' => 8.]);
-			$this->button(['id' => 'rival', 'index' => $row('rival'), 'x' => 756., 'y' => 562., 'w' => 286., 'h' => 36., 'label' => array_values(self::RIVALS)[$this->rival],
-				'focused' => $focus === 'rival', 'selector' => true, 'size' => 15., 'k' => $this->appear(7.5), 'border' => 4., 'radius' => 8.]);
+			$this->button(['id' => 'laps', 'index' => $row('laps'), 'x' => ($left + $meet + 1) / 2, 'y' => $row2, 'w' => $meet + 1 - $left, 'h' => $short,
+				'label' => $laps . ($laps === 1 ? ' LAP' : ' LAPS'), 'focused' => $focus === 'laps', 'selector' => true, 'size' => 15., 'k' => $this->appear(7),
+				'border' => 4., 'radius' => 8.]);
+			$this->button(['id' => 'rival', 'index' => $row('rival'), 'x' => ($meet - 1 + $right) / 2, 'y' => $row2, 'w' => $right - $meet + 1, 'h' => $short,
+				'label' => array_values(self::RIVALS)[$this->rival], 'focused' => $focus === 'rival', 'selector' => true, 'size' => 15., 'k' => $this->appear(7.5),
+				'border' => 4., 'radius' => 8.]);
 
-			if(array_keys(self::RIVALS)[$this->rival] !== '') $this->roster($track, 922., 562., $this->appear(7.5));
+			if(array_keys(self::RIVALS)[$this->rival] !== '') $this->roster($track, $right + 23., $row2, $this->appear(7.5));
 		}
 
-		$this->button(['id' => 'start', 'index' => $row('start'), 'x' => 637., 'y' => 617., 'w' => 540., 'h' => 61., 'label' => $journey ? 'START JOURNEY' : 'START RACE',
+		$this->button(['id' => 'start', 'index' => $row('start'), 'x' => $start['x'], 'y' => $start['y'], 'w' => $start['w'], 'h' => $start['h'], 'label' => $journey ? 'START JOURNEY' : 'START RACE',
 			'focused' => $focus === 'start', 'size' => 35., 'k' => $this->appear(8), 'border' => 7., 'radius' => 12.]);
 		if($this->message !== '') $this->text($this->message, 1090, 617, 12, 1., ['alpha' => max(0., min(1., 4 - ($this->clock - $this->flash)))]);
 	}
 
-	/** Shown over the world while the race is set up. */
+	/**
+	 * Shown over the world while the race is set up. A journey's screen also lists the player's best time to each of
+	 * its destinations.
+	 */
 	private function loadingScreen(): void
 	{
 		$this->header(match($this->event) { 'delivery'=>'DELIVERY VS CPU', 'journey'=>'JOURNEY', default=>'SINGLE RACE' });
 		$k = $this->appear(2);
-		$this->box(['x' => 640., 'y' => 360., 'w' => 760., 'h' => 150., 'kind' => MenuArt::PANEL, 'fill' => MenuArt::PLUM, 'border' => 4.6, 'radius' => 10., 'cut' => 30.,
+		$destinations = $this->event === 'journey' ? $this->destinations($this->choice()) : [];
+		// With a table of times beneath it, the panel moves up to make room.
+		$y = $destinations ? 290. : 360.;
+		$this->box(['x' => 640., 'y' => $y, 'w' => 760., 'h' => 150., 'kind' => MenuArt::PANEL, 'fill' => MenuArt::PLUM, 'border' => 4.6, 'radius' => 10., 'cut' => 30.,
 			'glints' => [[.7, -1, 46, .55], [.25, 1, 40, .45]]], $k);
-		$this->text($this->event === 'delivery' ? $this->message : $this->choice()['name'], 640, 332, 30, $k);
+		$this->text($this->event === 'delivery' ? $this->message : $this->choice()['name'], 640, $y - 28, 30, $k);
 		// The words stay where three dots would center them, and the dots come and go after them.
 		$words = $this->launch?->message ?? 'LOADING';
 		$left = 640 - $this->art->measure($words . '...', 15) / 2;
-		$this->text($words, $left, 388, 15, $k, ['align' => 'left']);
+		$this->text($words, $left, $y + 28, 15, $k, ['align' => 'left']);
 		$dots = $this->reduced ? 3 : (int)floor(($this->clock - $this->entered) * 2.5) % 4;
-		if($dots) $this->text(str_repeat('.', $dots), $left + $this->art->measure($words, 15), 388, 15, $k, ['align' => 'left']);
+		if($dots) $this->text(str_repeat('.', $dots), $left + $this->art->measure($words, 15), $y + 28, 15, $k, ['align' => 'left']);
+
+		if($destinations) $this->bestTimes($destinations, $this->choice(), 385., $this->appear(3));
+	}
+
+	/**
+	 * A journey's destinations: its end landscapes, those no road leads on from, in the order of the network.
+	 * @param array $journey The journey level, as level() describes it.
+	 * @return array<string,string> Lettered landscape names by their ID in the network.
+	 */
+	private function destinations(array $journey): array
+	{
+		$names = [];
+
+		foreach($journey['picture']['journey']['nodes'] ?? [] as $id => $node)
+			if(!($node['exits'] ?? []) && is_string($node['recipe']['preset'] ?? null))
+				$names[(string)$id] = MenuLevels::lettering(str_replace('-', ' ', $node['recipe']['preset']));
+
+		ksort($names);
+
+		return $names;
+	}
+
+	/**
+	 * A table of the player's best time to each destination, beneath the loading panel.
+	 * @param array<string,string> $destinations Names by ID, from destinations().
+	 * @param array $journey The journey level.
+	 * @param float $top The table's top edge.
+	 * @param float $k How far it has appeared.
+	 */
+	private function bestTimes(array $destinations, array $journey, float $top, float $k): void
+	{
+		[$row, $head] = [34., 46.];
+		$h = $head + count($destinations) * $row + 14.;
+		$this->box(['x' => 640., 'y' => $top + $h / 2, 'w' => 760., 'h' => $h, 'kind' => MenuArt::PANEL, 'fill' => MenuArt::PLUM, 'border' => 4.6,
+			'radius' => 10., 'cut' => 30.], $k);
+		$this->text('BEST TIMES', 640, $top + $head / 2 + 2, 17, $k);
+		$y = $top + $head + $row / 2;
+
+		foreach($destinations as $id => $name)
+		{
+			$best = $this->times()->journey((string)($journey['id'] ?? ''), $id);
+			$this->text($name, 300, $y, 15, $k, ['align' => 'left']);
+			$this->text($best === null ? 'NOT YET REACHED' : BestTimes::clock($best), 980, $y, 15, $k, ['align' => 'right', 'alpha' => $best === null ? .6 : 1.]);
+			$y += $row;
+		}
+	}
+
+	/**
+	 * The player's best times, read from the page the first time they are wanted.
+	 * @return BestTimes The times.
+	 */
+	private function times(): BestTimes
+	{
+		if($this->times === null)
+		{
+			$kept = ($this->page)('records-load');
+			$this->times = BestTimes::load(is_string($kept) ? $kept : null);
+		}
+
+		return $this->times;
+	}
+
+	/**
+	 * Keep a finished run's time when it is the player's best, and have the page keep the times.
+	 * @param array $run From Session::takeFinishedRuns().
+	 * @return bool Whether it is a new best.
+	 */
+	public function recordTime(array $run): bool
+	{
+		if(!$this->times()->record($run)) return false;
+
+		($this->page)('records-save:' . $this->times()->save());
+
+		return true;
 	}
 
 	/**

@@ -404,4 +404,51 @@ foreach([true, false] as $skip) {
 		'The last shells fade into route selection without input');
 }
 
+// Best times: a circuit's for each number of laps, a journey's for each destination, kept by the page.
+$times = TerrainSandbox\BestTimes::load('{"circuits":{"canyon":{"3":95.5,"0":4,"2":"x"},"":{"1":3}},"journeys":{"pass":{"E":300,"F":-1}}}');
+check($times->circuit('canyon', 3) === 95.5 && $times->circuit('canyon', 2) === null && $times->circuit('canyon', 0) === null
+	&& $times->journey('pass', 'E') === 300. && $times->journey('pass', 'F') === null, 'Kept times load, and damaged entries are left out');
+check(TerrainSandbox\BestTimes::load('not json')->circuit('canyon', 3) === null && TerrainSandbox\BestTimes::load(null)->journey('pass', 'E') === null,
+	'Unreadable or missing times start empty');
+check(!$times->record(['kind' => 'circuit', 'level' => 'canyon', 'laps' => 3, 'seconds' => 96.]) && $times->circuit('canyon', 3) === 95.5
+	&& $times->record(['kind' => 'circuit', 'level' => 'canyon', 'laps' => 3, 'seconds' => 94.25]) && $times->circuit('canyon', 3) === 94.25
+	&& $times->record(['kind' => 'circuit', 'level' => 'canyon', 'laps' => 5, 'seconds' => 160.]) && $times->circuit('canyon', 3) === 94.25,
+	'A circuit keeps the best time for each number of laps');
+check($times->record(['kind' => 'journey', 'level' => 'pass', 'destination' => 'F', 'seconds' => 410.])
+	&& !$times->record(['kind' => 'journey', 'level' => 'pass', 'destination' => 'E', 'seconds' => 301.])
+	&& !$times->record(['kind' => 'journey', 'level' => 'pass', 'destination' => 'E', 'seconds' => NAN])
+	&& $times->journey('pass', 'F') === 410. && $times->journey('pass', 'E') === 300., 'A journey keeps the best time to each destination');
+$again = TerrainSandbox\BestTimes::load($times->save());
+check($again->circuit('canyon', 5) === 160. && $again->journey('pass', 'F') === 410., 'Saved times read back');
+check(TerrainSandbox\BestTimes::clock(252.314) === '4:12.31' && TerrainSandbox\BestTimes::clock(45.1) === '0:45.10',
+	'Times read in minutes, seconds and hundredths');
+$page = [];
+$timed = new TerrainSandbox\FrontMenu(static function(string $command) use (&$page) {
+	$page[] = $command;
+	return $command === 'records-load' ? '{"circuits":{"canyon":{"3":95.5}}}' : null;
+}, []);
+check($page === [], 'The menu reads the times only when it wants them');
+check($timed->recordTime(['kind' => 'circuit', 'level' => 'canyon', 'laps' => 3, 'seconds' => 90.]) && $page[0] === 'records-load'
+	&& json_decode(substr($page[1], 13), true)['circuits']['canyon']['3'] === 90. && str_starts_with($page[1], 'records-save:'),
+	'A new best is handed to the page to keep');
+check(!$timed->recordTime(['kind' => 'circuit', 'level' => 'canyon', 'laps' => 3, 'seconds' => 91.]) && count($page) === 2,
+	'A slower run is not');
+$destinations = (new ReflectionMethod($timed, 'destinations'))->invoke($timed, ['picture' => ['journey' => ['nodes' => [
+	'A' => ['exits' => ['B', 'C'], 'recipe' => ['preset' => 'heather-moor']], 'C' => ['exits' => [], 'recipe' => ['preset' => 'basalt-fjords']],
+	'B' => ['exits' => [], 'recipe' => ['preset' => 'canyon']]]]]]);
+check($destinations === ['B' => 'CANYON', 'C' => 'BASALT FJORDS'], 'A journey\'s destinations are its end landscapes, in order');
+
+$journeyRun = new Session;
+$journeyRun->timedRun = ['kind' => 'journey', 'level' => 'pass'];
+$journeyRun->journeyClock = new TerrainSandbox\JourneyClock(10.);
+$journeyRun->journeyClock->split = ['label' => 'Journey finish', 'at' => 380., 'seconds' => 370.];
+(new ReflectionProperty($journeyRun, 'square'))->setValue($journeyRun, 'E');
+$finishJourney = new ReflectionMethod($journeyRun, 'finishJourney');
+$finishJourney->invoke($journeyRun);
+check($journeyRun->takeFinishedRuns() === [['kind' => 'journey', 'level' => 'pass', 'destination' => 'E', 'seconds' => 370.]],
+	'A journey the front menu started hands over the time to the destination it finished in');
+$journeyRun->timedRun = null;
+$finishJourney->invoke($journeyRun);
+check($journeyRun->takeFinishedRuns() === [], 'A journey the menu did not start hands over nothing');
+
 echo "$checks front menu checks passed.\n";

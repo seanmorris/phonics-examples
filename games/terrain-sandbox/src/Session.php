@@ -156,6 +156,14 @@ final class Session
 	public ?JourneyClock $journeyClock = null;
 	/** A journey launched from the game menu parks the car until the selection screen returns. */
 	public bool $parkForJourneyShow = false;
+	/**
+	 * The front menu's level under way, whose finished runs count toward its best times: 'kind' 'circuit' with
+	 * 'level', 'laps' and the course's 'signature' when it started, or 'journey' with 'level'. Null for anything else,
+	 * and cleared by loading another landscape.
+	 */
+	public ?array $timedRun = null;
+	/** Runs of the timed level finished since the application last took them. */
+	private array $finishedRuns = [];
 	private ?JourneyDriver $journeyDriver = null;
 	public ?DeliveryRun $delivery = null;
 	private float $aspect = 16/9;
@@ -1214,6 +1222,7 @@ final class Session
 					$stages = $this->square === null ? [] : [$this->square,...$this->network->nodes[$this->square]['exits']];
 					$finish=$this->journeyClock->advance($this->journeySigns->timingGates,$stages,$before,$after,$this->time,$seconds);
 					if($finish) {
+						$this->finishJourney();
 						$this->journeyDriver=null;
 						$this->celebrateFinish($finish);
 					}
@@ -1330,9 +1339,11 @@ final class Session
 			if($this->duel && $race->state === 'finished' && ($id === $this->opponentEntity || $id === $this->vehicles['car'] || in_array($id,$this->fieldEntities,true))) continue;
 			if($segment === null && $race->state === 'idle') continue;
 			$event = $race->guard($this->course, $motion->vehicle, $motion->boarding);
+			$wasRunning = $race->state === 'running';
 			if($event === null && !$this->paused && $segment !== null)
 				$event = $race->advance($this->course, $segment[0], $segment[1], $this->time - $seconds,
 					$seconds, $motion->vehicle, $motion->boarding);
+			if($wasRunning && $race->state === 'finished' && $id === $this->vehicles['car']) $this->finishCircuit($race);
 			if($event !== null && $id === $this->viewedRacer())
 			{
 				$this->message = $event;
@@ -3471,6 +3482,57 @@ final class Session
 	}
 
 	/** Place the display once, beyond the finish boundary and above the skyline seen from the braking car. */
+	/**
+	 * Hand over the time of a circuit race the front menu started, once the player's car finishes it. A replay, a
+	 * shared race, a lap the CPU drove for the player or a course changed since the start does not count.
+	 * @param Race $race The player's car's race.
+	 * @return void Queues the run for takeFinishedRuns().
+	 */
+	private function finishCircuit(Race $race): void
+	{
+		$run = $this->timedRun;
+
+		if(($run['kind'] ?? null) !== 'circuit' || $this->demo->playhead !== null || $this->trial !== null
+			|| $this->watchingDriver() || $this->course->signature() !== ($run['signature'] ?? null))
+			return;
+
+		// The race's own status gives its time, so the race simulation's source, which online races fingerprint, is
+		// left as it was.
+		$seconds = $race->status($this->course, $this->time)['time'];
+		if(is_float($seconds) || is_int($seconds)) $this->finishedRuns[] = ['kind' => 'circuit', 'level' => $run['level'], 'laps' => $run['laps']
+			, 'seconds' => $seconds];
+	}
+
+	/**
+	 * Hand over the time of a journey the front menu started, once the car crosses a destination's finish: the
+	 * destination is the end landscape it crossed in. A replay or a finish the CPU drove to does not count.
+	 * @return void Queues the run for takeFinishedRuns().
+	 */
+	private function finishJourney(): void
+	{
+		$run = $this->timedRun;
+		$seconds = $this->journeyClock?->split['seconds'] ?? null;
+
+		if(($run['kind'] ?? null) !== 'journey' || $this->demo->playhead !== null || $this->journeyDriver !== null
+			|| $seconds === null || $this->square === null)
+			return;
+
+		$this->finishedRuns[] = ['kind' => 'journey', 'level' => $run['level'], 'destination' => $this->square
+			, 'seconds' => $seconds];
+	}
+
+	/**
+	 * Take the front menu's runs finished since the last call, for its best times.
+	 * @return list<array> Runs as BestTimes::record() takes them.
+	 */
+	public function takeFinishedRuns(): array
+	{
+		$runs = $this->finishedRuns;
+		$this->finishedRuns = [];
+
+		return $runs;
+	}
+
 	private function celebrateFinish(array $gate): void
 	{
 		[$x,,$z]=$gate['position'];
@@ -4313,6 +4375,7 @@ final class Session
 		$this->installClimate($climate);
 		$this->lapWeather = $lapWeather;
 		$this->leadLap = null;
+		$this->timedRun = null;
 		$this->balloons = $balloons;
 		$this->weather->restore($weather,$this->time);
 		$this->startingGround = $this->weather->ground($this->time);

@@ -76,7 +76,7 @@ final class MenuLevels
 	}
 
 	/** The menu's lettering has capitals, digits and ( ) - + & !. Anything else becomes a space. */
-	private static function lettering(string $name): string
+	public static function lettering(string $name): string
 	{
 		return trim((string)preg_replace('/\s+/', ' ', (string)preg_replace('/[^A-Z0-9 ()&!+-]/', ' ', strtoupper($name)))) ?: 'TRACK';
 	}
