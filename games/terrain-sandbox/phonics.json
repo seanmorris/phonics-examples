@@ -380,7 +380,7 @@
     "src/CurveSigns.php": "sha256-KpEh6XRqsNKBoK8sJ4gZMjYtFNwh8bbjbdECoksZ7vY=",
     "src/DeliveryArena.php": "sha256-G+mPjE+E3EKeXEtMo5hKFeVzrCsWNONhWuKCNBzmmdQ=",
     "src/DeliveryBeacon.php": "sha256-eziaIs4JoKuHHkSFu2UVwWBfTwyxWCwBl6qARM8qS2E=",
-    "src/DeliveryDriver.php": "sha256-grgnXLDpUvlbauqLVeGnAfiXbBhuB8KrezsQxyaAgZk=",
+    "src/DeliveryDriver.php": "sha256-IPEsMiCeTXTbwTKB3Oep6QUI58gYPV6nr40NFEnRkaM=",
     "src/DeliveryMatch.php": "sha256-zTNj+60q7Y8NrnxTK9EoKgO5hmlhyS8aVtS9acdPsi8=",
     "src/DeliveryRun.php": "sha256-nKoDjQ7xT0fVb63zM9dd3VW9BrxZcfgGRytksRMaPI8=",
     "src/DemoEvents.php": "sha256-0oArfNZgytX6BWucbaGHuKfqXx8pJqEEFVHv5EQztPs=",
