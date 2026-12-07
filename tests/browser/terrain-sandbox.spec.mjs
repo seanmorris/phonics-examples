@@ -5808,6 +5808,7 @@ test('a mid-drive demo can be scrubbed and forked into an independently playable
 	await press(page, 'jet');
 	await expect.poll(async() => (await status(page)).mode).toBe('jet');
 	await press(page, 'demo-stop');
+	await expect.poll(async() => (await status(page)).demo.recording).toBe(false);
 	const duration = (await status(page)).demo.duration;
 
 	await press(page, 'demo-back');
