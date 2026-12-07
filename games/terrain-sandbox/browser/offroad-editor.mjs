@@ -1,17 +1,28 @@
 /** The Lab edits tiles and checkpoint positions. PHP surveys the terrain and resolves the course. */
-function markup(options)
+function markup(options, mode = 'offroad')
 {
-	return `<section class="terrain-section" role="tabpanel" id="terrain-section-offroad" aria-labelledby="terrain-tab-offroad" data-tab-panel="offroad" hidden>
+	const rally = mode === 'rally';
+
+	const html = `<section class="terrain-section" role="tabpanel" id="terrain-section-${mode}" aria-labelledby="terrain-tab-${mode}" data-tab-panel="${mode}" hidden>
 	<style>
 	.offroad-map{display:block;width:100%;height:auto;touch-action:none;background:#152821;border:1px solid #657e6c;border-radius:5px}
 	.offroad-tools{display:flex;gap:.4rem;flex-wrap:wrap;margin:.45rem 0}.offroad-tools button{flex:1 1 auto}
 	.offroad-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem .75rem}
 	.offroad-fields label{display:grid;gap:3px}.offroad-fields :is(select,input){min-width:0;width:100%;box-sizing:border-box}
-	</style><h3>Off-road race</h3>
-	<canvas class="offroad-map" width="640" height="360" aria-label="Landscape grid and ordered checkpoints" tabindex="0"></canvas>
-	<p class="terrain-note">Click an empty square to add a landscape. Drag a tile to move it, or drag a numbered gate to reroute.</p>
+	</style><h3>${rally ? 'Rally stage' : 'Off-road race'}</h3>
+	<canvas class="offroad-map" width="640" height="360" aria-label="${rally ? 'Rally tiles, road and route points' : 'Landscape grid and ordered checkpoints'}" tabindex="0"></canvas>
+	<p class="terrain-note">Click an empty square to add a landscape. ${rally
+		? 'Drag S and F to place the start and finish. Add via points to steer the road through a pass. The yellow marks show the timed splits.'
+		: 'Drag a tile to move it, or drag a numbered gate to reroute.'}</p>
 	<div class="offroad-tools"><button type="button" data-or="out" aria-label="Zoom out">−</button><button type="button" data-or="in" aria-label="Zoom in">+</button>
 	<button type="button" data-or="remove">Remove tile</button></div>
+	${rally
+		? `<div class="offroad-tools"><label>Map tool <select data-or="tool">
+	<option value="tiles">Move tiles or points</option><option value="start">Place start</option>
+	<option value="via">Add via point</option><option value="finish">Place finish</option></select></label>
+	<button type="button" data-or="unpin">Remove selected via</button></div>
+	<button type="button" data-or="example">Try Prairie → Canyon → Mountain Ridges</button>`
+		: ''}
 	<div class="offroad-fields"><label>Landscape<select data-or="preset">${options('rolling-prairie')}</select></label>
 	<label>Seed<input data-or="seed" maxlength="128" value="first-light"></label>
 	<label>Orientation<select data-or="flip"><option value="false">North up</option><option value="true">Flip north/south</option></select></label>
@@ -20,26 +31,37 @@ function markup(options)
 	).join(
 		''
 	)}</select></label>
-	<label>Course<select data-or="loop"><option value="true">Loop</option><option value="false">Point to point</option></select></label>
-	<label>Target distance (mi)<input data-or="miles" type="number" min=".25" max="60" step=".25"></label>
-	<label>Gate spacing (mi)<input data-or="spacing" type="number" min=".1" max="10" step=".1"></label></div>
-	<div class="offroad-tools"><button type="button" data-or="build">Generate race</button><button type="button" data-or="cancel" hidden>Cancel</button>
+	${rally
+		? ''
+		: `<label>Course<select data-or="loop"><option value="true">Loop</option><option value="false">Point to point</option></select></label>
+	<label>Target distance (mi)<input data-or="miles" type="number" min=".25" max="60" step=".25"></label>`}
+	<label>${rally
+		? 'Split spacing'
+		: 'Gate spacing'} (mi)<input data-or="spacing" type="number" min=".1" max="10" step=".1"></label></div>
+	<div class="offroad-tools"><button type="button" data-or="build">${rally ? 'Generate road' : 'Generate race'}</button><button type="button" data-or="cancel" hidden>Cancel</button>
 	<button type="button" data-or="drive">Drive from start</button><button type="button" data-or="watch">Watch CPU</button></div>
-	<div class="offroad-tools"><button type="button" data-or="open">Load race…</button><button type="button" data-or="save">Save race…</button></div>
+	<div class="offroad-tools"><button type="button" data-or="open">Load ${rally
+		? 'stage'
+		: 'race'}…</button><button type="button" data-or="save">Save ${rally ? 'stage' : 'race'}…</button></div>
 	<input type="file" data-or="file" accept=".json,application/json" hidden><output aria-live="polite" data-or="note"></output></section>`;
+
+	return rally ? html.replaceAll('data-or=', 'data-rally=') : html;
 }
 
-function mount(frame, push, signal)
+function mount(frame, push, signal, mode = 'offroad')
 {
-	const panel = frame.querySelector('[data-tab-panel=offroad]');
+	const rally = mode === 'rally';
+	const attr = rally ? 'data-rally' : 'data-or';
+	const panel = frame.querySelector(`[data-tab-panel=${mode}]`);
 	const canvas = panel.querySelector('canvas');
 	const ctx = canvas.getContext('2d');
 
-	const field = name => panel.querySelector('[data-or="' + name + '"]');
+	const field = name => panel.querySelector(`[${attr}="${name}"]`);
 
 	const tile = (col, row) => ({col,row,preset: 'rolling-prairie',seed: 'first-light',flip: false});
-	let layout = {tiles: [tile(0, 0)],span: 2048,miles: 3,spacing: .5,loop: true}, selected = 0, zoom = 1;
-	let plan = null, working = false, note = '', drag = null, active = false, pending = null, serial = 0;
+	let layout = {tiles: [tile(0, 0)],span: 2048,miles: 3,spacing: .5,loop: !rally}, selected = 0, zoom = 1;
+	let pins = null, selectedPin = -1;
+	let plan = null, working = false, note = '', drag = null, active = false, pending = null, serial = rally ? -1 : 0;
 	const images = new Map();
 
 	const key = t => JSON.stringify([layout.span,t.preset,t.seed,t.flip]);
@@ -85,6 +107,84 @@ function mount(frame, push, signal)
 		return found;
 	}
 
+	function routePoints()
+	{
+		if(pins) return pins;
+
+		const cells = layout.tiles;
+
+		return [[cells[0].col - .32, cells[0].row]
+			, ...cells.slice(1, -1).map(t => [t.col,t.row])
+			, [cells.at(-1).col + .32, cells.at(-1).row]
+		];
+	}
+
+	function markers(g, project)
+	{
+		const points = routePoints();
+
+		if(!plan)
+		{
+			ctx.beginPath();
+			points.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](...g.screen(...p)));
+			ctx.setLineDash([5,5]);
+			ctx.strokeStyle = '#e9deac';
+			ctx.stroke();
+			ctx.setLineDash([]);
+		}
+		else
+		for(const idx of plan.gates.slice(1, -1))
+		{
+			const [x,y] = project(plan.line[idx]);
+			ctx.fillStyle = '#ffdd79';
+			ctx.fillRect(x-2, y-2, 4, 4);
+		}
+
+		points.forEach((p, i) => {
+			const [x,y] = drag?.pin===i ? drag.pos : g.screen(...p);
+			ctx.beginPath();
+			ctx.arc(x, y, i===selectedPin ? 10 : 8, 0, 2*Math.PI);
+			ctx.fillStyle = i===0 ? '#385e25' : i===points.length-1 ? '#862f21' : '#204d67';
+			ctx.fill();
+			ctx.strokeStyle = 'white';
+			ctx.stroke();
+			ctx.fillStyle = 'white';
+			ctx.textAlign = 'center';
+			ctx.fillText(i===0 ? 'S' : i===points.length-1 ? 'F' : String(i), x, y+4);
+		});
+	}
+
+	function setPin(point, index)
+	{
+		pins = routePoints().map(p => [...p]);
+
+		if(index===null)
+		{
+			// Insert into the nearest leg, so adding a pass near the start keeps the finish in place.
+			let best = Infinity;
+
+			for(let i = 1; i<pins.length; i++)
+			{
+				const [a,b] = pins[i-1], dx = pins[i][0]-a, dz = pins[i][1]-b;
+				const f = Math.min(1, Math.max(0, ((point[0]-a)*dx+(point[1]-b)*dz)/(dx*dx+dz*dz || 1)));
+				const d = Math.hypot(point[0]-a-f*dx, point[1]-b-f*dz);
+
+				if(d<best)
+				{
+					best = d;
+					index = i;
+				}
+			}
+
+			pins.splice(index, 0, point);
+		}
+		else pins[index] = point;
+
+		selectedPin = index;
+		field('tool').value = 'tiles';
+		change();
+	}
+
 	function paint()
 	{
 		const g = geometry(), s = g.scale, half = s/2, group = connected();
@@ -120,14 +220,27 @@ function mount(frame, push, signal)
 			ctx.fillText(t.preset, x, y+half-6, s-8);
 		}
 
-		if(!plan) return;
-
 		const project = ([x,z]) => g.screen(g.cx+x/layout.span, g.cz+z/layout.span);
+
+		if(!plan)
+		{
+			if(rally) markers(g, project);
+
+			return;
+		}
+
 		ctx.beginPath();
 		plan.line.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](...project(p)));
 		ctx.strokeStyle = '#fbeba4';
 		ctx.lineWidth = 2;
 		ctx.stroke();
+
+		if(rally)
+		{
+			markers(g, project);
+
+			return;
+		}
 
 		plan.gates.forEach((idx, i) => {
 			const [x,y] = drag?.gate===i ? drag.pos : project(plan.line[idx]);
@@ -150,10 +263,17 @@ function mount(frame, push, signal)
 
 		for(const k of ['preset','seed','flip']) field(k).value = String(t[k]);
 
-		for(const k of ['span','loop','spacing','miles']) field(k).value = String(layout[k]);
+		for(const k of (rally ? ['span','spacing'] : ['span','loop','spacing','miles']))
+		field(k).value = String(layout[k]);
 		const joined = connected().size===layout.tiles.length;
 
-		for(const k of ['drive','watch','save']) field(k).disabled = working || !plan || !active;
+		for(const k of ['drive','watch']) field(k).disabled = working || !plan || !active;
+		field('save').disabled = working || (rally ? !joined : !plan || !active);
+
+		if(rally) field('example').disabled = working;
+
+		if(rally) field('unpin').disabled = working || selectedPin<=0 || selectedPin>=routePoints().length-1;
+
 		field('remove').disabled = working || layout.tiles.length===1;
 		field('build').disabled = working || !joined;
 		field('cancel').hidden = !working;
@@ -174,11 +294,18 @@ function mount(frame, push, signal)
 		working = true;
 		note = 'Surveying terrain…';
 		update();
-		push({type: 'offroad-build',layout: structuredClone(layout),...(pins ? {pins} : {})});
+
+		push(
+			{
+				type: mode + '-build'
+				, layout: structuredClone(layout)
+				, ...(rally ? {pins: routePoints()} : pins ? {pins} : {})
+			}
+		);
 	}
 
 	for(const k of ['preset','seed','flip','span','loop','spacing','miles'])
-	field(k).addEventListener('change', () => {
+	field(k)?.addEventListener('change', () => {
 		const el = field(k);
 
 		if(!el.checkValidity())
@@ -196,9 +323,26 @@ function mount(frame, push, signal)
 	}, {signal});
 
 	panel.addEventListener('click', e => {
-		const action = e.target.closest('button')?.dataset.or;
+		const action = e.target.closest('button')?.getAttribute(attr);
 
 		if(action==='build') build();
+
+		if(action==='example')
+		{
+			layout = {
+				tiles: [tile(0, 0), {...tile(1, 0), preset: 'canyon'}, {...tile(1, -1), preset: 'mountain'}]
+				, span: 2048
+				, miles: 3
+				, spacing: .5
+				, loop: false
+			};
+
+			pins = [[-.32, 0], [.85, .05], [1, -1.25]];
+			selected = 0;
+			selectedPin = -1;
+			zoom = 1;
+			change();
+		}
 
 		if(action==='cancel')
 		{
@@ -208,7 +352,7 @@ function mount(frame, push, signal)
 			update();
 		}
 
-		if(action==='drive' || action==='watch') push('offroad-' + action);
+		if(action==='drive' || action==='watch') push(mode + '-' + action);
 
 		if(action==='out' || action==='in')
 		{
@@ -216,8 +360,22 @@ function mount(frame, push, signal)
 			paint();
 		}
 
+		if(action==='unpin' && selectedPin>0 && selectedPin<routePoints().length-1)
+		{
+			pins = routePoints().filter((p, i) => i!==selectedPin);
+			selectedPin = -1;
+			change();
+		}
+
 		if(action==='remove')
 		{
+			if(rally && pins)
+			{
+				const kept = pins.filter(([x,z]) => at(Math.round(x), Math.round(z))!==selected);
+				pins = kept.length>=2 && kept[0]===pins[0] && kept.at(-1)===pins.at(-1) ? kept : null;
+				selectedPin = -1;
+			}
+
 			layout.tiles.splice(selected, 1);
 			selected = 0;
 			change();
@@ -225,12 +383,16 @@ function mount(frame, push, signal)
 
 		if(action==='open') field('file').click();
 
-		if(action==='save' && plan)
+		if(action==='save' && (plan || rally))
 		{
-			const url = URL.createObjectURL(new Blob([JSON.stringify(plan)], {type: 'application/json'}));
+			const url = URL.createObjectURL(new Blob([JSON.stringify(
+				rally ? {format: 'phonics-rally',version: 1,layout,pins: routePoints()} : plan
+			)], {type: 'application/json'}
+			));
+
 			const link = document.createElement('a');
 			link.href = url;
-			link.download = 'off-road-race.json';
+			link.download = rally ? 'rally-stage.json' : 'off-road-race.json';
 			link.click();
 			setTimeout(() => URL.revokeObjectURL(url), 1000);
 		}
@@ -247,9 +409,11 @@ function mount(frame, push, signal)
 
 			const doc = JSON.parse(await f.text());
 
-			if(doc?.format!=='phonics-offroad' || doc.version!==1) throw Error('Choose a saved off-road race.');
+			if(doc?.format!==(rally ? 'phonics-rally' : 'phonics-offroad') || doc.version!==1)
+				throw Error(rally ? 'Choose a saved rally stage.' : 'Choose a saved off-road race.');
 
-			push({type: 'offroad-open',plan: doc});
+			push(rally ? {type: 'rally-build',layout: doc.layout,pins: doc.pins} : {type: 'offroad-open',plan: doc});
+			working = true;
 			note = 'Loading race…';
 		}
 		catch(error)
@@ -274,13 +438,19 @@ function mount(frame, push, signal)
 		const pos = pointer(e), g = geometry();
 		const [x,z] = g.cell(...pos), col = Math.round(x),row = Math.round(z);
 
-		const gate = plan?.gates.findIndex(idx => {
-			const [px,pz] = plan.line[idx];
+		const pin = rally && field('tool').value==='tiles'
+			? routePoints().findIndex(p => Math.hypot(p[0]-x, p[1]-z)*g.scale<11)
+			: -1;
 
-			return Math.hypot(g.cx+px/layout.span-x, g.cz+pz/layout.span-z)*g.scale<11;
-		}) ?? -1;
+		const gate = !rally && plan
+			? plan.gates.findIndex(idx => {
+				const [px,pz] = plan.line[idx];
 
-		drag = {from: pos,pos,gate,tile: at(col, row),col,row};
+				return Math.hypot(g.cx+px/layout.span-x, g.cz+pz/layout.span-z)*g.scale<11;
+			})
+			: -1;
+
+		drag = {from: pos,pos,gate,pin,tile: at(col, row),col,row};
 		canvas.setPointerCapture(e.pointerId);
 	}, {signal});
 
@@ -289,7 +459,7 @@ function mount(frame, push, signal)
 		{
 			drag.pos = pointer(e);
 
-			if(drag.gate>=0)paint();
+			if(drag.gate>=0 || drag.pin>=0)paint();
 		}}, {signal}
 	);
 
@@ -303,7 +473,38 @@ function mount(frame, push, signal)
 		const g = geometry(), pos = pointer(e), [x,z] = g.cell(...pos);
 		const col = Math.round(x),row = Math.round(z), moved = Math.hypot(pos[0]-d.from[0], pos[1]-d.from[1])>4;
 
-		if(d.gate>=0 && moved)
+		const tool = rally ? field('tool').value : 'tiles';
+
+		if(rally && (d.pin>=0 || tool!=='tiles'))
+		{
+			if(at(col, row)<0)
+			{
+				note = 'Choose a point on a landscape tile.';
+				update();
+
+				return;
+			}
+
+			if(d.pin>=0 && !moved)
+			{
+				selectedPin = d.pin;
+				update();
+
+				return;
+			}
+
+			if(tool==='via' && routePoints().length>=34)
+			{
+				note = 'The stage already has 32 via points.';
+				update();
+
+				return;
+			}
+
+			const idx = d.pin>=0 ? d.pin : tool==='start' ? 0 : tool==='finish' ? routePoints().length-1 : null;
+			setPin([x,z], idx);
+		}
+		else if(d.gate>=0 && moved)
 		{
 			const pins = plan.gates.map(i => plan.line[i]);
 
@@ -317,6 +518,11 @@ function mount(frame, push, signal)
 
 			if(moved && at(col, row)<0)
 			{
+				if(rally && pins)
+				pins = pins.map(
+					([x,z]) => at(Math.round(x), Math.round(z))===selected ? [x+col-d.col,z+row-d.row] : [x,z]
+				);
+
 				Object.assign(layout.tiles[selected], {col,row});
 
 				change();
@@ -341,6 +547,14 @@ function mount(frame, push, signal)
 	return {
 
 		resolved(doc) {
+			if(doc && (doc.format==='phonics-rally')!==rally)
+			{
+				active = false;
+				update();
+
+				return;
+			}
+
 			plan = doc;
 			working = false;
 			active = !!doc;
@@ -349,6 +563,13 @@ function mount(frame, push, signal)
 			if(doc)
 			{
 				layout = structuredClone(doc.layout);
+
+				if(rally)
+				{
+					pins = structuredClone(doc.pins);
+					selectedPin = -1;
+				}
+
 				selected = 0;
 			}
 
@@ -357,9 +578,10 @@ function mount(frame, push, signal)
 
 
 		, status(s) {
-			active = !!s.offroadActive;
+			active = rally ? !!s.rallyActive : !!s.offroadActive;
+			const ours = s.tileBuildKind===mode;
 
-			if(s.offroadBuilding)
+			if(ours && s.offroadBuilding)
 			{
 				working = true;
 				note = s.offroadBuilding;
@@ -368,9 +590,9 @@ function mount(frame, push, signal)
 			{
 				working = false;
 
-				note = s.offroadError || s.message || '';
+				note = (ours && s.offroadError) || s.message || '';
 			}
-			else if(s.offroadError)note = s.offroadError;
+
 
 			if(!panel.hidden)
 			{
@@ -391,7 +613,7 @@ function mount(frame, push, signal)
 
 			if(!t)return null;
 
-			pending = {id: --serial,key: key(t)};
+			pending = {id: serial -= 2,key: key(t)};
 
 			return {id: serial,thumbnail: {...t,span: layout.span}};
 		}

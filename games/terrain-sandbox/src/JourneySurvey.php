@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace TerrainSandbox;
 
-use TerrainPhonics\JoinedTerrain;
+use TerrainPhonics\{JoinedTerrain,Landscape};
 
 /** Least-cost crossings on successively narrower terrain surveys. All distances and heights are meters. */
 final class JourneySurvey
@@ -11,7 +11,7 @@ final class JourneySurvey
 	private const DETOUR_ERROR = 14.; // Meters of estimated cut or fill.
 	private const VERGE = JourneyRoad::WIDTH/2;
 
-	private JoinedTerrain $ground;
+	private JoinedTerrain|Landscape $ground;
 	private float $sea;
 	private int $span;
 	private array $cache = [];
@@ -19,8 +19,14 @@ final class JourneySurvey
 	/** Centers of the marine squares in this junction. */
 	private array $coasts = [];
 
-	public function __construct(array $recipe)
+	public function __construct(array|Landscape $recipe)
 	{
+		if($recipe instanceof Landscape) {
+			$this->ground=$recipe;
+			$this->sea=$recipe->recipe()['waterLevel'];
+			$this->span=(int)$recipe->recipe()['worldSize'];
+			return;
+		}
 		$this->ground = new JoinedTerrain($recipe);
 		$this->sea = $recipe['waterLevel'];
 		$this->span=$recipe['join']['span'];
@@ -33,7 +39,8 @@ final class JourneySurvey
 	private function height(float $x, float $z): float
 	{
 		$i = (int)round($x); $j = (int)round($z);
-		return $this->cache[$i][$j] ??= $this->ground->height($i,$j);
+		return $this->cache[$i][$j] ??= $this->ground instanceof Landscape
+			? $this->ground->sceneryHeight($i,$j) : $this->ground->height($i,$j);
 	}
 
 	/** Distance to sampled water on either side of each road candidate. Reuse the terrain survey's
@@ -63,18 +70,27 @@ final class JourneySurvey
 		return $cost;
 	}
 
+	/** Keep the survey inside the selected pair of landscape tiles. */
+	public function rallyLeg(array $start, array $end, array $bounds): \Generator
+	{
+		[$left,$top,$right,$bottom]=$bounds;
+		$path=yield from $this->contourCrossing($start,$end,12,$left,$right,null,1,null,[$top,$bottom]);
+		if(!$path) throw new \RuntimeException('No road corridor here. Move a route point farther inside its tile.');
+		return $path;
+	}
+
 	/** Search across the slope as well as along the highway. Multiple lanes per forward step
 	 * allow long traverses with a gradual climb. Sample the grade halfway along each edge
 	 * and the ground under both verges before choosing a lane. */
 	private function contourCrossing(array $start,array $end,int $radius,
-		float $minX,float $maxX,?float $divider,int $side,?array $access=null): \Generator
+		float $minX,float $maxX,?float $divider,int $side,?array $access=null,?array $zBounds=null): \Generator
 	{
 		$freeEnds=$access!==null;
 		[$x0,$z0]=$start;
 		$dx=$end[0]-$x0; $dz=$end[1]-$z0;
 		$length=hypot($dx,$dz); $ux=$dx/$length; $uz=$dz/$length;
 		$rows=max(4,(int)ceil($length/96.)); $step=$length/$rows;
-		$lateral=80.; $half=$this->span+JoinedTerrain::GAP*.5;
+		$lateral=$zBounds ? min(80.,$step) : 80.; $half=$this->span+JoinedTerrain::GAP*.5;
 		$sites=$cost=$parents=[];
 		for($i=0;$i<=$rows;$i++) {
 			$row=$next=[];
@@ -83,7 +99,8 @@ final class JourneySurvey
 			for($k=-$width;$k<=$width;$k++) {
 				if(($k&3)===0) yield;
 				$x=$cx-$uz*$k*$lateral; $z=$cz+$ux*$k*$lateral;
-				if($x<$minX-.001 || $x>$maxX+.001 || abs($z)>$half) continue;
+				if($x<$minX-.001 || $x>$maxX+.001 || ($zBounds
+					? $z<$zBounds[0]-.001 || $z>$zBounds[1]+.001 : abs($z)>$half)) continue;
 				if($divider!==null && $side*($z-self::branchLimit($x,$minX,$divider,$side,$this->span))<0.) continue;
 				$h=$this->height($x,$z);
 				$row[$k]=[$x,$z,$h];

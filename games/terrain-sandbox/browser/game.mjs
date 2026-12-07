@@ -385,7 +385,13 @@ export function activate({module, canvas, session, services})
 	const push = action => { actions.push(typeof action === 'string' ? {type: action} : action); };
 
 	const offroad = module.terrainOffroadEditor.mount(frame, push, signal);
-	shell.bridge('terrainOffroad', raw => offroad.resolved(JSON.parse(raw)));
+	const rally = module.terrainOffroadEditor.mount(frame, push, signal, 'rally');
+
+	shell.bridge('terrainOffroad', raw => {
+		const doc = JSON.parse(raw);
+		offroad.resolved(doc);
+		rally.resolved(doc);
+	});
 
 	const weatherFields = [...frame.querySelectorAll('[data-weather]')];
 
@@ -591,6 +597,7 @@ export function activate({module, canvas, session, services})
 	const areaButtons = [...frame.querySelectorAll('[data-lab-area]')];
 	const areaTitle = frame.querySelector('[data-lab-area-title]');
 	const areaOf = new Map(LAB_AREAS.flatMap(row => row[4].map(page => [page, row[0]])));
+	const linkedTab = tabs.find(tab => tab.dataset.tab === new URLSearchParams(location.search).get('lab'));
 	const lastPage = new Map;
 	let selectedArea = '';
 
@@ -831,6 +838,12 @@ export function activate({module, canvas, session, services})
 		/* An unreadable preference leaves the Lab open at its own width. */
 	}
 
+	if(linkedTab)
+	{
+		lab.open = true;
+		selectTab(linkedTab);
+	}
+
 	// The foot of the bar lists the changes that wait to be applied, whichever page is on show, each with a button
 	// that applies it. Landform settings wait for Generate, material layers for Apply layers and a road for Apply
 	// road. The landform is compared with the settings the Landscape page last showed for the land in view.
@@ -960,6 +973,7 @@ export function activate({module, canvas, session, services})
 		if(result.id < 0)
 		{
 			offroad.receive(result);
+			rally.receive(result);
 
 			return;
 		}
@@ -1784,8 +1798,12 @@ export function activate({module, canvas, session, services})
 
 		const racing = module.terrainRaceInput?.();
 
-		if(surveyRequest) offroad.interruptSurvey();
-		else if(!analyze.disabled && !racing) surveyRequest = offroad.survey();
+		if(surveyRequest)
+		{
+			offroad.interruptSurvey();
+			rally.interruptSurvey();
+		}
+		else if(!analyze.disabled && !racing) surveyRequest = offroad.survey() ?? rally.survey();
 
 		if(!racing && viewport === previousViewport && hudInset === previousHudInset
 			&& padsSame && !actions.length && !editLab
@@ -1915,7 +1933,7 @@ export function activate({module, canvas, session, services})
 
 		// The front menu is drawn in the canvas. It shows when the address asks for it, hides the page's own panels
 		// while it is up, and has its focused row read out from here. Its demo shows the driving instruments.
-		if(command === 'front-menu') return new URL(location.href).searchParams.has('menu');
+		if(command === 'front-menu') return !linkedTab && new URL(location.href).searchParams.has('menu');
 
 		// A finished race fades to black before the menu comes back, and the page's instruments fade with it.
 		if(command === 'front-menu:curtain')
@@ -2283,6 +2301,7 @@ export function activate({module, canvas, session, services})
 		, handler: state => {
 
 			offroad.status(state);
+			rally.status(state);
 			// A vehicle retains its result on reboarding. Celebrate the crossing once, on the ride that made it.
 			const finished = state.demo.playhead === null && (latest?.demo.playhead ?? null) === null
 				&& state.race.state === 'finished' && !state.delivery && state.mode === state.race.vehicle
@@ -3055,7 +3074,7 @@ const LAB_AREAS = [
 		'play', 'Play', 'Play'
 		, '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/>'
 			+ '<path d="M3.8 10.6h6.3M13.9 10.6h6.3M12 14v6.4"/>'
-		, ['explore', 'race', 'offroad', 'demos']
+		, ['explore', 'race', 'rally', 'offroad', 'demos']
 	]
 
 	, [
@@ -4297,7 +4316,7 @@ function markup(journeyMarkup, grassMarkup, offroadMarkup)
 	<button type="button" data-music-play aria-label="Play music" title="Play music"><i aria-hidden="true"></i></button>
 	<button type="button" data-music-pause aria-label="Pause music" title="Pause music"><i aria-hidden="true"></i></button>
 	<button type="button" data-music-next aria-label="Next track" title="Next track"><i aria-hidden="true"></i></button></div></div>
-	<div class="terrain-tabs" role="tablist" aria-label="Landscape Lab sections"><button type="button" role="tab" id="terrain-tab-landscape" aria-controls="terrain-section-landscape" data-tab="landscape" aria-selected="true" tabindex="0">Landscape</button><button type="button" role="tab" id="terrain-tab-shape" aria-controls="terrain-section-shape" data-tab="shape" aria-selected="false" tabindex="-1">Sculpt</button><button type="button" role="tab" id="terrain-tab-roads" aria-controls="terrain-section-roads" data-tab="roads" aria-selected="false" tabindex="-1">Roads</button><button type="button" role="tab" id="terrain-tab-circuit" aria-controls="terrain-section-circuit" data-tab="circuit" aria-selected="false" tabindex="-1">Circuit</button><button type="button" role="tab" id="terrain-tab-journey" aria-controls="terrain-section-journey" data-tab="journey" aria-selected="false" tabindex="-1">Journey</button><button type="button" role="tab" id="terrain-tab-surface" aria-controls="terrain-section-surface" data-tab="surface" aria-selected="false" tabindex="-1">Surface</button><button type="button" role="tab" id="terrain-tab-grass" aria-controls="terrain-section-grass" data-tab="grass" aria-selected="false" tabindex="-1">Grass</button><button type="button" role="tab" id="terrain-tab-water" aria-controls="terrain-section-water" data-tab="water" aria-selected="false" tabindex="-1">Water</button><button type="button" role="tab" id="terrain-tab-sky" aria-controls="terrain-section-sky" data-tab="sky" aria-selected="false" tabindex="-1">Sky</button><button type="button" role="tab" id="terrain-tab-weather" aria-controls="terrain-section-weather" data-tab="weather" aria-selected="false" tabindex="-1">Weather</button><button type="button" role="tab" id="terrain-tab-explore" aria-controls="terrain-section-explore" data-tab="explore" aria-selected="false" tabindex="-1">Drive</button><button type="button" role="tab" id="terrain-tab-race" aria-controls="terrain-section-race" data-tab="race" aria-selected="false" tabindex="-1">Race</button><button type="button" role="tab" id="terrain-tab-offroad" aria-controls="terrain-section-offroad" data-tab="offroad" aria-selected="false" tabindex="-1">Off-road</button><button type="button" role="tab" id="terrain-tab-demos" aria-controls="terrain-section-demos" data-tab="demos" aria-selected="false" tabindex="-1">Demos</button><button type="button" role="tab" id="terrain-tab-settings" aria-controls="terrain-section-settings" data-tab="settings" aria-selected="false" tabindex="-1">Settings</button></div>
+	<div class="terrain-tabs" role="tablist" aria-label="Landscape Lab sections"><button type="button" role="tab" id="terrain-tab-landscape" aria-controls="terrain-section-landscape" data-tab="landscape" aria-selected="true" tabindex="0">Landscape</button><button type="button" role="tab" id="terrain-tab-shape" aria-controls="terrain-section-shape" data-tab="shape" aria-selected="false" tabindex="-1">Sculpt</button><button type="button" role="tab" id="terrain-tab-roads" aria-controls="terrain-section-roads" data-tab="roads" aria-selected="false" tabindex="-1">Roads</button><button type="button" role="tab" id="terrain-tab-circuit" aria-controls="terrain-section-circuit" data-tab="circuit" aria-selected="false" tabindex="-1">Circuit</button><button type="button" role="tab" id="terrain-tab-journey" aria-controls="terrain-section-journey" data-tab="journey" aria-selected="false" tabindex="-1">Journey</button><button type="button" role="tab" id="terrain-tab-surface" aria-controls="terrain-section-surface" data-tab="surface" aria-selected="false" tabindex="-1">Surface</button><button type="button" role="tab" id="terrain-tab-grass" aria-controls="terrain-section-grass" data-tab="grass" aria-selected="false" tabindex="-1">Grass</button><button type="button" role="tab" id="terrain-tab-water" aria-controls="terrain-section-water" data-tab="water" aria-selected="false" tabindex="-1">Water</button><button type="button" role="tab" id="terrain-tab-sky" aria-controls="terrain-section-sky" data-tab="sky" aria-selected="false" tabindex="-1">Sky</button><button type="button" role="tab" id="terrain-tab-weather" aria-controls="terrain-section-weather" data-tab="weather" aria-selected="false" tabindex="-1">Weather</button><button type="button" role="tab" id="terrain-tab-explore" aria-controls="terrain-section-explore" data-tab="explore" aria-selected="false" tabindex="-1">Drive</button><button type="button" role="tab" id="terrain-tab-race" aria-controls="terrain-section-race" data-tab="race" aria-selected="false" tabindex="-1">Race</button><button type="button" role="tab" id="terrain-tab-rally" aria-controls="terrain-section-rally" data-tab="rally" aria-selected="false" tabindex="-1">Rally</button><button type="button" role="tab" id="terrain-tab-offroad" aria-controls="terrain-section-offroad" data-tab="offroad" aria-selected="false" tabindex="-1">Off-road</button><button type="button" role="tab" id="terrain-tab-demos" aria-controls="terrain-section-demos" data-tab="demos" aria-selected="false" tabindex="-1">Demos</button><button type="button" role="tab" id="terrain-tab-settings" aria-controls="terrain-section-settings" data-tab="settings" aria-selected="false" tabindex="-1">Settings</button></div>
 	<div class="lab-pages"><section class="terrain-section" role="tabpanel" id="terrain-section-landscape" aria-labelledby="terrain-tab-landscape" data-tab-panel="landscape">
 	<label class="terrain-field terrain-wide">Preset<select name="preset">${presetOptions}</select></label>
 	<label class="terrain-field">Seed<input name="seed" type="text" maxlength="256" value="first-light"></label>
@@ -4637,6 +4656,7 @@ function markup(journeyMarkup, grassMarkup, offroadMarkup)
 	<label class="terrain-field">Height above surface · ft<input data-unit="ft" data-value="balloonAltitude" type="number" min="12" max="1200" value="${325 * FOOT}"></label></div>
 	</section>
 	${offroadMarkup(journeyOptions)}
+	${offroadMarkup(journeyOptions, 'rally')}
 	<section class="terrain-section" role="tabpanel" id="terrain-section-race" aria-labelledby="terrain-tab-race" data-tab-panel="race" hidden>
 	<h2>Race</h2>
 	<label class="terrain-field terrain-wide">Laps · start / finish courses only${lapSelector}</label>

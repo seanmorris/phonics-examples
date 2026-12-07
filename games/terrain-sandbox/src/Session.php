@@ -35,6 +35,7 @@ final class Session
 	private ?OffroadRace $offroadPlanner=null;
 	private ?\Generator $offroadWork=null;
 	private ?string $offroadError=null;
+	private string $tileBuildKind='offroad';
 
 	/** Advance planning on the input boundary even when the driver is stationary. */
 	private function buildOffroad(float $budget): void
@@ -1759,7 +1760,7 @@ final class Session
 		$target = ['kind'=>'checkpoint','color'=>DeliveryRun::COLORS['checkpoint'],
 			'x'=>$gate['x'],'y'=>$gate['y'],'z'=>$gate['z'],'yaw'=>$gate['yaw'],
 			'halfWidth'=>$this->course->measure($gate)['window']['halfWidth']];
-		if($this->offroad) { $target['offroad']=true; $target['color']=DeliveryRun::COLORS['pickup']; }
+		if($this->offroad && !$this->offroad->rally) { $target['offroad']=true; $target['color']=DeliveryRun::COLORS['pickup']; }
 		// The map marks the scored gate. The arrow can follow the bends between gates.
 		if($vehicle !== null && $this->circuit !== null && $this->race->state === 'running') {
 			$station = $this->circuit->waypointAhead($gate['number'] ?? 0, $vehicle['x'], $vehicle['z']);
@@ -2852,9 +2853,22 @@ final class Session
 			case 'circuit-flooded':
 				$this->applyCircuit($type === 'circuit-flooded');
 				break;
+			case 'rally-build':
 			case 'offroad-build':
-				$this->offroadPlanner=new OffroadRace($action['layout'] ?? []);
-				$this->offroadWork=$this->offroadPlanner->build($action['pins'] ?? null); $this->offroadError=null;
+				$this->tileBuildKind=$type==='rally-build' ? 'rally' : 'offroad';
+				$this->offroadError=null;
+				$this->offroadPlanner=null;
+				$this->offroadWork=null;
+				try {
+					$planner=new OffroadRace($action['layout'] ?? []);
+					$this->offroadWork=$type==='rally-build'
+						? (new RallyStage($planner))->build($action['pins'] ?? [])
+						: $planner->build($action['pins'] ?? null);
+					$this->offroadPlanner=$planner;
+				} catch(\InvalidArgumentException|\TypeError $error) {
+					$this->offroadError=$error->getMessage();
+					throw $error;
+				}
 				break;
 			case 'offroad-cancel':
 				$this->offroadWork=null; $this->offroadPlanner=null; $this->offroadError=null; break;
@@ -2862,6 +2876,9 @@ final class Session
 				$plan=$action['plan'] ?? [];
 				if(($plan['format'] ?? null)!=='phonics-offroad' || ($plan['version'] ?? null)!==1) throw new \InvalidArgumentException('Unsupported off-road race file.');
 				$this->openOffroad(new OffroadRace($plan['layout'] ?? []),$plan); break;
+			case 'rally-drive': case 'rally-watch':
+				if(!$this->offroad?->rally) throw new \RuntimeException('Generate a rally stage first.');
+				$this->startOffroad($type==='rally-watch'); break;
 			case 'offroad-drive': case 'offroad-watch':
 				$this->startOffroad($type==='offroad-watch'); break;
 			case 'recover-road':
@@ -4264,7 +4281,7 @@ final class Session
 			if(isset($data['offroad'])) {
 				$plan=$data['offroad']; $planner=new OffroadRace($plan['layout'] ?? []);
 				if($planner->land->recipe()!=$candidate->recipe() || isset($data['circuit'])) throw new \InvalidArgumentException('Off-road layout disagrees with the saved terrain.');
-				$offroad=new OffroadRun($planner,$plan); $course=$offroad->course;
+				$offroad=new OffroadRun($planner,$plan,$candidate); $course=$offroad->course;
 			}
 			if(isset($data['circuit']))
 			{
@@ -4784,7 +4801,7 @@ final class Session
 		$settings['solarMinute'] = (int)round($this->atmosphere->solarHour() * 60.) % 1440;
 		// A preset transition can change the visible aurora while keeping the author's departure value.
 		if($settings['aurora'] != $this->atmosphere->aurora()) $settings['aurora'] = $this->atmosphere->aurora();
-		return ['offroadBuilding'=>$this->offroadPlanner?->progress,'offroadError'=>$this->offroadError,'offroadActive'=>$this->offroad!==null,'offroadCPU'=>$this->offroad?->driving,
+		return ['tileBuildKind'=>$this->tileBuildKind,'rallyActive'=>$this->offroad?->rally===true,'offroadBuilding'=>$this->offroadPlanner?->progress,'offroadError'=>$this->offroadError,'offroadActive'=>$this->offroad!==null && !$this->offroad->rally,'offroadCPU'=>$this->offroad?->driving,
 			'circuitWeatherLocked'=>$this->trial !== null,'journeyBraking'=>$this->mode === 'car' && $this->holdingJourneyFinish(),
 			'journeySignVersion'=>$this->journeySigns->version,'journeyCheckpoints'=>$this->journeySigns->checkpoints,
 			'journeySplit'=>$this->mode === 'car' && !$this->delivery && !$this->course->count() ? $this->journeyClock?->split : null,

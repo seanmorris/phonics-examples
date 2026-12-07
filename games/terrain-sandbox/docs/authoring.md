@@ -41,6 +41,14 @@ Generating starts a new edit history; save a landscape first if you want to keep
 
 Choose **World size** in the **Landscape** tab before selecting **Generate**. Standalone landscapes default to 20.4 miles per side. Choose 10.2 miles for a quarter of that area or 40.7 miles for four times the area.
 
+## Build a rally stage
+
+Open **Landscape Lab → Play → Rally**. For a short first drive, select **Generate road** on the prairie tile. For a longer stage, select **Try Prairie → Canyon → Mountain Ridges**, then **Generate road**. The survey follows the terrain through the marked points and grades a paved road across the tile boundaries.
+
+Click an empty square to add a landscape, or select a tile to change its landscape, seed, or orientation. Tiles must share an edge. Drag **S** and **F** to place the start and finish. Choose **Add via point** and click a pass, valley, or other place you want the road to visit. The **Split spacing** field controls how far apart the timed gates are along the finished road.
+
+Cross the start to begin timing, pass the splits in order, and cross the separate finish. **Drive from start** restarts the stage. **Watch CPU** hands the car to the exhibition driver. **Save stage** stores the tiles and route points, and **Load stage** rebuilds the road from them. The Lab’s full sandbox save also preserves the graded pavement and gates.
+
 ## Sculpt and paint
 
 - **Raise / Lower:** change the ground by the selected strength, fading smoothly toward the brush edge.

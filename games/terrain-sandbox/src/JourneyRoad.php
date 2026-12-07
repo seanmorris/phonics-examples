@@ -449,7 +449,7 @@ final class JourneyRoad
 	}
 
 	/** Upper and lower grade envelopes on the shared landing, with level tangents at each end. */
-	private static function landingProfile(array $path,array $raw): array
+	public static function landingProfile(array $path,array $raw): array
 	{
 		$low=$high=$raw; $last=count($path)-1; $cost=[];
 		for($i=1;$i<=$last;$i++) {

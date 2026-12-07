@@ -27,22 +27,29 @@ final class OffroadRun
 		return isset($this->tileByPosition["$col,$row"]);
 	}
 
+	public readonly bool $rally;
 	public readonly Course $course;
 	public readonly array $data;
 
-	public function __construct(OffroadRace $planner, array $plan)
+	public function __construct(OffroadRace $planner, array $plan, ?Landscape $groundLand = null)
 	{
+		$this->rally = ($plan['format'] ?? null) === 'phonics-rally';
 		$line = $plan['line'] ?? [];
 		$indices = $plan['gates'] ?? [];
 
 		if(!is_array($line) || !array_is_list($line) || count($line) < 3 || count($line) > 30000
 			|| !is_array($indices) || !array_is_list($indices) || count($indices) < 2 || count(
 				$indices
-			) > Course::MAX_CHECKPOINTS + 1
+			) > Course::MAX_CHECKPOINTS + ($this->rally ? 2 : 1)
 			|| $indices[0] !== 0
 		) throw new \InvalidArgumentException('Invalid off-road course.');
 
-		$land = $planner->land;
+		if($this->rally) {
+			if($planner->layout['loop'] || !is_array($plan['pins'] ?? null))
+				throw new \InvalidArgumentException('A rally needs an open route and its authoring points.');
+			(new RallyStage($planner))->points($plan['pins']);
+		}
+		$land = ($this->rally ? $groundLand : null) ?? $planner->land;
 		$limit = $land->recipe()['worldSize'] / 2 - 4;
 		$length = 0.;
 
@@ -90,8 +97,8 @@ final class OffroadRun
 				, $z
 				, $yaw
 				, 1
-				, OffroadRace::WIDTH
-				, OffroadRace::HEIGHT
+				, $this->rally ? RallyStage::WIDTH + 2. : OffroadRace::WIDTH
+				, $this->rally ? null : OffroadRace::HEIGHT
 				, $ground
 			);
 
@@ -109,18 +116,18 @@ final class OffroadRun
 
 		foreach($tiles as $tile) $this->tileByPosition[$tile['col'] . ',' . $tile['row']] = true;
 
-		if(count(array_unique(array_map(fn($i) => $planner->cell(...$line[$i]), $indices))) !== count($tiles))
+		if(!$this->rally && count(array_unique(array_map(fn($i) => $planner->cell(...$line[$i]), $indices))) !== count($tiles))
 		throw new \InvalidArgumentException('Each landscape needs a checkpoint.');
 
 		$this->course = $course;
 		$this->data = [
-			'format' => 'phonics-offroad'
+			'format' => $this->rally ? 'phonics-rally' : 'phonics-offroad'
 			, 'version' => 1
 			, 'layout' => $planner->layout
 			, 'line' => $line
 			, 'gates' => $indices
 			, 'length' => $length
-		];
+		] + ($this->rally ? ['pins'=>$plan['pins']] : []);
 	}
 
 	public function reset(): void
@@ -132,6 +139,8 @@ final class OffroadRun
 
 	public function beacons(Race $race, Landscape $land, float $time): array
 	{
+		if($this->rally) return [];
+
 		$gate = $race->state === 'finished'?null:$race->nextGate($this->course);
 		$id = $gate['id'] ?? null;
 		$cycle = (int)floor($time * DeliveryRun::PUFFS_PER_SECOND);
