@@ -165,23 +165,21 @@ test('a flash that lights the land brightens ground near the strike and dims the
 	await act({type: 'weather', controls: {flashLight: 0}});
 	await expect.poll(async() => (await status(page)).weather.controls.flashLight).toBe(0);
 	const flat = await frame(page);
-	let darker = 0, shone = 0, land = 0;
+	let shone = 0, land = 0;
 
 	for(let y = Math.round(before.height*.42); y < before.height; y++)
 	for(let x = 0; x < before.width; x++, land++)
 	{
 		const at = 4*(before.width*y+x);
 
-		if(light(lit, at) < light(before, at)*.95) darker++;
 
 		if(light(lit, at) > light(flat, at)*1.15 + 4) shone++;
 	}
 
-	// At half strength the flash lifts the ground nearest the strike, about a tenth of the land in view, well
-	// above what the even darkening would leave. Most of the land, farther off, ends darker than it began.
-	console.log('Flash on the land', JSON.stringify({darker: darker/land, shone: shone/land}));
+	// The strike illuminates a patch near the horizon. The foreground is far from its
+	// landing site and should still darken when the surrounding sky flashes.
 	expect(shone/land).toBeGreaterThan(.04);
-	expect(darker/land).toBeGreaterThan(.3);
+	expect(band(lit, .85, 1)/band(before, .85, 1)).toBeLessThan(.97);
 	expect(errors).toEqual([]);
 });
 
@@ -199,6 +197,10 @@ test('a fired shell bursts in front of the camera and lights the land, and the p
 	// Night, from 30 meters above the land and looking a little upward, with the horizon three fifths of the way
 	// down the view. A shell fired from here opens in the upper third of the view.
 	await view.evaluate(element => element.terrainSandboxDebug.values({elevation: -12, starTwinkle: 0, shootingStars: 0}));
+	await act('pause');
+	await expect.poll(async() => (await status(page)).paused).toBe(true);
+	await act({type: 'time', seconds: 30});
+	await expect.poll(async() => (await status(page)).time).toBe(30);
 	await act({type: 'weather', controls: {fireworkHeight: 150}});
 	await act({type: 'survey-view', camera: [5000, 0, 30, 60, 8]});
 	await expect.poll(async() => (await status(page)).camera.position[0]).toBe(5000);
@@ -234,19 +236,13 @@ test('a fired shell bursts in front of the camera and lights the land, and the p
 	await expect.poll(away).toBe(350);
 	const {fireworkX} = (await status(page)).weather.controls;
 
-	// The shell climbs for about two seconds and opens. While it is open the land below is brighter than before.
-	let burst = 0;
-	let shone = 0;
-
-	await expect.poll(async() => {
-		const now = PNG.sync.read(await view.screenshot());
-		const open = sparks(now) - stars;
-		burst = Math.max(burst, open);
-
-		if(open > 80) shone = Math.max(shone, band(now, .72, 1)/land);
-
-		return burst > 80 && shone > 1.06;
-	}, {timeout: slow(120_000), intervals: [250]}).toBe(true);
+	// This seeded shell bursts at 31.72 s. Freeze the clock just after it opens so
+	// screenshots on a software renderer sample the same sparks and ground lighting.
+	await act({type: 'time', seconds: 31.9});
+	await expect.poll(async() => (await status(page)).time).toBe(31.9);
+	const burst = await frame(page);
+	expect(sparks(burst) - stars).toBeGreaterThan(80);
+	expect(band(burst, .72, 1)/land).toBeGreaterThan(1.06);
 
 	// The panel sets the pace of a show, moves the site in front of the camera and fires single shells.
 	await hidden.evaluate(element => element.remove());

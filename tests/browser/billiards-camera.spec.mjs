@@ -46,22 +46,29 @@ test('opening controls preserve the transition and pointer follow returns to idl
 	await page.waitForTimeout(500);
 	expect((await state()).camera).toEqual(held);
 	await page.mouse.up();
-	await expect.poll(async()=>{
-		// Settled means no published update for longer than a slow frame; easing can take several frames to finish.
-		const quiet=await canvas.evaluate(element=>new Promise(resolve=>{
-			const observer=new MutationObserver(()=>{observer.disconnect();resolve(false);});
-			observer.observe(element,{attributes:true,attributeFilter:['data-php-billiards']});
-			setTimeout(()=>{observer.disconnect();resolve(true);},1500);
-		}));
-		const s=await state(),cue=s.balls.find(ball=>ball.number===0),[x,,z]=s.camera.target;
-		// Behind the cue, the view frames the table at a point on the line from the cue ball to the table center.
-		return quiet && Math.abs(Math.atan2(Math.sin(s.camera.yaw-s.aim-Math.PI),Math.cos(s.camera.yaw-s.aim-Math.PI)))<1e-8
-			&& Math.abs(x*cue.y-z*cue.x)<1e-9 && x/cue.x>=-1e-9 && x/cue.x<=1+1e-9;
-	},{timeout:60_000}).toBe(true);
-	const updates=await canvas.evaluate(element=>new Promise(resolve=>{
-		let count=0;const observer=new MutationObserver(records=>count+=records.length);
+	// Sample continuously across rendered frames. A stalled renderer can be quiet for
+	// a second while still easing. The separate idle-cue dance starts after eight seconds.
+	await expect.poll(() => canvas.evaluate(element => new Promise(resolve => {
+		const started = performance.now();
+		let frames = 0;
+		const observer = new MutationObserver(() => finish(false));
+		let frame;
+		function finish(result) {
+			cancelAnimationFrame(frame);
+			observer.disconnect();
+			resolve(result);
+		}
+		function sample(now) {
+			const s = element.phpBilliardsDebug.state, cue = s.balls.find(ball => ball.number === 0);
+			const [x,,z] = s.camera.target;
+			const yawError = s.camera.yaw - s.aim - Math.PI;
+			if(s.ui.drag || s.idleCue || Math.abs(Math.atan2(Math.sin(yawError),Math.cos(yawError))) >= 1e-8
+				|| Math.abs(x*cue.y-z*cue.x) >= 1e-9 || x/cue.x < -1e-9 || x/cue.x > 1+1e-9)
+				return finish(false);
+			if(++frames >= 12 && now-started >= 2200) return finish(true);
+			frame = requestAnimationFrame(sample);
+		}
 		observer.observe(element,{attributes:true,attributeFilter:['data-php-billiards']});
-		setTimeout(()=>{observer.disconnect();resolve(count);},700);
-	}));
-	expect(updates).toBe(0);
+		frame = requestAnimationFrame(sample);
+	})), {timeout:60_000,intervals:[100]}).toBe(true);
 });

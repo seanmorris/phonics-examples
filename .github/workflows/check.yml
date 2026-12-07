@@ -46,7 +46,7 @@ jobs:
         run: command -v ffmpeg && command -v ffprobe || (sudo apt-get update && sudo apt-get install -y ffmpeg)
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - run: npx playwright test $(ls tests/browser/*.spec.mjs | grep -v /terrain-)
+      - run: npx playwright test --workers=1 $(ls tests/browser/*.spec.mjs | grep -v /terrain-)
         env:
           PHONICS_TEST_SITE_BUILT: 1
       - uses: actions/upload-artifact@v4

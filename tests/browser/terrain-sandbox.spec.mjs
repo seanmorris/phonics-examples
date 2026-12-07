@@ -2303,15 +2303,23 @@ test('the local racer records checkpoint and finish splits in the packaged sandb
 		AudioContext.prototype.createMediaElementSource = function(media) {
 			tracks.push(media);
 
-			const snapshot = () => window.finishMusic.push({
-				type: media.paused ? 'pause' : 'play'
-				, source: media.currentSrc
+			const snapshot = type => window.finishMusic.push({
+				type
+				, source: media.currentSrc || media.src
 				, at: media.currentTime
 				, others: tracks.filter(other => other !== media && !other.paused).map(other => other.currentSrc)
 			});
 
-			media.addEventListener('playing', snapshot);
-			media.addEventListener('pause', snapshot);
+			const play = media.play.bind(media);
+
+			media.play = () => {
+				snapshot('request');
+
+				return play();
+			};
+
+			media.addEventListener('playing', () => snapshot('play'));
+			media.addEventListener('pause', () => snapshot('pause'));
 
 			return createSource.call(this, media);
 		};
@@ -2387,7 +2395,9 @@ test('the local racer records checkpoint and finish splits in the packaged sandb
 	const resumed = events.slice(cue+1).find(e => e.type === 'play' && e.source === parked?.source);
 	expect(parked).toBeDefined();
 	expect(resumed?.at).toBeCloseTo(parked.at, 0);
-	expect(resumed.others.some(src => src.endsWith('/race-finish.wav'))).toBe(true);
+	// A queued 'playing' event can be delivered after the cue has ended under software WebGL.
+	const returning = events.slice(cue+1).find(e => e.type === 'request' && e.source === parked.source);
+	expect(returning.others.some(src => src.endsWith('/race-finish.wav'))).toBe(true);
 
 	await canvas(page).focus();
 	await page.keyboard.press('r');
@@ -3646,7 +3656,7 @@ test('a rollover settles on the roof before the Testarossa recovers', async({pag
 	test.setTimeout(slow(360_000));
 	const errors = [];
 	page.on('pageerror', error => errors.push(error.message));
-	await page.setViewportSize({width: 672,height: 420});
+	await page.setViewportSize({width: 400,height: 280});
 	await boot(page);
 
 	const fixture = fileURLToPath(new URL('./fixtures/rollover.php', import.meta.url));
@@ -4898,6 +4908,7 @@ for(const [first, second] of surfacePresetPairs)
 }
 
 test('a coastal angle and offset survive reload and reset on a new canyon', async({page}) => {
+	await page.setViewportSize({width: 640, height: 400});
 	await boot(page);
 	await labPage(page, 'Landscape');
 	await page.locator('[name="preset"]').selectOption('paamayim-nekudotayim');
