@@ -341,14 +341,14 @@ GLSL;
 	private function mesh(string $file): BakedMesh { return $this->meshes[$file] ??= new BakedMesh($file); }
 
 	/** Column-major perspective matrix times a look-at view. */
-	private static function camera(array $eye, array $at, float $fovY, float $aspect, float $near, float $far, float $shift = 0.): array
+	private static function camera(array $eye, array $at, float $fovY, float $aspect, float $near, float $far, float $shift = 0., float $zoom = 1.): array
 	{
 		$z = self::unit([$eye[0] - $at[0], $eye[1] - $at[1], $eye[2] - $at[2]]);
 		$x = self::unit([$z[2], 0., -$z[0]]);
 		$y = [$z[1] * $x[2] - $z[2] * $x[1], $z[2] * $x[0] - $z[0] * $x[2], $z[0] * $x[1] - $z[1] * $x[0]];
 		$dot = static fn(array $a): float => -($a[0] * $eye[0] + $a[1] * $eye[1] + $a[2] * $eye[2]);
 		$view = [$x[0], $y[0], $z[0], 0., $x[1], $y[1], $z[1], 0., $x[2], $y[2], $z[2], 0., $dot($x), $dot($y), $dot($z), 1.];
-		$f = 1 / tan($fovY / 2);
+		$f = $zoom / tan($fovY / 2);
 		// The shift slides the picture down, which keeps the horizon low without looking down on the roof.
 		$projection = [$f / $aspect, 0., 0., 0., 0., $f, 0., 0., 0., -$shift, ($far + $near) / ($near - $far), -1., 0., 0., 2 * $far * $near / ($near - $far), 0.];
 		$out = [];
@@ -489,7 +489,7 @@ GLSL;
 		$eye = [$at[0] + sin($yaw) * cos($pitch) * $distance, $at[1] + sin($pitch) * $distance, $at[2] + cos($yaw) * cos($pitch) * $distance];
 		$p = $this->reliefProgram;
 		$p->use();
-		glUniformMatrix4fv($p->location('uViewProjection'), 1, false, self::camera($eye, $at, $fov, $width / $height, .2, 20.));
+		glUniformMatrix4fv($p->location('uViewProjection'), 1, false, self::camera($eye, $at, $fov, $width / $height, .2, 20., zoom: .90));
 		glUniform3f($p->location('uEye'), ...$eye);
 		glUniform3f($p->location('uSun'), ...self::unit([-.62, .42, .66]));
 		glUniform1f($p->location('uAlpha'), 1.);
