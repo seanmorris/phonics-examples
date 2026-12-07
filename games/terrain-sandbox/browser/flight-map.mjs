@@ -1,5 +1,6 @@
 /** Transparent navigation symbols over the GPU-rendered terrain chart. */
 const padding = 24;
+const northFont = 'bold 14px sans-serif';
 
 // The two exits share a stage. At a fork, favor the chosen arm (or the nearer gantry until then).
 
@@ -49,45 +50,41 @@ function nextJourneyGate(gates, passed, state, position)
 
 // A split compass-rose point attached to the rim. Keep the letter upright through a full turn.
 
-function drawNorth(ctx, x, y, angle)
+function drawNorth(ctx, x, y, angle, label)
 {
 	ctx.save();
 	ctx.translate(x, y);
 	ctx.rotate(angle);
 
 	ctx.beginPath();
-	ctx.moveTo(-15, 1);
+	ctx.moveTo(-17, 2);
 	ctx.lineTo(0, -21);
-	ctx.lineTo(15, 1);
-	ctx.lineTo(0, -2);
+	ctx.lineTo(17, 2);
+	ctx.lineTo(0, -1);
 	ctx.closePath();
 
 	ctx.lineJoin = 'round';
-	ctx.lineWidth = 3;
-	ctx.strokeStyle = '#15241e';
+	ctx.lineWidth = 2;
+	ctx.strokeStyle = '#bdc8c6';
 	ctx.stroke();
-	ctx.fillStyle = '#fff4d8';
+	ctx.fillStyle = '#303b41';
 	ctx.fill();
 
 	ctx.beginPath();
 	ctx.moveTo(0, -21);
-	ctx.lineTo(15, 1);
-	ctx.lineTo(0, -2);
+	ctx.lineTo(17, 2);
+	ctx.lineTo(0, -1);
 	ctx.closePath();
-	ctx.fillStyle = '#af8762';
+	ctx.fillStyle = '#172024';
 	ctx.fill();
 
 	ctx.translate(0, -8);
 	ctx.rotate(-angle);
-	ctx.font = 'bold 11px sans-serif';
-	ctx.textAlign = 'center';
-	ctx.textBaseline = 'middle';
-
-	ctx.strokeStyle = '#fff4d8';
-	ctx.lineWidth = 2;
-	ctx.strokeText('N', 0, 0);
-	ctx.fillStyle = '#15241e';
-	ctx.fillText('N', 0, 0);
+	ctx.font = northFont;
+	ctx.textAlign = 'left';
+	ctx.textBaseline = 'alphabetic';
+	ctx.fillStyle = '#fff';
+	ctx.fillText('N', label.x, label.y);
 	ctx.restore();
 }
 
@@ -136,6 +133,14 @@ export function activate({module, canvas, session})
 	canvas.parentElement.append(map);
 	const frame = map.closest('.terrain-sandbox'), ctx = map.getContext('2d');
 	frame.style.setProperty('--chart-padding', padding + 'px');
+
+	// Center the visible ink at the pin's rotated anchor while keeping the N upright.
+	ctx.font = northFont;
+	const ink = ctx.measureText('N');
+	const northLabel = {
+		x: (ink.actualBoundingBoxLeft - ink.actualBoundingBoxRight) / 2
+		, y: (ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2
+	};
 
 	/** Stroke behind the ink so even the smallest dot keeps its full colored center. */
 	function paintMarker(color, ringWidth = 0)
@@ -502,7 +507,7 @@ export function activate({module, canvas, session})
 			const angle = -bearing + (data.westbound ? Math.PI : 0);
 			const nx = Math.sin(angle), ny = -Math.cos(angle);
 			const radius = mid / edgeDistance(nx, ny);
-			drawNorth(ctx, mid+nx*radius, mid+ny*radius, angle);
+			drawNorth(ctx, mid+nx*radius, mid+ny*radius, angle, northLabel);
 		}
 	};
 
