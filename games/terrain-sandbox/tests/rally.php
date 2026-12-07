@@ -3,7 +3,8 @@ declare(strict_types=1);
 require_once dirname(__DIR__,3).'/packages/terrain-phonics/autoload.php';
 require_once dirname(__DIR__).'/autoload.php';
 
-use TerrainSandbox\{Course,OffroadRace,Race,RallyStage,Session};
+use TerrainPhonics\Landscape;
+use TerrainSandbox\{Course,JourneySurvey,OffroadRace,Race,RallyStage,Session};
 
 function check(bool $ok, string $message): void
 {
@@ -208,11 +209,34 @@ foreach($grid->land->roads() as $road) foreach($road['_road']['samples'] as [$x,
 		$approachSamples++;
 	}
 	if(abs($x)<220.) {
-		check($error<30.,'The pavement crosses the tile border on an artificial shelf.');
+		check($error<21.,'The pavement crosses the tile border on an artificial shelf.');
 		$borderSamples++;
 	}
 }
 check($approachSamples>30 && $borderSamples>100,'Expected measurements on the actual grid and border pavement.');
 $natural->close();
+
+// The exit from the U is west of the start and the finish is east. A forward-only
+// survey must cross the obstruction. Test both a cut through a ridge and fill over a trench.
+foreach([85.,-85.] as $relief) {
+	$land=new Landscape(['worldSize'=>2048,'spacing'=>2,'heightScale'=>0.,'detailAmplitude'=>0.,
+		'waterLevel'=>-120.,'surround'=>'none']);
+	$rim=[[-380.,-150.],[140.,-150.],[140.,150.],[-380.,150.]];
+	for($i=1;$i<count($rim);$i++) {
+		[$ax,$az]=$rim[$i-1]; [$bx,$bz]=$rim[$i];
+		$land->queue(['type'=>'road','width'=>66.,'shoulder'=>20.,'crown'=>0.,
+			'points'=>[[$ax,$relief,$az],[$bx,$relief,$bz]]]);
+	}
+	$land->commit();
+	$start=[-120.,0.]; $finish=[520.,0.];
+	$leg=(new JourneySurvey($land))->rallyLeg($start,$finish,[-1024.,-1024.,1024.,1024.],
+		['turnRadius'=>3.048]+RallyStage::DEFAULT_ROAD);
+	foreach($leg as $_) {}
+	$path=$leg->getReturn();
+	check($path[0]===$start && end($path)===$finish,'The terrain detour moved an authored endpoint.');
+	check(min(array_column($path,0))<-400.,'The survey failed to double back through the open end of the U.');
+	foreach($path as [$x,$z]) check(abs($land->height($x,$z))<1.,'The detour still crosses the ridge or trench.');
+	$land->close();
+}
 
 echo "Single-tile CPU finish, three-tile rally pavement, splits, restore and cancellation passed.\n";

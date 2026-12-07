@@ -449,7 +449,7 @@ final class JourneyRoad
 	}
 
 	/** Upper and lower grade envelopes on the shared landing, with level tangents at each end. */
-	public static function landingProfile(array $path,array $raw,bool $anchorGates=false): array
+	public static function landingProfile(array $path,array $raw,bool $anchorGates=false,?bool $anchorFinish=null): array
 	{
 		$low=$high=$raw; $last=count($path)-1; $cost=[];
 		for($i=1;$i<=$last;$i++) {
@@ -463,16 +463,19 @@ final class JourneyRoad
 			$high[$i-1]=max($high[$i-1],$high[$i]-$cost[$i]);
 		}
 		$deck=array_map(static fn($a,$b)=>.5*($a+$b),$low,$high);
-		if($anchorGates) {
+		$anchorFinish??=$anchorGates;
+		if($anchorGates || $anchorFinish) {
 			// Rally gates lie one knot inside each end. Carry their natural heights along
 			// the grade envelopes when the road is long enough to connect both elevations.
 			$start=$raw[1]; $finish=$raw[$last-1];
 			$budget=array_sum($cost);
-			if(abs($finish-$start)<=$budget) {
+			if(!$anchorGates || !$anchorFinish || abs($finish-$start)<=$budget) {
 				$run=0.;
 				foreach($deck as $i=>$y) {
 					$run+=$cost[$i]??0.;
-					$deck[$i]=max($start-$run,$finish-($budget-$run),min($start+$run,$finish+($budget-$run),$y));
+					if($anchorGates) $y=max($start-$run,min($start+$run,$y));
+					if($anchorFinish) $y=max($finish-($budget-$run),min($finish+($budget-$run),$y));
+					$deck[$i]=$y;
 				}
 			}
 		}

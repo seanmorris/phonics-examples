@@ -8,6 +8,7 @@ use TerrainPhonics\{Edits,TerrainGrid};
 final class RallyStage
 {
 	public const WIDTH = 18.;
+	public const RUNOUT = 60.;
 	public const DEFAULT_ROAD = [
 		'width'=>self::WIDTH, 'shoulder'=>8., 'crown'=>0.,
 		'gradePreference'=>CircuitFinder::DEFAULTS['circuitGradePreference'],
@@ -154,22 +155,21 @@ final class RallyStage
 	public function build(array $pins, array $road = []): \Generator
 	{
 		$settings=self::roadSettings($road);
-		$usedPass=false;
 		$land=$this->grid->land;
-		$initial=$land->revision();
-		try {
-			return yield from $this->buildRoad($pins,$settings,true,$usedPass);
-		} catch(\InvalidArgumentException|\OutOfBoundsException $error) {
-			if(!$usedPass) throw $error;
-			// A fitted pass must still leave room for the grid and meet the requested bend
-			// radius at every painted station. Retry the original survey on clean terrain.
-			$land->discard();
-			if($land->revision()!==$initial) $land->undo();
-			return yield from $this->buildRoad($pins,$settings,false,$usedPass);
+		foreach([JourneySurvey::CONTOUR_DETOURS,JourneySurvey::BORDER_PASS,JourneySurvey::DIRECT] as $surveyLevel) {
+			$usedPass=false; $initial=$land->revision();
+			try {
+				return yield from $this->buildRoad($pins,$settings,$surveyLevel,$usedPass);
+			} catch(\InvalidArgumentException|\OutOfBoundsException $error) {
+				if(!$usedPass) throw $error;
+				// A legal fitted bend and in-bounds runout are required even for a cheaper survey.
+				$land->discard();
+				if($land->revision()!==$initial) $land->undo();
+			}
 		}
 	}
 
-	private function buildRoad(array $pins,array $settings,bool $allowPass,bool &$usedPass): \Generator
+	private function buildRoad(array $pins,array $settings,int $surveyLevel,bool &$usedPass): \Generator
 	{
 		$anchors=$this->points($pins);
 		$land=$this->grid->land;
@@ -183,10 +183,11 @@ final class RallyStage
 			foreach(array_slice($this->passage($from[2],$to[2]),1,-1) as $tile)
 				$destinations[]=[...$this->centers[$tile],$tile];
 			$destinations[]=$to;
-			foreach($destinations as $next) {
+			foreach($destinations as $j=>$next) {
 				if(hypot($next[0]-$from[0],$next[1]-$from[1])<40.)
 					throw new \InvalidArgumentException('Leave at least 132 feet between route points.');
-				$leg=yield from $survey->rallyLeg(array_slice($from,0,2),array_slice($next,0,2),$this->corridor($from,$next),$settings,$allowPass,$usedPass);
+				$leg=yield from $survey->rallyLeg(array_slice($from,0,2),array_slice($next,0,2),$this->corridor($from,$next),$settings,$surveyLevel,$usedPass,
+					$i===0 && $j===0,$i===count($anchors)-2 && $j===array_key_last($destinations));
 				array_push($path,...array_slice($leg,1));
 				$from=$next;
 			}
@@ -201,7 +202,7 @@ final class RallyStage
 			[$x,$z]=$path[$i];
 			$dx=$x-$path[$j][0]; $dz=$z-$path[$j][1];
 			$n=hypot($dx,$dz);
-			$extra=[$x+60.*$dx/$n,$z+60.*$dz/$n];
+			$extra=[$x+self::RUNOUT*$dx/$n,$z+self::RUNOUT*$dz/$n];
 			if($this->grid->cell(...$extra)===null)
 				throw new \InvalidArgumentException('Move the start or finish inward to leave room for the grid and runout.');
 			$extensions[]=$extra;
