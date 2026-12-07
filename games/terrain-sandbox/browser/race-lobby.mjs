@@ -106,7 +106,9 @@ export function activate({module,session,canvas,signal})
 	.terrain-race-card h2,.terrain-race-card h3{margin:.3rem 0 .5rem}.terrain-race-card p{margin:.55rem 0}
 	.terrain-race-card [hidden]{display:none!important}.terrain-race-card canvas{display:block;width:100%;height:auto;max-height:130px;object-fit:contain;background:#192a2e}
 	.terrain-race-preview{display:flex;align-items:center;gap:.5rem}.terrain-race-preview canvas:first-child{width:25%;max-width:100px}.terrain-race-preview canvas:last-child{flex:1;min-width:0}
-	.terrain-race-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}.terrain-race-card select{max-width:100%;width:100%}
+	.terrain-race-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}
+	.terrain-race-laps{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin:.55rem 0}
+	.terrain-race-laps input[type=checkbox]{margin:0}.terrain-race-card select{max-width:100%;width:100%}
 	.terrain-race-bar{position:absolute;z-index:12;left:50%;top:1rem;transform:translateX(-50%);display:flex;align-items:center;
 	gap:.6rem;padding:.35rem .65rem;border-radius:5px;color:white;background:#17292df2;font:600 15px system-ui}
 	.terrain-race-bar[hidden]{display:none}.phonics-room-stage>.terrain-sandbox{width:100%;height:100%}
@@ -208,6 +210,84 @@ export function activate({module,session,canvas,signal})
 		return work;
 	};
 
+	const series = session.terrainRaceSeries, encoder = new TextEncoder();
+
+	const hashOf = value => session.terrainRaceHash(encoder.encode(JSON.stringify(value)));
+
+	// What this build can race: its own physics, the builds whose races it accepts, and the packaged circuits.
+	let catalog = null, remembered = null, lobbyOpened = false, lastDeath = null;
+
+	const known = rpc('catalog').then(value => { catalog = value; }).catch(() => null);
+
+	/**
+	 * What a driver's browser keeps of a live race, so that a reload neither loses a finished drive nor lets the
+	 * driver start it again. One entry for each race of a table, dropped when the table ends.
+	 */
+	const STORE = 'terrain.live.v2/', STORE_DAYS = 7;
+
+	const storedKey = (state, index) => STORE + state.detail.root + '/' + state.detail.localPlayer + '/' + index;
+
+	function storedRead(state, index)
+	{
+		const key = storedKey(state, index);
+
+		try
+		{
+			return JSON.parse(localStorage.getItem(key) ?? 'null');
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	function storedWrite(state, value)
+	{
+		const entry = JSON.stringify({at: Date.now(),...value});
+
+		try
+		{
+			localStorage.setItem(storedKey(state, state.round), entry);
+		}
+		catch
+		{
+			/* The live peer still has the transcript, and the upload can go ahead without a local copy. */
+		}
+	}
+
+	function storedDrop(keep)
+	{
+		try
+		{
+			for(const key of Object.keys(localStorage)) if(!keep(key)) localStorage.removeItem(key);
+		}
+		catch
+		{
+			/* Storage may be unavailable. */
+		}
+	}
+
+	const storedClear = state => storedDrop(key => !key.startsWith(STORE + state.detail.root + '/'));
+
+	/** Whether a kept entry is recent enough to belong to a table that may still be open. */
+	function storedFresh(key)
+	{
+		const limit = STORE_DAYS * 86400000;
+
+		try
+		{
+			return Date.now() - JSON.parse(localStorage.getItem(key)).at < limit;
+		}
+		catch
+		{
+			return false;
+		}
+	}
+
+	// Drop entries from tables that never ended here, and every entry an earlier version left behind.
+	storedDrop(key => !key.startsWith('terrain.live.v1/') && (!key.startsWith(STORE) || storedFresh(key)));
+
+
 	let shownCourse = null;
 	const thumbnailsByRecipe = new Map();
 
@@ -262,17 +342,8 @@ export function activate({module,session,canvas,signal})
 	{
 		stopClocks();
 
-		if(liveState?.storageKey)
-		{
-			try
-			{
-				localStorage.setItem(liveState.storageKey, 'started');
-			}
-			catch
-			{
-				/* The live peer still has the transcript. */
-			}
-		}
+		// From here a reload cannot take the drive up again, nor start it over.
+		if(liveState?.driving) storedWrite(liveState, {started: true});
 
 		await rpc('start');
 		announce('Go!');
@@ -283,6 +354,10 @@ export function activate({module,session,canvas,signal})
 	{
 		stopClocks();
 		clearTimeout(liveState?.disconnectTimer);
+		clearTimeout(liveState?.longStop);
+
+		if(liveState) endSuddenDeath(liveState);
+
 		retryFinish.hidden = true;
 		live?.close();
 
@@ -416,7 +491,9 @@ export function activate({module,session,canvas,signal})
 
 	lapInput.style.width = '4em';
 	finite.addEventListener('change', () => {lapInput.disabled = !finite.checked;}, {signal});
-	choice.append(finite, document.createTextNode(' Set laps for a challenge copy '), lapInput);
+	// The checkbox, its words and the lap box sit on one centered line.
+	choice.className = 'terrain-race-laps';
+	choice.append(finite, el('span', 'Set laps for a challenge copy'), lapInput);
 	actions.before(choice);
 	button(actions, 'Preview current circuit', async() => showCourse(await capture()));
 
@@ -543,9 +620,19 @@ export function activate({module,session,canvas,signal})
 
 		showCourse(bundle.spec);
 		announce('Checking the recorded drive…');
-		const derived = await rpc('verify', {spec: bundle.spec,run: bundle.run});
+		cancelCheck.hidden = Boolean(liveState);
+		let derived;
 
-		await checkParent(item, id, derived.ticks);
+		try
+		{
+			derived = await rpc('verify', {spec: bundle.spec,run: bundle.run});
+
+			await checkParent(item, id, derived.ticks);
+		}
+		finally
+		{
+			cancelCheck.hidden = true;
+		}
 
 		if(selectedKey!==key) return;
 
@@ -562,6 +649,9 @@ export function activate({module,session,canvas,signal})
 
 	restoreButton.hidden = true;
 	button(ghostActions, 'Preview ghost', () => selectGhost(list.value));
+
+	const cancelCheck = button(ghostActions, 'Stop checking', () => rpc('cancel'));
+	cancelCheck.hidden = true;
 
 	button(ghostActions, 'Race selected ghost', async() => {
 		if(!list.value) throw new Error('Choose a ghost first.');
@@ -630,17 +720,168 @@ export function activate({module,session,canvas,signal})
 		}
 	}, {signal});
 
+	const has = (state, player, index = state.round) => state.entries.some(
+		entry => entry.round === index && entry.actor === player
+	);
+
+	const opponent = state => state.detail.players.find(id => id !== state.detail.localPlayer);
+
+	/** Where a table stands, as the bar shows it: "Race 2 of 3 · 1–0" with the local driver's wins first. */
+	function heading(state)
+	{
+		if(state.length === 1) return 'Race';
+
+		const wins = series.standing(state.detail.players, state.entries, state.length).wins;
+
+		if(state.detail.localPlayer === state.detail.players[1]) wins.reverse();
+
+		return 'Race ' + (state.round+1) + ' of ' + state.length + ' · ' + wins.join('–');
+	}
+
+	/** Identify each race of a table without building it. Both drivers must reach the same identities. */
+	async function tableRaces(settings)
+	{
+		const races = [];
+
+		for(const circuit of series.circuits(settings))
+		{
+			if(circuit === series.CURRENT)
+			{
+				const {course,laps} = settings.current;
+
+				races.push({circuit,id: course,laps,title: 'the host\'s circuit'});
+
+				continue;
+			}
+
+			// A packaged circuit is the same file in both builds, so its digest and the laps identify the race.
+			const {source,laps} = await rpc('packaged-id', {circuit,laps: settings.laps});
+
+			races.push({
+				circuit
+				, laps
+				, id: await hashOf(['packaged',circuit,source,laps])
+				, title: catalog?.circuits.find(entry => entry.id === circuit)?.name ?? circuit
+			});
+		}
+
+		return races;
+	}
+
+	/** Build one race of a table: the host's own circuit from the room's media, a packaged one from this build. */
+	async function raceSpec(state, index)
+	{
+		const race = state.races[index];
+
+		if(!race.spec)
+		{
+			if(race.circuit === series.CURRENT)
+			{
+				const shared = await media.get(state.detail.settings.current.ref);
+
+				if(await specId(shared) !== race.id || shared.laps !== race.laps)
+					throw new Error('The shared course digest differs.');
+
+				race.spec = shared;
+			}
+			else race.spec = (await rpc('packaged', {circuit: race.circuit,laps: race.laps})).spec;
+		}
+
+		return race.spec;
+	}
+
+	/** Take the countdown down. The wait for the other driver's result, if one is running, goes on. */
+	function endSuddenDeath(state)
+	{
+		clearTimeout(state.countdown?.timer);
+		state.countdown = null;
+	}
+
+	/**
+	 * Once one driver has finished, the other has a fixed time to finish too. Both see the countdown.
+	 * @param {object} state The live table.
+	 * @param {boolean} mine Whether the countdown is against the local driver.
+	 */
+	function suddenDeath(state, mine)
+	{
+		if(state.countdown || state.detail.role !== 'player') return;
+
+		const expire = () => {
+			if(liveState !== state || !state.countdown) return;
+
+			state.countdown = null;
+
+			// The drive ends here without a finish. PHP reports that, and the result goes out as any other.
+			if(mine && !run && !state.pending)
+				void rpc('retire', {reason: 'Out of time.'}).catch(error => announce(error.message));
+		};
+
+		const at = performance.now() + series.SUDDEN_DEATH;
+
+		state.countdown = {at,mine,timer: setTimeout(expire, series.SUDDEN_DEATH)};
+	}
+
+	/**
+	 * A driver who has finished waits for the other's result: a finish, or word that they did not. The wait ends
+	 * after the countdown, a margin, and as long again as this driver's race took, which covers the replay the
+	 * other driver's game must make of it before it may send its own result.
+	 */
+	function awaitResult(state)
+	{
+		const index = state.round, peer = opponent(state);
+		const wait = series.SUDDEN_DEATH + series.RESULT_GRACE + (run?.ticks ?? 0) / 60 * 1000;
+
+		const expired = () => {
+			if(liveState !== state || state.round !== index || has(state, peer)) return;
+
+			// This driver's own result is still on its way, or the other's has arrived and is being checked.
+			if(state.turn !== peer || state.receiving)
+			{
+				state.longStop = setTimeout(expired, series.RESULT_GRACE);
+
+				return;
+			}
+
+			port.dispute('The other driver sent no result in time.');
+		};
+
+		clearTimeout(state.longStop);
+		state.longStop = setTimeout(expired, wait);
+	}
+
+	/**
+	 * The other driver has finished this race, by their car's own report or by their verified result.
+	 * @param {object} state The live table.
+	 * @param {number|null} claimed The finish time their car reported, which their result must then match.
+	 */
+	function peerFinished(state, claimed = null)
+	{
+		if(!state || state.detail.role !== 'player' || state.peerDone) return;
+
+		state.peerDone = true;
+		state.claim = claimed;
+
+		if(state.driving && !run && !state.pending) suddenDeath(state, true);
+		else endSuddenDeath(state);
+	}
+
 	async function tryFinish()
 	{
-		const state = liveState;
+		const state = liveState, entry = state?.pending;
 
-		if(!state || !publishRef || state.submitted || state.turn!==state.detail.localPlayer) return;
+		// The room takes a result only once the one before it is settled, which the confirmation reports.
+		if(!state || !entry || state.submitted || entry.round !== series.round(state.entries)
+			|| state.turn !== state.detail.localPlayer || state.confirmed !== state.entries.length
+		) return;
+
+		// A result is a finish to replay, or word that the driver did not finish.
+		const result = entry.dnf === undefined ? {media: entry.media} : {dnf: entry.dnf};
 
 		state.submitted = true;
 
 		try
 		{
-			await port.submitAction({type: 'race-finish',media: publishRef}, state.hash);
+			await port.submitAction({type: 'race-finish',round: entry.round,...result}, state.hash);
 		}
 		catch(e)
 		{
@@ -649,52 +890,111 @@ export function activate({module,session,canvas,signal})
 		}
 	}
 
+	/** Take one driver's result for the race the table is on: a finish to replay, or word that they did not. */
 	async function applyFinish(action, report)
 	{
-		const state = liveState;
+		const state = liveState, entry = action.action;
+		const index = state ? series.round(state.entries) : 0;
 
-		if(!state || !state.detail.players.includes(action.actor) || action.actor!==state.turn
-			|| state.scores.has(action.actor)
-			|| action.sequence!==state.scores.size+1 || action.pre_hash!==state.hash
+		if(!state || !state.detail.players.includes(action.actor) || action.actor !== state.turn
+			|| index >= state.length || has(state, action.actor, index) || entry?.round !== index
+			|| action.sequence !== state.entries.length+1 || action.pre_hash !== state.hash
 		)
 		throw new Error('Unexpected race finish.');
 
-		const result = await media.get(action.action.media);
+		const local = action.actor === state.detail.localPlayer;
+		let ticks = null, splits = [];
 
-		if(result.course!==state.id || result.race!==state.detail.root)
-		throw new Error('Finish belongs to another race.');
+		state.receiving = !local;
 
-		announce('Verifying finish from ' + action.actor + '…');
-		const observed = live?.inputs.get(action.actor);
-
-		if(observed && !result.run?.inputs?.startsWith(observed))
-			throw new Error('The finish differs from the inputs received during this race.');
-
-		const checked = await rpc('verify', {spec,run: result.run});
-		state.splits.set(action.actor, checked.splits);
-		state.scores.set(action.actor, checked.ticks);
-		const [a,b] = state.detail.players;
-		state.turn = action.actor===a ? b : a;
-
-		state.hash = await session.terrainRaceHash(
-			new TextEncoder().encode(JSON.stringify([state.id,...state.scores]))
-		);
-
-		let outcome = null;
-
-		if(state.scores.size===2)
+		try
 		{
-			const x = state.scores.get(a), y = state.scores.get(b);
-			outcome = {winner: x===y ? null : x<y ? a : b,reason: x===y ? 'Tie' : 'Race finished',times: [x,y]};
+			if(entry.dnf !== undefined)
+			{
+				if(typeof entry.dnf !== 'string' || entry.media !== undefined) throw new Error('Invalid race result.');
+			}
+			else
+			{
+				const result = await media.get(entry.media);
+
+				if(result.course !== state.races[index].id || result.race !== state.detail.root
+					|| (result.round ?? 0) !== index
+				)
+				throw new Error('Finish belongs to another race.');
+
+				announce('Verifying finish from ' + action.actor + '…');
+
+				const observed = live?.round === index ? live.inputs.get(action.actor) : null;
+
+				if(observed && !result.run?.inputs?.startsWith(observed))
+					throw new Error('The finish differs from the inputs received during this race.');
+
+				const checked = await rpc('verify', {spec: await raceSpec(state, index),run: result.run});
+
+				// A finish the car announced started this driver's countdown, so the result must be that finish.
+				if(!local && state.round === index && state.claim !== null && checked.ticks !== state.claim)
+					throw new Error('The finish differs from the time shown during the race.');
+
+				ticks = checked.ticks;
+				splits = checked.splits;
+			}
+		}
+		finally
+		{
+			state.receiving = false;
 		}
 
-		if(report && state.detail.role==='player')
-		await port.reportSettled({sequence: action.sequence,hash: state.hash,nextActor: state.turn,outcome});
+		state.entries.push({actor: action.actor,round: index,ticks});
+		state.results.push({actor: action.actor,round: index,ticks,splits,dnf: entry.dnf ?? null});
+		const [a,b] = state.detail.players;
+		state.turn = action.actor === a ? b : a;
+		state.hash = await hashOf([state.id,...state.entries.map(known => [known.actor,known.round,known.ticks])]);
+
+		if(local)
+		{
+			state.pending = null;
+			state.submitted = false;
+		}
+		else
+		{
+			clearTimeout(state.disconnectTimer);
+
+			if(report && ticks !== null && state.round === index) peerFinished(state, state.claim);
+		}
+
+		const table = series.standing(state.detail.players, state.entries, state.length);
+
+		if(series.round(state.entries) !== index)
+		{
+			// Both results are in. The countdown and the wait for a result end with the race.
+			endSuddenDeath(state);
+			clearTimeout(state.longStop);
+
+			const row = table.rounds[index];
+			const verdict = row.winner ? row.winner + ' wins' : row.times.includes(null) ? 'No finisher' : 'Tie';
+			const times = row.times.map(time => time === null ? 'DNF' : format(time)).join(' / ');
+
+			// In a match the result stays up while the next race loads.
+			state.lastResult = (state.length > 1 ? 'Race ' + (index+1) + ' · ' : '') + verdict + ' · ' + times;
+			announce(state.lastResult);
+		}
+
+		if(report && state.detail.role === 'player')
+		{
+			await port.reportSettled({
+				sequence: action.sequence
+				, hash: state.hash
+				, nextActor: state.turn
+				, outcome: table.outcome
+			});
+		}
 	}
 
 	function launchLinks(state)
 	{
-		if(live || !liveState || state.restoring || state.scores.size===2) return;
+		const over = series.standing(state.detail.players, state.entries, state.length).over;
+
+		if(live || liveState !== state || over) return;
 
 		live = new LiveCircuit(
 			lobby
@@ -705,15 +1005,16 @@ export function activate({module,session,canvas,signal})
 				, countdown
 				, go: () => go().catch(e => announce(e.message))
 				, disconnect: () => {
-					const peer = state.detail.players.find(id => id!==state.detail.localPlayer);
+					const peer = opponent(state);
 
-					if(state.detail.role !== 'player' || state.scores.has(peer)) return;
+					if(state.detail.role !== 'player' || has(state, peer)) return;
 
 					announce('Peer disconnected. Waiting for a finish or reconnection…');
 					clearTimeout(state.disconnectTimer);
 
 					state.disconnectTimer = setTimeout(() => {
-						if(liveState===state && !state.scores.has(peer))
+						// A driver who came back is racing again, however long the rest of their lap takes.
+						if(liveState === state && !has(state, peer) && !state.receiving && !live?.links.get(peer)?.open)
 						port.dispute('Peer disconnected before a verifiable finish arrived.');
 					}, 30000
 					);
@@ -721,120 +1022,197 @@ export function activate({module,session,canvas,signal})
 			}
 		);
 
+		live.arm(state.round, state.driving);
 		void live.start().catch(e => announce(e.message));
+	}
+
+	/** Load one race of the table and put the local driver on its grid, or pick up what a reload left of it. */
+	async function beginRound(state, index, links = true)
+	{
+		stopClocks();
+		endSuddenDeath(state);
+		clearTimeout(state.longStop);
+		clearTimeout(state.disconnectTimer);
+		Object.assign(state, {round: index,pending: null,submitted: false,claim: null,peerDone: false,driving: false});
+
+		run = null;
+		publishRef = null;
+		parent = null;
+		verified = null;
+		lastPoseKey = '';
+		localTick = 0;
+		lastAt = 0;
+		retryFinish.hidden = true;
+
+		const race = state.races[index];
+		const before = state.lastResult ? state.lastResult + ' · ' : '';
+
+		announce(before + heading(state) + ' · loading ' + race.title + '…');
+		spec = await raceSpec(state, index);
+		showCourse(spec);
+		frame.querySelector('.terrain-panel').open = false;
+		await rpc('prepare', {spec});
+
+		if(liveState !== state) return;
+
+		let waiting = 'Waiting for the start…';
+
+		if(state.detail.role === 'player')
+		{
+			const saved = has(state, state.detail.localPlayer) ? null : storedRead(state, index);
+
+			if(has(state, state.detail.localPlayer))
+				waiting = 'Your result is on the table. Waiting for the other driver…';
+			else if(saved?.run)
+			{
+				// The page closed after the finish. The drive is checked again and sent.
+				run = saved.run;
+				await rpc('verify', {spec,run});
+				retained.hidden = false;
+				waiting = 'Sending the drive you finished…';
+				void submitDrive(state);
+			}
+			else if(saved)
+			{
+				// The page closed during the drive, which cannot be taken up again or started over.
+				state.pending = {round: index,dnf: saved.dnf ?? 'The page closed during the drive.'};
+				waiting = 'This race counts as not finished. Waiting for the other driver…';
+				void enqueue(tryFinish);
+			}
+			else state.driving = true;
+		}
+		else waiting = 'Watching.';
+
+		announce(before + heading(state) + ' · ' + race.title + ' · ' + waiting);
+
+		if(live) live.arm(index, state.driving);
+		else if(links) launchLinks(state);
+	}
+
+	async function openTable(detail)
+	{
+		await known;
+		announce('Preparing the race…');
+
+		const issue = series.problem(detail.settings, catalog);
+
+		if(issue) throw new Error(issue);
+
+		const races = await tableRaces(detail.settings);
+
+		const id = await hashOf([series.VERSION,...races.map(race => race.id)]);
+
+		// What the table has agreed so far, then where this driver stands in the race it is on.
+		const state = liveState = {
+			detail
+			, races
+			, length: races.length
+			, id
+			, hash: id
+			, entries: []
+			, results: []
+			, turn: detail.breaker
+			, confirmed: detail.sequence
+
+			, round: 0
+			, submitted: false
+			, pending: null
+			, claim: null
+			, peerDone: false
+			, driving: false
+			, receiving: false
+			, countdown: null
+		};
+
+		for(const event of detail.history??[]) await applyFinish(event, false);
+
+		if(detail.sequence!==state.entries.length || (detail.sequence && detail.hash!==state.hash))
+		throw new Error('The race history differs.');
+
+		attempt = detail.role==='player' ? 'live' : 'spectator';
+		bar.hidden = false;
+
+		if(series.standing(detail.players, state.entries, state.length).over)
+		{
+			announce('This race has finished.');
+
+			return;
+		}
+
+		// The first start is agreed once both drivers have said they are ready. A table already under way, or one
+		// being watched, connects at once.
+		await beginRound(state, series.round(state.entries), detail.role==='spectator' || Boolean(detail.sequence));
+
+		if(detail.role==='player') await port.reportReady(state.id);
 	}
 
 	port = lobby.attachGame({
 		settingsForm: async() => {
-			const s = await capture(), id = await specId(s);
-			showCourse(s);
-			announce('Uploading course for both drivers…');
-			const ref = await media.put(s);
+			await known;
 
-			return {
-				title: 'Create live circuit race'
-				, intro: descriptor(s)
-				, values: {course: id,ref,summary: descriptor(s),laps: s.laps}
+			if(!catalog) throw new Error('The game is still loading. Try again in a moment.');
 
-				, groups: [{
-					legend: 'Race rules'
-					, summary: 'Standing start · pass-through rivals · verified finishes'
-					, fields: [
-					]
-				}]
-			};
+			let current = null;
+
+			try
+			{
+				const s = await capture(), id = await specId(s);
+				showCourse(s);
+				announce('Uploading your circuit for the other driver…');
+				current = {course: id,ref: await media.put(s),summary: descriptor(s),laps: s.laps};
+				announce('Choose the match and its circuits.');
+			}
+			catch(error)
+			{
+				// Without a circuit of the host's own the table can still race the packaged ones.
+				announce('The landscape you have open cannot be raced online: ' + error.message);
+			}
+
+			return series.form({catalog,current,remembered});
 		}
 
-		, describeSettings: v => String(v?.summary??'Incompatible circuit')
-		, validSettings: v => Boolean(
-			v?.ref?.version===1 && /^[0-9a-f]{64}$/.test(v.course) && Number.isInteger(v.laps) && v.laps>=1
-				&& v.laps<=20
-		)
+		, settingsChosen: settings => { remembered = settings; }
+		, describeSettings: v => series.describe(v, catalog)
+		, validSettings: v => series.problem(v, catalog) ?? true
 
 		, start: detail => enqueue(async() => {
 			await dismissAttempt();
-			announce('Preparing shared course…');
-			publishRef = null;
-			spec = await media.get(detail.settings.ref);
-			const id = await specId(spec);
 
-			if(id!==detail.settings.course || spec.laps!==detail.settings.laps)
-			throw new Error('The shared course digest differs.');
-
-			showCourse(spec);
-			frame.querySelector('.terrain-panel').open = false;
-			await rpc('prepare', {spec});
-			parent = null;
-			verified = null;
-			run = null;
-
-			const state = liveState = {
-				detail
-				, id
-				, hash: id
-				, scores: new Map()
-				, splits: new Map()
-				, turn: detail.breaker
-				, submitted: false
-			};
-
-			for(const event of detail.history??[]) await applyFinish(event, false);
-
-			if(detail.sequence!==state.scores.size || (detail.sequence && detail.hash!==state.hash))
-			throw new Error('The race history differs.');
-
-			attempt = detail.role==='player' ? 'live' : 'spectator';
-			bar.hidden = false;
-
-			if(detail.role==='player')
+			try
 			{
-				state.storageKey = 'terrain.live.v1/' + detail.root + '/' + detail.localPlayer;
-				let saved;
-
-				try {saved = localStorage.getItem(state.storageKey);} catch { /* Storage may be unavailable. */ }
-
-				if(state.scores.has(detail.localPlayer))
-				{
-					state.restoring = true;
-					announce('Your verified time is on the table. Waiting for the other driver…');
-
-					return;
-				}
-
-				if(saved)
-				{
-					state.restoring = true;
-
-					if(saved==='started')
-					{
-						await port.resign('DNF · the page closed during the drive');
-					}
-					else
-					{
-						run = JSON.parse(saved);
-						await rpc('verify', {spec,run});
-
-						retained.hidden = false;
-						void submitDrive(state);
-					}
-
-					return;
-				}
-
-				await port.reportReady(id);
+				await openTable(detail);
 			}
+			catch(error)
+			{
+				// A table this build cannot set up must not keep the other driver waiting at it. One with results
+				// already agreed is disputed instead, below, as any broken transcript is.
+				if(detail.role==='player' && !detail.sequence)
+				{
+					liveState = null;
+					await port.resign('Could not start the race: ' + error.message).catch(() => {});
+				}
 
-			if(detail.role==='spectator'||detail.sequence) launchLinks(state);
+				throw error;
+			}
 		})
 		, action: action => enqueue(() => applyFinish(action, true))
 		, confirmed: confirmation => enqueue(async() => {
-			if(!liveState) return;
+			const state = liveState;
 
-			if(confirmation.hash!==liveState.hash) throw new Error('The verified finish hashes differ.');
+			if(!state) return;
 
-			if(!confirmation.outcome)
+			if(confirmation.hash!==state.hash) throw new Error('The verified finish hashes differ.');
+
+			state.confirmed = confirmation.sequence;
+
+			if(confirmation.outcome) return;
+
+			const index = series.round(state.entries);
+
+			if(index !== state.round) await beginRound(state, index);
+			else
 			{
-				launchLinks(liveState);
+				launchLinks(state);
 				await tryFinish();
 			}
 		})
@@ -844,24 +1222,34 @@ export function activate({module,session,canvas,signal})
 			if(!state) return;
 
 			await dismissAttempt();
+			storedClear(state);
 
-			if(outcome.times)
+			if(outcome.rounds)
 			{
 				// The room retains the completed seat until the client explicitly returns to the lobby.
 				if(lobby.protocol.selected === state.detail.root) await port.leave();
 
-				announce(
-					(outcome.winner ? outcome.winner + ' wins' : 'Tie') + ' · ' + outcome.times.map(format).join(' / ')
-				);
+				const time = ticks => ticks === null ? 'DNF' : format(ticks);
+
+				const match = state.length > 1;
+				const won = outcome.winner ? outcome.winner + (match ? ' wins the match' : ' wins') : null;
+				const score = match ? outcome.wins.join('–') : outcome.rounds[0].map(time).join(' / ');
+
+				announce((won ?? (match ? 'Match tied' : outcome.reason)) + ' · ' + score);
 
 				results.replaceChildren();
 
-				for(const [driver,splits] of state.splits)
+				for(const result of state.results)
 				{
 					const panel = el('details');
-					panel.append(el('summary', driver + ' · ' + format(state.scores.get(driver))));
 
-					for(const split of splits)
+					const race = 'Race ' + (result.round+1) + ' · ' + state.races[result.round].title + ' · ';
+
+					panel.append(el('summary', (match ? race : '') + result.actor + ' · ' + time(result.ticks)));
+
+					if(result.dnf !== null) panel.append(el('p', result.dnf));
+
+					for(const split of result.splits)
 					panel.append(el('p', 'Lap ' + split.lap + ' · ' + format(split.time*60)));
 					results.append(panel);
 				}
@@ -869,7 +1257,7 @@ export function activate({module,session,canvas,signal})
 				if(state.detail.role==='player')
 				{
 					button(results, 'Rematch', () => lobby.protocol.create({
-						target: state.detail.players.find(id => id!==state.detail.localPlayer)
+						target: opponent(state)
 						, settings: state.detail.settings
 					}));
 				}
@@ -883,14 +1271,17 @@ export function activate({module,session,canvas,signal})
 	async function submitDrive(state)
 	{
 		retryFinish.hidden = true;
+		const index = state.round;
 
 		try
 		{
-			const ref = publishRef ?? await media.put({race: state.detail.root,course: state.id,run});
+			const ref = publishRef
+				?? await media.put({race: state.detail.root,course: state.races[index].id,round: index,run});
 
-			if(state !== liveState) return;
+			if(state !== liveState || state.round !== index) return;
 
 			publishRef = ref;
+			state.pending = {round: index,media: ref};
 			await enqueue(tryFinish);
 		}
 		catch(error)
@@ -928,11 +1319,23 @@ export function activate({module,session,canvas,signal})
 			: ''
 		);
 
+		// A match shows which race this is and the score, ahead of the clock.
+		if(liveState?.length > 1) clock.textContent = heading(liveState) + ' · ' + clock.textContent;
+
 		if(frame.dnf)
 		{
 			announce(frame.dnf);
 
-			if(liveState) void port.resign('DNF');
+			if(liveState)
+			{
+				// In a live race a drive that does not finish is a result like any other, and loses that race.
+				const state = liveState;
+
+				endSuddenDeath(state);
+				storedWrite(state, {dnf: frame.dnf});
+				state.pending = {round: state.round,dnf: frame.dnf};
+				void enqueue(tryFinish);
+			}
 
 			return;
 		}
@@ -946,17 +1349,15 @@ export function activate({module,session,canvas,signal})
 		{
 			const state = liveState;
 
-			try
-			{
-				localStorage.setItem(state.storageKey, JSON.stringify(run));
-			}
-			catch
-			{
-				/* The upload can proceed without a local copy. */
-			}
+			storedWrite(state, {run});
 
 			announce('Finished · ' + format(run.ticks) + ' · submitting drive…');
 
+			// The first driver home starts the other's countdown. The second ends it.
+			if(state.peerDone || has(state, opponent(state))) endSuddenDeath(state);
+			else suddenDeath(state, false);
+
+			awaitResult(state);
 			void submitDrive(state);
 		}
 		else void exitDrive(true).catch(e => announce(e.message));
@@ -974,8 +1375,30 @@ export function activate({module,session,canvas,signal})
 			{
 				packet ??= {};
 				packet.onlineCountdown = lastBeat = beat;
-				notice.textContent = 'Ready ' + beat;
+				// In a match the race before's result stays up through the next countdown.
+				const before = liveState?.length > 1 && liveState.lastResult ? liveState.lastResult + ' · ' : '';
+				notice.textContent = before + 'Ready ' + beat;
 			}
+		}
+
+		if(lobbyOpened)
+		{
+			// The front menu, if it is up, steps aside for a lobby it did not open itself.
+			packet ??= {};
+			packet.onlineOpen = true;
+			lobbyOpened = false;
+		}
+
+		// The countdown that follows the first finish is drawn by the game, a whole second at a time.
+		const left = liveState?.countdown
+			? Math.max(1, Math.ceil((liveState.countdown.at-performance.now())/1000))
+			: lastDeath === null ? null : 0;
+
+		if(left !== null && left !== lastDeath)
+		{
+			packet ??= {};
+			packet.onlineSuddenDeath = left;
+			lastDeath = left || null;
 		}
 
 		if(attempt)
@@ -990,6 +1413,11 @@ export function activate({module,session,canvas,signal})
 			const rivalLeg = live ? live.mapLeg(rival) : verified ? ghostMapLeg(verified, local) : null;
 			const followLeg = follow ? live.mapLeg(live.table.players[0]) : null;
 			const key = JSON.stringify([pose,follow,rivalLeg,followLeg]);
+
+			// The other driver's car says when it has finished, ahead of the result that proves it. Between the races
+			// of a match the link still holds the race before's poses until it is armed for the next.
+			if(attempt === 'live' && live?.round === liveState?.round && rivalLeg?.[0] === 2)
+				peerFinished(liveState, -rivalLeg[1]);
 
 			if(key!==lastPoseKey)
 			{
@@ -1044,16 +1472,28 @@ export function activate({module,session,canvas,signal})
 		{
 			const table = tables[index];
 
-			if(!table?.settings?.ref || row.querySelector('[data-course-preview]')) continue;
+			if(!table || series.problem(table.settings, catalog) !== null || row.querySelector('[data-course-preview]'))
+				continue;
 
 			const previewButton = button(row, 'Preview course', async() => {
-				announce('Loading course from ' + table.host + '…');
-				const s = await media.get(table.settings.ref);
+				const first = series.circuits(table.settings)[0];
+				let s;
 
-				if(await specId(s)!==table.settings.course) throw new Error('The advertised circuit differs.');
+				announce('Loading course from ' + table.host + '…');
+
+				if(first === series.CURRENT)
+				{
+					s = await media.get(table.settings.current.ref);
+
+					if(await specId(s)!==table.settings.current.course)
+						throw new Error('The advertised circuit differs.');
+				}
+				else s = (await rpc('packaged', {circuit: first,laps: table.settings.laps})).spec;
 
 				showCourse(s);
-				announce('Hosted by ' + table.host + ' · select Join when ready.');
+				const offer = series.describe(table.settings, catalog);
+
+				announce('Hosted by ' + table.host + ' · ' + offer + ' · select Join when ready.');
 			});
 
 			previewButton.dataset.coursePreview = '';
@@ -1076,6 +1516,7 @@ export function activate({module,session,canvas,signal})
 
 	const openRoom = async() => {
 		open = true;
+		lobbyOpened = true;
 		padTimer ??= setInterval(padFocus, 100);
 
 		try

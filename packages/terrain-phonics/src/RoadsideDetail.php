@@ -17,17 +17,31 @@ final class RoadsideDetail
 	 */
 	public function __construct(array $roads)
 	{
-		foreach($this->index($roads) as $_) {}
+		foreach($this->index($roads) as $_)
+		{
+		}
 	}
 
-	/** Build the segment index without doing a whole landscape of splines in one frame. */
+	/**
+	 * Build the segment index without doing a whole landscape of splines in one frame.
+	 *
+	 * @param array $roads Committed road operations with their surveyed paths.
+	 * @return \Generator Yields while indexing roads and returns the completed detail index.
+	 */
 	public static function prepare(array $roads): \Generator
 	{
 		$detail = new self([]);
 		yield from $detail->index($roads);
+
 		return $detail;
 	}
 
+	/**
+	 * Index the road segments used by the roadside detail mask.
+	 *
+	 * @param array $roads Committed road operations with their surveyed paths.
+	 * @return \Generator Yields while indexing segments.
+	 */
 	private function index(array $roads): \Generator
 	{
 		foreach($roads as $road)
@@ -43,6 +57,7 @@ final class RoadsideDetail
 			foreach($samples as $i => [$bx,,$bz])
 			{
 				if(($i & 127) === 0) yield;
+
 				$dx = $bx - $ax;
 				$dz = $bz - $az;
 				$squared = $dx * $dx + $dz * $dz;
@@ -70,59 +85,92 @@ final class RoadsideDetail
 	 * Choose triangle diagonals in world space, once per road layout. A texel describes
 	 * the road's direction and the containing quads at four coarser spacings. The
 	 * renderer can then refine a parent face without ever cutting across its diagonal.
+	 *
+	 * @param float $spacing Terrain sample spacing in meters.
+	 * @return \Generator Yields during rasterization and returns the diagonal map, or null for an empty footprint.
 	 */
 	public function diagonalMap(float $spacing): \Generator
 	{
 		$level = max(0, (int)round(log(64. / $spacing, 2)));
 		$tile = $spacing * (2 ** $level);
 		$votes = [];
-		foreach($this->segments as $index => [$ax, $az, $dx, $dz, $inverseLength2, $radius]) {
+
+		foreach($this->segments as $index => [$ax, $az, $dx, $dz, $inverseLength2, $radius])
+		{
 			if(($index & 63) === 0) yield;
+
 			// The signed vote is weighted by chord length. Reversing a road leaves it unchanged.
 			$vote = 2. * $dx * $dz * sqrt($inverseLength2);
+
 			if(abs(2. * $dx * $dz * $inverseLength2) < .01) continue;
+
 			$reach = $radius + .5 * M_SQRT2 * $tile;
 			$x0 = (int)floor(($ax + min(0., $dx) - $radius) / $tile);
 			$x1 = (int)floor(($ax + max(0., $dx) + $radius) / $tile);
 			$z0 = (int)floor(($az + min(0., $dz) - $radius) / $tile);
 			$z1 = (int)floor(($az + max(0., $dz) + $radius) / $tile);
+
 			for($z = $z0; $z <= $z1; $z++)
-			for($x = $x0; $x <= $x1; $x++) {
+			for($x = $x0; $x <= $x1; $x++)
+			{
 				$vx = ($x + .5) * $tile - $ax;
 				$vz = ($z + .5) * $tile - $az;
 				$t = max(0., min(1., ($vx * $dx + $vz * $dz) * $inverseLength2));
 				$weight = 1. - hypot($vx - $t * $dx, $vz - $t * $dz) / $reach;
+
 				if($weight > 0.) $votes[0][$z][$x] = ($votes[0][$z][$x] ?? 0.) + $weight * $vote;
 			}
 		}
 
 		// A 16-by-16 tile region meets the unmodified coarse grid along all four edges.
 		$roots = [];
-		for($i = 0; $i < 4; $i++) {
-			foreach($votes[$i] ?? [] as $z => $row) {
+
+		for($i = 0; $i < 4; $i++)
+		{
+			foreach($votes[$i] ?? [] as $z => $row)
+			{
 				yield;
-				foreach($row as $x => $vote) {
+
+				foreach($row as $x => $vote)
+				{
 					if($i === 0 && $vote > 0.) $roots[$z >> 4][$x >> 4] = true;
+
 					if($i < 3) $votes[$i + 1][$z >> 1][$x >> 1] = ($votes[$i + 1][$z >> 1][$x >> 1] ?? 0.) + $vote;
 				}
 			}
 		}
+
 		if(!$roots) return null;
 
-		$left = min(array_map(static fn($row) => min(array_keys($row)), $roots)) * 16;
-		$right = (max(array_map(static fn($row) => max(array_keys($row)), $roots)) + 1) * 16;
+		$left = PHP_INT_MAX;
+		$right = PHP_INT_MIN;
+
+		foreach($roots as $row)
+		{
+			$columns = array_keys($row);
+			$left = min($left, min($columns) * 16);
+			$right = max($right, (max($columns) + 1) * 16);
+		}
+
 		$top = min(array_keys($roots)) * 16;
 		$height = (max(array_keys($roots)) + 1) * 16 - $top;
 		$width = $right - $left;
 		$bytes = str_repeat("\0", $width * $height);
+
 		foreach($roots as $rz => $row)
-		foreach($row as $rx => $_) {
-			for($z = $rz * 16; $z < ($rz + 1) * 16; $z++) {
+		foreach($row as $rx => $_)
+		{
+			for($z = $rz * 16; $z < ($rz + 1) * 16; $z++)
+			{
 				yield;
-				for($x = $rx * 16; $x < ($rx + 1) * 16; $x++) {
+
+				for($x = $rx * 16; $x < ($rx + 1) * 16; $x++)
+				{
 					$code = (int)(($votes[0][$z][$x] ?? 0.) > 0.);
 					$ascending = false;
-					for($i = 3; $i >= 0; $i--) {
+
+					for($i = 3; $i >= 0; $i--)
+					{
 						$cx = $x >> $i;
 						$cz = $z >> $i;
 						$preferred = ($votes[$i][$cz][$cx] ?? 0.) > 0.;
@@ -130,23 +178,40 @@ final class RoadsideDetail
 						$ascending = (($cx ^ $cz) & 1) ? ($ascending && $preferred) : ($ascending || $preferred);
 						$code |= (int)$ascending << ($i + 1);
 					}
+
 					$bytes[($z - $top) * $width + $x - $left] = chr($code);
 				}
 			}
 		}
-		return ['origin' => [$left, $top], 'width' => $width, 'height' => $height, 'level' => $level, 'bytes' => $bytes];
+
+		return [
+			'origin' => [$left, $top]
+			, 'width' => $width
+			, 'height' => $height
+			, 'level' => $level
+			, 'bytes' => $bytes
+		];
 	}
 
-	/** Rasterize occupied tiles in small turns before the display needs this window. */
+	/**
+	 * Rasterize occupied tiles in small turns before the display needs this window.
+	 *
+	 * @param array $window World-space bounds of the detail window to prepare.
+	 * @return \Generator Yields while preparing tiles in the requested window.
+	 */
 	public function prepareWindow(array $window): \Generator
 	{
 		[$x,$z,$size] = $window;
 		$left = (int)floor($x / self::TILE);
 		$right = (int)floor(($x + $size - 1) / self::TILE);
 		$bottom = (int)floor(($z + $size - 1) / self::TILE);
-		for($row = (int)floor($z / self::TILE); $row <= $bottom; $row++) {
-			foreach($this->buckets[$row] ?? [] as $col => $_) {
+
+		for($row = (int)floor($z / self::TILE); $row <= $bottom; $row++)
+		{
+			foreach($this->buckets[$row] ?? [] as $col => $_)
+			{
 				if($col < $left || $col > $right || isset($this->tiles[$row][$col])) continue;
+
 				$this->tiles[$row][$col] = $this->tile($col, $row);
 				yield;
 			}

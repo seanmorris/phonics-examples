@@ -84,7 +84,8 @@ final class TerrainGrid
 		$z = (min($rows) + max($rows)) * .5;
 		$origins = [];
 
-		foreach($grid['tiles'] as $tile) $origins[] = [($tile['col'] - $x) * $grid['span'],($tile['row'] - $z) * $grid['span']];
+		foreach($grid['tiles'] as $tile)
+		$origins[] = [($tile['col'] - $x) * $grid['span'],($tile['row'] - $z) * $grid['span']];
 
 		return $origins;
 	}

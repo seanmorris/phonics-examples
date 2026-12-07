@@ -19,41 +19,75 @@ final class Fireworks
 	public const JOURNEY_COUNT = 120;
 	public const JOURNEY_LIFE = 24. + self::CLIMB + self::BURN;
 
-	public static function journeySeed(int $seed,int $index): int
+	/**
+	 * Derive a reproducible seed for an individual shell.
+	 *
+	 * @param int $seed Deterministic seed for this fireworks display.
+	 * @param int $index Zero-based index.
+	 * @return int Reproducible 24-bit seed for the indexed shell.
+	 */
+	public static function journeySeed(int $seed, int $index): int
 	{
-		return crc32(pack('V2',$seed,$index)) & 0xFFFFFF;
+		return crc32(pack('V2', $seed, $index)) & 0xFFFFFF;
 	}
 
-	/** Each second has a tighter or looser volley, with a variable pause between salvos. */
-	public static function journeyDelay(int $seed,int $index): float
+	/**
+	 * Each second has a tighter or looser volley, with a variable pause between salvos.
+	 *
+	 * @param int $seed Deterministic seed for this fireworks display.
+	 * @param int $index Zero-based index.
+	 * @return float Seconds between the start of the display and this shell's launch.
+	 */
+	public static function journeyDelay(int $seed, int $index): float
 	{
-		$group=intdiv($index,5); $slot=$index%5;
-		$pattern=crc32(pack('V2',$seed ^ 0x5A17,$group));
-		$span=.26+.62*($pattern & 1023)/1023.;
-		$start=$group===0 ? 0. : (.96-$span)*(($pattern >> 10) & 1023)/1023.;
-		$phase=$slot/4.;
-		if($slot>0 && $slot<4) $phase+=.16*((self::journeySeed($seed,$index) & 1023)/1023.-.5);
-		return $group+$start+$span*$phase;
+		$group = intdiv($index, 5);
+		$slot = $index % 5;
+		$pattern = crc32(pack('V2', $seed ^ 0x5A17, $group));
+		$span = .26 + .62 * ($pattern & 1023) / 1023.;
+		$start = $group === 0 ? 0. : (.96 - $span) * (($pattern >> 10) & 1023) / 1023.;
+		$phase = $slot / 4.;
+
+		if($slot > 0 && $slot < 4) $phase += .16 * ((self::journeySeed($seed, $index) & 1023) / 1023. - .5);
+
+		return $group + $start + $span * $phase;
 	}
 
-	/** Horizontal displacement at burst height. Mix nearly vertical comets with visibly inclined ones. */
-	public static function journeyDrift(int $seed,float $height): array
+	/**
+	 * Horizontal displacement at burst height. Mix nearly vertical comets with visibly inclined ones.
+	 *
+	 * @param int $seed Deterministic seed for this fireworks display.
+	 * @param float $height Height reached by the shell in meters.
+	 * @return array Horizontal displacement in X and Z at the burst.
+	 */
+	public static function journeyDrift(int $seed, float $height): array
 	{
-		$slant=($seed & 7)<3 ? .3+.38*(($seed >> 3) & 255)/255. : .025;
-		$distance=min(180.,$height*$slant);
-		$angle=2.*M_PI*(($seed >> 11) & 8191)/8192.;
-		return [$distance*cos($angle),$distance*sin($angle)];
+		$slant = ($seed & 7) < 3 ? .3 + .38 * (($seed >> 3) & 255) / 255. : .025;
+		$distance = min(180., $height * $slant);
+		$angle = 2. * M_PI * (($seed >> 11) & 8191) / 8192.;
+
+		return [$distance * cos($angle),$distance * sin($angle)];
 	}
 
-	/** Finite, clock-driven shells from a single event. Their tails expire independently. */
+	/**
+	 * Finite, clock-driven shells from a single event. Their tails expire independently.
+	 *
+	 * @param float $start Launch time of the first shell in seconds.
+	 * @param float $time Scene time in seconds.
+	 * @param int $seed Deterministic seed for this fireworks display.
+	 * @return array Active shell seeds and ages in seconds.
+	 */
 	public static function finale(float $start, float $time, int $seed): array
 	{
 		$shells = [];
-		foreach([0., .65, 1.45, 2.5, 3.65, 4.7, 5.15, self::FINALE] as $i => $delay) {
+
+		foreach([0., .65, 1.45, 2.5, 3.65, 4.7, 5.15, self::FINALE] as $i => $delay)
+		{
 			$age = $time - $start - $delay;
+
 			if($age >= 0. && $age < self::CLIMB + self::BURN)
-				$shells[] = [crc32(pack('VC', $seed, $i)) & 0xFFFFFF, $age];
+			$shells[] = [crc32(pack('VC', $seed, $i)) & 0xFFFFFF, $age];
 		}
+
 		return $shells;
 	}
 

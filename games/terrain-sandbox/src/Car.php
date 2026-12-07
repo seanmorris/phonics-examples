@@ -12,6 +12,11 @@ final class Car
 	public const WHEELBASE = 2.515, FRONT_TRACK = 1.57, REAR_TRACK = 1.644, TIRE_RADIUS = .297;
 	/** Height of the simulated center of mass above the model's tire-sole origin, in meters. */
 	public const CENTER_OF_MASS_HEIGHT = .50;
+	/**
+	 * Downward acceleration in m/s² for driving. It is declared here, in a source the online race fingerprint covers,
+	 * because a change to it changes every race.
+	 */
+	public const GRAVITY = 9.81;
 	public const TOP_SPEED_MPH = 240, MPS_PER_MPH = .44704;
 	private const TOP_SPEED = self::TOP_SPEED_MPH * self::MPS_PER_MPH;
 	// Keep the low-speed resistance while allowing a long straight to reach the speed governor.
@@ -381,7 +386,7 @@ final class Car
 		// Steering tightens at parking speeds. Swapping pedals brakes before engaging reverse.
 		$speed = abs($this->speed);
 		$target = -$turn * self::steeringLimit($speed);
-		$gravitySide = Session::DRIVING_GRAVITY*sin($this->roadRoll);
+		$gravitySide = self::GRAVITY*sin($this->roadRoll);
 		// Approximate steering pull as a small downhill curvature. Fade it in while rolling and out when the
 		// front axle loses contact. The speed term keeps the lateral acceleration bounded at highway speeds.
 		if($this->suspension->frontContacts > 0)
@@ -395,7 +400,7 @@ final class Car
 		{
 			$grade = sin($this->roadPitch);
 			if($throttle == 0 && ($this->speed != 0 || abs($grade) > .18))
-				$this->speed -= Session::DRIVING_GRAVITY*$grade*$dt*$gripFraction;
+				$this->speed -= self::GRAVITY*$grade*$dt*$gripFraction;
 			$speed = abs($this->speed);
 			$drag = self::drag($speed);
 			if($throttle == 0)
@@ -408,7 +413,7 @@ final class Car
 				// Reverse gear drives up to 8 m/s backward. Faster than that the pedal adds nothing, so drag and grade
 				// slow the car instead of the clamp below holding its speed.
 				if(!$braking && $throttle < 0 && $this->speed <= -8.0) $accel = 0.;
-				$this->speed += ($accel - (($this->speed <=> 0)*$drag+Session::DRIVING_GRAVITY*$grade)*$gripFraction)*$dt;
+				$this->speed += ($accel - (($this->speed <=> 0)*$drag+self::GRAVITY*$grade)*$gripFraction)*$dt;
 				$pedal = abs($throttle);
 				// A light pedal leaves some of the rolling resistance a released one would meet.
 				if($pedal < 1)
@@ -431,7 +436,7 @@ final class Car
 		if($this->speed == 0 && $this->suspension->resting) return true;
 		$distance = $this->speed * $dt;
 		// An inward bank supplies some centripetal acceleration. Only the remainder needs tire grip.
-		$grip = (Session::DRIVING_GRAVITY+$downforce)*cos($this->roadRoll)*cos($this->roadPitch);
+		$grip = (self::GRAVITY+$downforce)*cos($this->roadRoll)*cos($this->roadPitch);
 		$demand = $this->speed**2*tan($this->steering)/self::WHEELBASE;
 		$direction = $demand <=> 0;
 		$lateral = $direction*min(abs($demand), max(0.0, $grip+$direction*$gravitySide))*$this->suspension->frontContacts/2;
@@ -509,8 +514,8 @@ final class Car
 			if(($slowed = $this->support($land, $x, $z, $yaw)) !== null) [,$pitch,$roll] = $support = $slowed;
 		}
 		// Downhill gravity and outward cornering load act together on an adverse camber.
-		$sideLoad = Session::DRIVING_GRAVITY*sin($roll) - $lateral*cos($roll);
-		$normalLoad = (Session::DRIVING_GRAVITY+$downforce)*cos($pitch)*cos($roll) + $lateral*sin($roll);
+		$sideLoad = self::GRAVITY*sin($roll) - $lateral*cos($roll);
+		$normalLoad = (self::GRAVITY+$downforce)*cos($pitch)*cos($roll) + $lateral*sin($roll);
 		$tipSide = abs($roll) > .40 && abs($sideLoad) > self::SIDE_TIP_LOAD*max(0,$normalLoad);
 		$tipEnd = abs($pitch) > self::END_TIP_PITCH;
 		$springs = $this->suspension;

@@ -53,12 +53,15 @@ $app->browser(__DIR__ . '/browser/grass-editor.mjs');
 $app->browser(__DIR__ . '/browser/game.mjs');
 $app->lobby([
 	'provider'=>'@matrix/lobby','title'=>'Landscape Race Lobby',
-	'options'=>['homeserver'=>'https://matrix.org','room'=>'#terrain-sandbox:matrix.org','configurationKey'=>'terrain-sandbox'],
+	'options'=>['homeserver'=>'https://matrix.org','room'=>'#cruisin-php:matrix.org','configurationKey'=>'terrain-sandbox'],
 	'game'=>['id'=>'org.seanmorris.phonics.terrain.circuit','protocol'=>'1.0.0','rules'=>TerrainSandbox\CircuitTrial::RULES,
-		'players'=>2,'checkpointMode'=>'history','spectators'=>true,'aspectRatio'=>'auto','actionTypes'=>['race-finish']]
+		'players'=>2,'checkpointMode'=>'history','spectators'=>true,'aspectRatio'=>'auto','actionTypes'=>['race-finish'],
+		// The lobby names its tables, and opening one, as races.
+		'terms'=>['table'=>'race','tables'=>'races','open'=>'start','rules'=>'Race rules']]
 ]);
 $app->browser(__DIR__ . '/browser/race-media.mjs');
 $app->browser(__DIR__ . '/browser/race-live.mjs');
+$app->browser(__DIR__ . '/browser/race-series.mjs');
 $app->browser(__DIR__ . '/browser/race-lobby.mjs');
 $app->browser(__DIR__ . '/browser/car-audio.mjs');
 $music->playlist(json_decode(file_get_contents(__DIR__.'/assets/soundtrack.json'), true, flags: JSON_THROW_ON_ERROR),
@@ -165,7 +168,7 @@ if((vrzno_env('terrainPage'))('front-menu'))
 $lastSound = [0,0,0];
 $replyRace = vrzno_env('terrainRaceReply');
 $publishRace = vrzno_env('terrainRaceFrame');
-$online = new TerrainSandbox\CircuitOnline($session, fn($id,$json) => $replyRace($id,$json), fn($json) => $publishRace($json));
+$online = new TerrainSandbox\CircuitOnline($session, fn($id,$json) => $replyRace($id,$json), fn($json) => $publishRace($json), __DIR__ . '/assets/circuits');
 $roadStatus = vrzno_env('terrainRoadEditor');
 $mapBatch = vrzno_env('terrainPrepareRoadMap');
 $session->roadEditor->prepareMap = static fn(...$args) => $mapBatch(...$args);
@@ -286,11 +289,16 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	}
 	unset($input['values']['carTints']);
 	$frontMenu->glass = $glass;
+	// The lobby can open from a link, over whatever the front menu was showing.
+	if(!empty($input['onlineOpen'])) { $frontMenu->lobbyOpened($session); $dirty = true; }
 	$online->update($input['onlineCommand'] ?? null);
 	if($online->verifying() && $verificationTimer === null) $verificationTimer = $window->setInterval($advanceVerification,10);
 	if($session->trial !== null && !$session->trial->running && in_array($input['onlineCountdown'] ?? null,[1,2,3],true)) {
 		$session->showTrialBeat($input['onlineCountdown']);
 	}
+	// Once one driver has finished, the page counts the other down. Zero or less takes the countdown away.
+	if($session->trial !== null && is_int($input['onlineSuddenDeath'] ?? null))
+		$session->showSuddenDeath($input['onlineSuddenDeath'] > 0 ? min(99,$input['onlineSuddenDeath']) : null);
 	if($session->trial !== null && isset($input['onlineFollow']) && in_array(count($input['onlineFollow']),[6,7],true)) {
 		$session->spectatorMapLeg = $input['onlineFollowLeg'] ?? null;
 		$session->spectatorPose = array_combine(['x','y','z','yaw','pitch','roll','roadHold'],array_pad($input['onlineFollow'],7,0.));
@@ -886,7 +894,9 @@ $engine->start(
 			}
 			foreach($visibleSites as $site) ($beacon ??= new DeliveryBeacon)->smoke($site,$viewCamera,$width,$height,$session->time);
 			if($lightSources) ($flightLights ??= new FlightLights)->draw($lightSources,$viewCamera,$width,$height,$session->time,$session->atmosphere->uniforms()['nightVisibility']);
-			if($target !== null && !($split['startSignal'] ?? false)) ($arrow ??= new NavigationArrow)->draw($target,$arrowBearing,$viewCamera,$width,$height);
+			// The start lights and the sudden-death countdown take the top of the screen, where the arrow stands.
+			if($target !== null && !($split['startSignal'] ?? false) && !($split['banner'] ?? false))
+				($arrow ??= new NavigationArrow)->draw($target,$arrowBearing,$viewCamera,$width,$height);
 			$jet = $session->mode === 'jet';
 			$car = $session->mode === 'car';
 			$craft = $session->mode === 'craft';
@@ -998,8 +1008,9 @@ $engine->start(
 					: ['plan'=>$lastJourneyPlan,'nodes'=>$session->journeyNodes()];
 			}
 			if($split !== null)
+				// A long countdown is read out every ten seconds, then every second from five.
 				$status['checkpointAnnouncement'] = $split['title']
-					. (isset($split['numeral']) ? ' '.$split['numeral'] : '')
+					. (isset($split['numeral']) ? ' '.(($split['banner'] ?? false) && $split['numeral'] > 5 ? 10*(int)ceil($split['numeral']/10) : $split['numeral']) : '')
 					. (isset($split['progress']) ? ' '.$split['progress'] : '')
 					. (isset($split['seconds']) ? ' '.CheckpointHud::clock($split['seconds']) : '')
 					. (isset($split['place']) ? ' '.$split['place'].CheckpointHud::suffix($split['place']) : '')

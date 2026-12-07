@@ -20,11 +20,22 @@ final class RoadAtlas
 	public static function build(array $roads, float $extent, array &$cache = []): array
 	{
 		$work = self::buildSteps($roads, $extent, $cache);
-		foreach($work as $_) {}
+
+		foreach($work as $_)
+		{
+		}
+
 		return $work->getReturn();
 	}
 
-	/** Cooperatively pack the same atlas for an approaching landscape, with no partial cache publication. */
+	/**
+	 * Cooperatively pack the same atlas for an approaching landscape, with no partial cache publication.
+	 *
+	 * @param array $roads Committed road operations with their surveyed paths.
+	 * @param float $extent Span of the road atlas in world coordinates.
+	 * @param array $cache Reusable atlas entries keyed by road geometry.
+	 * @return \Generator Yields during construction and returns the packed road atlas.
+	 */
 	public static function buildSteps(array $roads, float $extent, array &$cache = []): \Generator
 	{
 		// A sample reaches at most nine tiles. Only occupied 8-by-8 tile blocks need leaves.
@@ -54,14 +65,23 @@ final class RoadAtlas
 			);
 
 			$overlay = $used[$key] ?? $cache[$key] ?? null;
-			if($overlay === null) {
+
+			if($overlay === null)
+			{
 				$overlay = ['bytes' => (yield from self::overlay($op))];
 				$rebuilt++;
 			}
 
 			if(($overlay['grid'] ?? null) !== [$cell,$minTile,$maxTile])
 			{
-				$overlay['tiles'] = yield from self::coverageTiles($op['_road'], $cell, $minTile, $maxTile, $blocksAcross);
+				$overlay['tiles'] = yield from self::coverageTiles(
+					$op['_road']
+					, $cell
+					, $minTile
+					, $maxTile
+					, $blocksAcross
+				);
+
 				$overlay['grid'] = [$cell,$minTile,$maxTile];
 			}
 
@@ -108,6 +128,7 @@ final class RoadAtlas
 		$height = (int)ceil(strlen($data) / ($width * 16));
 
 		$cache = $used;
+
 		return [
 			'bytes' => str_pad($data, $width * $height * 16, "\0")
 			, 'width' => $width
@@ -156,6 +177,7 @@ final class RoadAtlas
 		foreach($road['samples'] as $i => [$x, $y, $z, $tx, $tz, $grade, $bank, $opacity])
 		{
 			if(($i & 63) === 0) yield;
+
 			// A 32-bit float rounds an absolute coordinate by up to 1 mm at 30 km, and the kernel weights turn that
 			// into centimetres of height. Store each of X and Z as the float nearest to it plus the remainder, so
 			// the shader can subtract both and stay within a micron of PHP anywhere in a 65.5 km world.
@@ -190,8 +212,10 @@ final class RoadAtlas
 			);
 		}
 
-		foreach($road['fills'] ?? [] as $i => [$x,$z,$edge,$half,$nx,$nz,$end,$apron,$grade]) {
+		foreach($road['fills'] ?? [] as $i => [$x,$z,$edge,$half,$nx,$nz,$end,$apron,$grade])
+		{
 			if(($i & 127) === 0) yield;
+
 			$data .= pack('g12', $x, $z, $edge, $half, $nx, $nz, $end, $apron, $grade, RoadFill::CROSS_FALL, 0., 0.);
 		}
 
@@ -221,6 +245,7 @@ final class RoadAtlas
 		foreach($road['samples'] as $i => [$x,,$z])
 		{
 			if(($i & 63) === 0) yield;
+
 			$address = 1 + 4 * $i;
 			$left = max($minTile, (int)floor(($x - $radius) / $cell)) - $minTile;
 			$right = min($maxTile, (int)floor(($x + $radius) / $cell)) - $minTile;
@@ -239,8 +264,10 @@ final class RoadAtlas
 		// Negative relative addresses identify fill-only strips, which never contribute paint or markings.
 		$first = 1 + 4 * count($road['samples']);
 
-		foreach($road['fills'] ?? [] as $i => $fill) {
+		foreach($road['fills'] ?? [] as $i => $fill)
+		{
 			if(($i & 63) === 0) yield;
+
 			foreach(RoadFill::cells($fill[9], $cell) as [$x,$z])
 			{
 				if($x < $minTile || $z < $minTile || $x > $maxTile || $z > $maxTile) continue;

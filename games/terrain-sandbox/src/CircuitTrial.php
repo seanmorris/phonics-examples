@@ -18,26 +18,37 @@ final class CircuitTrial
 	public ?string $dnf = null;
 	private string $inputs = '';
 
-	/** The PHAR and native fixtures fingerprint the same simulation source from their package manifests. */
+	/**
+	 * Raise this when a change outside the fingerprinted files alters how a recorded race replays: for example how
+	 * Session::load builds the world, or the PHP runtime. tests/races holds recorded races that show it.
+	 */
+	private const REVISION = 1;
+
+	/**
+	 * Identify this build's race simulation: the rules, the revision above, and the packaged manifests' digests of
+	 * every source and data file that decides a race. The PHAR and the native tests read the same manifests.
+	 */
 	public static function simulator(): string
 	{
 		static $id = null;
 		if($id !== null) return $id;
 		$terrain = dirname((new \ReflectionClass(Landscape::class))->getFileName(),2);
+		$source = static fn(string ...$classes): array => array_map(static fn(string $class): string => 'src/'.$class.'.php',$classes);
 		$packages = [
-			[dirname(__DIR__), ['CircuitTrial','Race','Car','CarSuspension','CarTumble','CarGearbox','Course','Circuit',
-				'CircuitRoad','GateShapes','RoadRecovery','DisplayUnits']],
-			[$terrain, ['Landscape','Edits','EditIndex','RoadAtlas','RoadFill','TerrainSurface','HeightTile','JoinedTerrain',
-				'Noise','Recipe','Water','WaterSurface']]
+			// The gate shapes decide each gate's width and where its solid posts stand.
+			[dirname(__DIR__), [...$source('CircuitTrial','Race','Car','CarSuspension','CarTumble','CarGearbox','Course','Circuit',
+				'CircuitRoad','GateShapes','RoadRecovery','DisplayUnits'),'assets/gates/gates.json']],
+			[$terrain, $source('Landscape','Edits','EditIndex','RoadAtlas','RoadFill','TerrainSurface','HeightTile','JoinedTerrain',
+				'Noise','Recipe','CanyonBeds','Water','WaterSurface')]
 		];
 		$hash = hash_init('sha256');
-		hash_update($hash,self::RULES);
-		foreach($packages as [$directory,$classes]) {
+		hash_update($hash,self::RULES.'/'.self::REVISION);
+		foreach($packages as [$directory,$files]) {
 			$manifest = json_decode(file_get_contents($directory.'/phonics.json'),true,64,JSON_THROW_ON_ERROR);
-			foreach($classes as $class) {
-				$signature = $manifest['integrity']['src/'.$class.'.php'] ?? null;
-				if(!is_string($signature)) throw new \RuntimeException('Missing race simulation manifest entry for '.$class);
-				hash_update($hash,$class.$signature);
+			foreach($files as $file) {
+				$signature = $manifest['integrity'][$file] ?? null;
+				if(!is_string($signature)) throw new \RuntimeException('Missing race simulation manifest entry for '.$file);
+				hash_update($hash,$file.$signature);
 			}
 		}
 		return $id = hash_final($hash);

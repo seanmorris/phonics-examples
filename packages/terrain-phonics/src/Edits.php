@@ -32,8 +32,10 @@ final class Edits
 	 * @param Recipe|JoinedTerrain|TerrainGrid|null $terrain Underlying terrain used to fit the road.
 	 * @return \Generator Yields during preparation and returns the normalized edit.
 	 */
-	public static function normalizeSteps(array $operation, Recipe|JoinedTerrain|TerrainGrid|null $terrain = null): \Generator
-	{
+	public static function normalizeSteps(
+		array $operation
+		, Recipe|JoinedTerrain|TerrainGrid|null $terrain = null
+	): \Generator {
 		$type = $operation['type'] ?? null;
 
 		if($type === 'delete-road')

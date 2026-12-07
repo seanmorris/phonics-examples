@@ -986,7 +986,7 @@ final class GrassShells
 
 		if($radius <= 0.) return false;
 
-		// Near the eye on a single map, the ground's own layers say where grass grows, read from a mask drawn from above.
+		// On a single map the overhead surface mask gives grass coverage near the eye.
 		$mask = count($styles) === 1 ? $scene->grassMask($camera) : null;
 
 		$p = $this->program ??= new Program(

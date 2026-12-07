@@ -158,7 +158,9 @@ final class WeatherRenderer
 		$this->storm($weather, $ground, $eye, $forward);
 
 		if($salute) $this->placeShells($salute, [$event[1],$event[3]], $event[2], $event[4]);
+
 		if($flying) $this->show($ground, $flying);
+
 		if($flashes) $this->flash($flashes);
 
 		if(!$this->texture && ($c['coverage'] > 0 || $this->blow[0] + $this->blow[1] > 0.))
@@ -315,10 +317,20 @@ final class WeatherRenderer
 			$power = 1.5 * exp(-$age / .05) + .25 * $fire;
 
 			if($power > ($this->light[2] ?? .02))
-			$this->light = $this->next = ['blast:' . round($x) . ':' . round($z), [$x, $y + 1.2, $z], $power, [1., .78, .5]];
+			$this->light = $this->next = [
+				'blast:' . round($x) . ':' . round($z)
+				, [$x, $y + 1.2, $z], $power, [1., .78, .5]
+			];
 		}
 	}
 
+	/**
+	 * Resolve the elevation of the launch site and place the current shells.
+	 *
+	 * @param Landscape $ground Landscape supplying the elevation of the launch site.
+	 * @param array $flying Shells in flight with their seeds, ages and any assigned launch sites.
+	 * @return void No value.
+	 */
 	private function show(Landscape $ground, array $flying): void
 	{
 		$c = $this->controls;
@@ -343,6 +355,15 @@ final class WeatherRenderer
 		$this->placeShells($flying, $site, $this->siteHeight, $c['fireworkHeight']);
 	}
 
+	/**
+	 * Position the shells for drawing using their ages and launch coordinates.
+	 *
+	 * @param array $flying Shells in flight with their seeds, ages and any assigned launch sites.
+	 * @param array $site World X and Z coordinates of the launch site.
+	 * @param float $height Launch elevation in world meters.
+	 * @param float $rise Burst height above the launch site in meters.
+	 * @return void No value.
+	 */
 	private function placeShells(array $flying, array $site, float $height, float $rise): void
 	{
 		$size = $this->controls['fireworkSize'] / 100.;
@@ -350,15 +371,19 @@ final class WeatherRenderer
 
 		foreach($flying as $shell)
 		{
-			[$seed,$age]=$shell;
+			[$seed,$age] = $shell;
 			$look = Fireworks::shell($seed);
-			if($age >= $look['climb']+$look['burn']) continue;
-			[$x,$y,$z,$climb]=$shell[2] ?? [$site[0],$height,$site[1],$rise];
-			$from = isset($shell[2]) ? [$x,$y,$z] : [$x+$look['aside'][0],$y,$z+$look['aside'][1]];
-			$heightAtBurst=$climb*$look['height'];
-			[$dx,$dz]=isset($shell[2]) ? Fireworks::journeyDrift($seed,$heightAtBurst)
-				: [.4*$look['aside'][0],.4*$look['aside'][1]];
-			$burst=[$from[0]+$dx,$y+$heightAtBurst,$from[2]+$dz];
+
+			if($age >= $look['climb'] + $look['burn']) continue;
+
+			[$x,$y,$z,$climb] = $shell[2] ?? [$site[0],$height,$site[1],$rise];
+			$from = isset($shell[2]) ? [$x,$y,$z] : [$x + $look['aside'][0],$y,$z + $look['aside'][1]];
+			$heightAtBurst = $climb * $look['height'];
+			[$dx,$dz] = isset($shell[2])
+				? Fireworks::journeyDrift($seed, $heightAtBurst)
+				: [.4 * $look['aside'][0],.4 * $look['aside'][1]];
+
+			$burst = [$from[0] + $dx,$y + $heightAtBurst,$from[2] + $dz];
 
 			$this->shells[] = [$seed, $age, $from, $burst, $look];
 			$power = $size * Fireworks::light($age - $look['climb']);
@@ -614,6 +639,7 @@ final class WeatherRenderer
 			, (($color & 255) / 255.) ** 2.2
 			, 0.
 		];
+
 		// The eddies that push the streamers about change slowly, each at its own pace, and come round again.
 		$this->blowClock = [fmod(.031 * $time, 1.), fmod(.047 * $time, 1.)];
 	}

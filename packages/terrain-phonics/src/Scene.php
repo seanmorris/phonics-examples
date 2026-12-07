@@ -242,11 +242,20 @@ final class Scene
 		$this->create();
 	}
 
-	/** Origin for (world - origin) reflected into the landscape's seeded material coordinates. */
+	/**
+	 * Origin for (world - origin) reflected into the landscape's seeded material coordinates.
+	 *
+	 * @param array $form Landscape parameters defining material coordinates.
+	 * @param array $center Center of the landscape in world coordinates.
+	 * @param float $height Vertical offset of the material origin in meters.
+	 * @return array Coordinate origin for sampling the material layers.
+	 */
 	private static function materialOrigin(array $form, array $center, float $height = 0.): array
 	{
-		return [$center[0] - $form['noiseOffsetX'], $height,
-			$center[1] + (empty($form['flipNorthSouth']) ? -$form['noiseOffsetZ'] : $form['noiseOffsetZ'])];
+		return [
+			$center[0] - $form['noiseOffsetX'], $height
+			, $center[1] + (empty($form['flipNorthSouth']) ? -$form['noiseOffsetZ'] : $form['noiseOffsetZ'])
+		];
 	}
 
 	/**
@@ -260,7 +269,7 @@ final class Scene
 		$r = $this->landscape->recipe();
 		$west = [$westPalette ?? $this->palette(),$r,self::materialOrigin($r, [0.,0.])];
 
-		if(isset($r['grid'])) return $this->destinations ?: ($this->destinations=self::gridMaterials($r));
+		if(isset($r['grid'])) return $this->destinations ?: ($this->destinations = self::gridMaterials($r));
 
 		if(!isset($r['join'])) return [$west];
 
@@ -280,14 +289,20 @@ final class Scene
 	 */
 	private static function gridMaterials(array $recipe): array
 	{
-		$materials=[];
-		$origins=TerrainGrid::origins($recipe['grid']);
-		foreach($recipe['grid']['tiles'] as $i=>$tile) {
-			$form=$tile['recipe'];
-			$surface=new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$form['preset']] ?? []);
-			$materials[]=[SurfaceLayers::landscape($form,$surface),$i===0 ? $recipe : $form,
-				self::materialOrigin($form,$origins[$i],$recipe['waterLevel']-$form['waterLevel'])];
+		$materials = [];
+		$origins = TerrainGrid::origins($recipe['grid']);
+
+		foreach($recipe['grid']['tiles'] as $i => $tile)
+		{
+			$form = $tile['recipe'];
+			$surface = new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$form['preset']] ?? []);
+			$materials[] = [
+				SurfaceLayers::landscape($form, $surface)
+				, $i === 0 ? $recipe : $form
+				, self::materialOrigin($form, $origins[$i], $recipe['waterLevel'] - $form['waterLevel'])
+			];
 		}
+
 		return $materials;
 	}
 
@@ -330,6 +345,7 @@ final class Scene
 		$optics = WaterAppearance::shaderSource() . "\n" . file_get_contents($root . 'weather.glsl')
 			. "\n" . file_get_contents($root . 'fog-banks.glsl') . "\n" . file_get_contents($root . 'blowing.glsl')
 			. "\n" . file_get_contents($root . 'dither.glsl') . "\n" . file_get_contents($root . 'moon-sky.glsl');
+
 		$lamps = SpotLights::shaderSource();
 		$dark = SpotLights::shaderSource(false);
 
@@ -572,93 +588,154 @@ final class Scene
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, 33, 33, 0, GL_RED, GL_FLOAT, pack('f*', ...$heights));
 	}
 
+	/**
+	 * Assemble the material layers and coordinate origins for an incoming stage.
+	 *
+	 * @param array $recipe Normalized landscape recipe.
+	 * @return array Layer stacks, recipes and origins used at the destination.
+	 */
 	private static function arrivalMaterials(array $recipe): array
 	{
 		$appearance = new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$recipe['preset']] ?? []);
 		$origin = self::materialOrigin($recipe, [0.,0.]);
 		$materials = [[SurfaceLayers::landscape($recipe, $appearance), $recipe, $origin]];
-		if(isset($recipe['join'])) {
+
+		if(isset($recipe['join']))
+		{
 			$origins = JoinedTerrain::origins($recipe['join']['span'], count($recipe['join']['destinations']));
 			$materials[0][2][0] += $origins[0][0];
 			array_push($materials, ...self::destinationMaterials($recipe, $origins));
 		}
+
 		return $materials;
 	}
 
+	/**
+	 * Identify prepared graphics by the complete landscape recipe.
+	 *
+	 * @param array $recipe Normalized landscape recipe.
+	 * @return string Cache key for the complete recipe.
+	 */
 	private static function forkKey(array $recipe): string
 	{
 		return hash('sha256', serialize($recipe));
 	}
 
-	/** Prepare the next stage on each reachable arm before the car chooses one. */
+	/**
+	 * Prepare the next stage on each reachable arm before the car chooses one.
+	 *
+	 * @param array $recipes Landscape recipes for the available exits.
+	 * @return \Generator Yields as the exit graphics are prepared.
+	 */
 	public function prepareFork(array $recipes): \Generator
 	{
 		if(count($recipes) > 2) throw new \InvalidArgumentException('A fork supports up to two exits.');
+
 		if(!$this->clipmap || $this->closed) return;
+
 		$this->clearFork();
 		$generation = $this->forkGeneration;
 		$this->forkPreparation = $this->prepareBranches($recipes);
 		$complete = false;
-		try {
-			while($this->forkPreparation->valid()) {
+
+		try
+		{
+			while($this->forkPreparation->valid())
+			{
 				yield;
+
 				if($generation !== $this->forkGeneration) return;
+
 				$this->forkPreparation->next();
 			}
+
 			$complete = true;
-		} finally {
-			if($generation === $this->forkGeneration) {
+		} finally
+		{
+			if($generation === $this->forkGeneration)
+			{
 				if($complete) $this->forkPreparation = null;
 				else $this->clearFork();
 			}
 		}
 	}
 
+	/**
+	 * Warm the clipmap and surface materials for each exit.
+	 *
+	 * @param array $recipes Landscape recipes for the available exits.
+	 * @return \Generator Yields between preparation steps for each exit.
+	 */
 	private function prepareBranches(array $recipes): \Generator
 	{
-		foreach($recipes as $recipe) {
+		foreach($recipes as $recipe)
+		{
 			$land = new Landscape($recipe);
 			$clipmap = $fields = null;
-			try {
+
+			try
+			{
 				$recipe = $land->recipe();
 				$key = self::forkKey($recipe);
+
 				if(isset($this->forkGraphics[$key])) continue;
+
 				$materials = self::arrivalMaterials($recipe);
 				yield from $this->prepareProgramSteps($materials, $this->sampleMaterials);
 				yield;
 				$clipmap = new Clipmap;
 				yield;
 				yield from $clipmap->prepareGraphics($land);
-				if(count($materials) > 1) {
+
+				if(count($materials) > 1)
+				{
 					yield;
 					$fields = new MaterialFieldCache;
 				}
+
 				$this->forkGraphics[$key] = [$clipmap, $fields];
 				$clipmap = $fields = null;
-			} finally {
+			} finally
+			{
 				$clipmap?->close();
 				$fields?->close();
 				$land->close();
 			}
+
 			yield;
 		}
 	}
 
+	/**
+	 * Release the graphics reserved for upcoming branches.
+	 *
+	 * @return void No value.
+	 */
 	private function clearFork(): void
 	{
 		$this->forkGeneration++;
 		$this->forkPreparation = null;
-		foreach($this->forkGraphics as [$clipmap, $fields]) {
+
+		foreach($this->forkGraphics as [$clipmap, $fields])
+		{
 			$clipmap->close();
 			$fields?->close();
 		}
+
 		$this->forkGraphics = [];
 	}
 
-	/** Warm one candidate without replacing the renderable or physical landscape. */
+	/**
+	 * Warm one candidate without replacing the renderable or physical landscape.
+	 *
+	 * @param Landscape $land Landscape supplying the recipe and committed terrain edits.
+	 * @param Camera $camera Camera supplying the eye position and projection.
+	 * @return \Generator Yields until the incoming landscape can be displayed.
+	 */
 	public function prepareArrival(Landscape $land, Camera $camera): \Generator
 	{
 		if(!$this->clipmap || $this->closed) return;
+
 		$this->discardArrival();
 		$recipe = $land->recipe();
 		$key = self::forkKey($recipe);
@@ -666,37 +743,72 @@ final class Scene
 		unset($this->forkGraphics[$key]);
 		$this->arrivalClipmap = $clipmap;
 		$complete = false;
-		try {
+
+		try
+		{
 			$materials = self::arrivalMaterials($recipe);
-			$work = (function() use($materials, $clipmap, $land, $camera) {
-				yield from $this->prepareProgramSteps($materials, $this->sampleMaterials);
-				if(count($materials) > 1) {
-					$this->arrivalFields ??= new MaterialFieldCache;
+
+			$work = (
+				/**
+				 * Prepare material fields and the incoming clipmap in slices.
+				 *
+				 * @return \Generator Yields between preparation operations.
+				 */
+				function() use($materials, $clipmap, $land, $camera) {
+					yield from $this->prepareProgramSteps($materials, $this->sampleMaterials);
+
+					if(count($materials) > 1)
+					{
+						$this->arrivalFields ??= new MaterialFieldCache;
+						yield;
+						$this->arrivalFields->update($camera->position, $materials, $this->vao[0]);
+						yield;
+					}
+
+					yield from $clipmap->prepareArrival($land, $camera, $this->quality);
 					yield;
-					$this->arrivalFields->update($camera->position, $materials, $this->vao[0]);
+					// The first cull fills terrain height bounds for the visible blocks of the arriving landscape.
+					$width = max(1, (int)round($this->viewportHeight * $this->viewportAspect));
+					$bounds = $land->bounds();
+
+					$clipmap->visibleGroups(
+						$camera
+						, $camera->clipPlanes($width, $this->viewportHeight)
+						, [$bounds['minY'], $bounds['maxY']]
+					);
+
 					yield;
+
+					$clipmap->updateShadows(
+						$camera->position
+						, $this->atmosphere->uniforms()['sunDirection']
+						, $this->heightTextureRevision + 1
+					);
 				}
-				yield from $clipmap->prepareArrival($land, $camera, $this->quality);
-				yield;
-				// The first cull fills terrain height bounds for the visible blocks of the arriving landscape.
-				$width = max(1, (int)round($this->viewportHeight * $this->viewportAspect));
-				$bounds = $land->bounds();
-				$clipmap->visibleGroups($camera, $camera->clipPlanes($width, $this->viewportHeight), [$bounds['minY'], $bounds['maxY']]);
-				yield;
-				$clipmap->updateShadows($camera->position, $this->atmosphere->uniforms()['sunDirection'], $this->heightTextureRevision + 1);
-			})();
+			)();
+
 			// Context restoration or a route change retires the old job even if the caller resumes it.
-			while($this->arrivalClipmap === $clipmap && $work->valid()) {
+			while($this->arrivalClipmap === $clipmap && $work->valid())
+			{
 				yield;
+
 				if($this->arrivalClipmap !== $clipmap) return;
+
 				$work->next();
 			}
+
 			$complete = $this->arrivalClipmap === $clipmap;
-		} finally {
+		} finally
+		{
 			if(!$complete && $this->arrivalClipmap === $clipmap) $this->discardArrival();
 		}
 	}
 
+	/**
+	 * Release the pending arrival's material cache and clipmap.
+	 *
+	 * @return void No value.
+	 */
 	public function discardArrival(): void
 	{
 		$this->arrivalFields?->close();
@@ -713,15 +825,19 @@ final class Scene
 	public function setLandscape(Landscape $landscape): void
 	{
 		if(!isset($landscape->recipe()['join'])) $this->clearFork();
+
 		$this->clearPatches();
-		if($this->arrivalClipmap?->preparedFor($landscape)) {
+
+		if($this->arrivalClipmap?->preparedFor($landscape))
+		{
 			$this->clipmap->close();
 			$this->clipmap = $this->arrivalClipmap;
 			$this->materialFields?->close();
 			$this->materialFields = $this->arrivalFields;
 			$this->arrivalFields = null;
 			$this->arrivalClipmap = null;
-		} else {
+		} else
+		{
 			$this->discardArrival();
 			$this->clipmap?->invalidate();
 		}
@@ -2793,13 +2909,20 @@ final class Scene
 				|| ($c['blowSand'] > 0 && $this->quality >= 1.)
 				|| $this->weather->fired() || $this->weather->finale() || max($this->weather->ground($time)) > 0.
 				|| $this->flashes
-			)
-			{
+			){
 				$renderer = $this->weatherRenderer ??= new WeatherRenderer;
 				$renderer->economical = $this->quality < 1.;
+
 				$renderer->prepare(
-					$this->weather, $time, $this->water->level(), $environment['sunDirection'][1],
-					$this->landscape, $camera->position, $environment['exposure'], $camera->basis()[0], $this->flashes
+					$this->weather
+					, $time
+					, $this->water->level()
+					, $environment['sunDirection'][1]
+					, $this->landscape
+					, $camera->position
+					, $environment['exposure']
+					, $camera->basis()[0]
+					, $this->flashes
 				);
 			}
 		} else $this->weatherRenderer?->clear();
@@ -2873,11 +2996,13 @@ final class Scene
 			}
 
 			$skyCamera = $camera;
+
 			if($this->atmosphere->reverseNorth)
 			{
 				$skyCamera = clone $camera;
 				$skyCamera->yaw += M_PI;
 			}
+
 			($this->auroraRenderer ??= new AuroraRenderer($economical))
 				->prepare($skyCamera, $width, $height, $time, $this->waterDraws > 0);
 		}
@@ -2929,7 +3054,9 @@ final class Scene
 			$floor = $bounds['minY'];
 			$ceiling = $bounds['maxY'];
 
-			if(in_array($recipe['surround'], ['sea','coastline'], true)) $floor = min($floor, $recipe['waterLevel'] - 200);
+			if(in_array($recipe['surround'], ['sea','coastline'], true))
+			$floor = min($floor, $recipe['waterLevel'] - 200);
+
 			if($recipe['surround'] === 'coastline') $ceiling = max($ceiling, $recipe['waterLevel'] + 32);
 
 			if($recipe['surround'] === 'mountains')
@@ -2958,6 +3085,7 @@ final class Scene
 			$this->scalar($near, 'uSurfaceRange', $range);
 			$this->groundDraws += $this->clipmap->drawGroups($near, $camera, $nearGroups);
 		}
+
 		$this->bindGround($groundProgram, $camera, $width, $height, $materials, $land);
 		$this->grassMaskFrame = [$camera, $width, $height, $materials, $land];
 
@@ -3076,9 +3204,19 @@ final class Scene
 			$moon = $this->atmosphere->moon();
 			$this->vector($this->starsProgram, 'uMoonDirection', $moon['direction']);
 			$this->scalar($this->starsProgram, 'uMoonCosine', cos($moon['angularRadius']));
-			// A bright moon high in the sky washes out the faint stars, and the thin cloud of a halo hides most of them.
-			$this->scalar($this->starsProgram, 'uMoonWash', min(1.6, .85 * ($this->atmosphere->moonlight() - .35) / .65
-				+ .9 * min(1., $this->atmosphere->moonLook()[1] * .01)));
+
+			// A high, bright moon washes out faint stars. Thin cloud in its halo also reduces visibility.
+			$this->scalar(
+				$this->starsProgram
+				, 'uMoonWash'
+				, min(
+					1.6
+					, .85 * ($this->atmosphere->moonlight() - .35) / .65 + .9 * min(1., $this->atmosphere->moonLook()[
+						1
+					] * .01
+					)
+				)
+			);
 
 			if($environment['airLayerCount'])
 			{
@@ -3196,12 +3334,20 @@ final class Scene
 		 */
 		$overSky = fn() => $this->skyOptics->over($camera, $width, $height, $this->weatherRenderer);
 
+		/**
+		 * Upload lunar lighting for the weather pass.
+		 *
+		 * @param Program $program Active weather shader.
+		 * @return void No value.
+		 */
+		$bindMoon = fn(Program $program) => $this->moonUniforms($program, $environment);
+
 		$this->weatherRenderer?->draw(
 			$camera
 			, $width
 			, $height
 			, $environment['exposure']
-			, fn(Program $p) => $this->moonUniforms($p, $environment)
+			, $bindMoon
 			, $this->skyOptics ? $overSky : null
 		);
 
@@ -3229,9 +3375,25 @@ final class Scene
 	 */
 	public function strikes(): array { return $this->weatherRenderer?->strikes() ?? []; }
 
-	/** Bind the shared lighting, edit and material state for a terrain strip batch. */
-	private function bindGround(Program $groundProgram, Camera $camera, int $width, int $height, array $materials, array $land): void
-	{
+	/**
+	 * Bind the shared lighting, edit and material state for a terrain strip batch.
+	 *
+	 * @param Program $groundProgram Shader used for the terrain draw.
+	 * @param Camera $camera Camera supplying the eye position and projection.
+	 * @param int $width Target width in pixels.
+	 * @param int $height Target height in pixels.
+	 * @param array $materials Surface materials and their world origins.
+	 * @param array $land Landscape uniforms for the batch.
+	 * @return void No value.
+	 */
+	private function bindGround(
+		Program $groundProgram
+		, Camera $camera
+		, int $width
+		, int $height
+		, array $materials
+		, array $land
+	): void {
 		$groundProgram->use();
 		$this->materialFields?->bind($groundProgram);
 		$this->surfaceSamples?->bind($groundProgram, $width, $height);
@@ -3270,10 +3432,20 @@ final class Scene
 	{
 		[$palette,$form,$origin] = $material;
 		$id = spl_object_id($program);
+
 		if(($this->layerBinding[$id] ?? null) === $palette) return;
+
 		$palette->bind($program);
 		$seed = crc32((string)$form['seed']);
-		glUniform4f($program->location('uMaterialOrigin'), $origin[0], $origin[1], $origin[2], empty($form['flipNorthSouth']) ? 1. : -1.);
+
+		glUniform4f(
+			$program->location('uMaterialOrigin')
+			, $origin[0]
+			, $origin[1]
+			, $origin[2]
+			, empty($form['flipNorthSouth']) ? 1. : -1.
+		);
+
 		glUniform2f($program->location('uPaletteOffset'), $seed & 65535, ($seed >> 16) & 65535);
 		$this->scalar($program, 'uRockSlopeDamping', $form['damping'] / $form['slopeScale'] ** 2);
 		$this->layerBinding[$id] = $palette;
@@ -3332,12 +3504,14 @@ final class Scene
 
 		if($program !== $this->skyProgram) $this->scalar($program, 'uWaterLevel', $this->water->level());
 
-		if($program === $this->litGroundProgram || $program === $this->litNearGround || $program === $this->litWaterProgram)
+		if($program === $this->litGroundProgram || $program === $this->litNearGround || $program === $this
+			->litWaterProgram
+		)
 		$this->spotLights?->bind($program, $environment['nightVisibility']);
 
 		if($program === $this->groundProgram || $program === $this->litGroundProgram
-			|| $program === $this->nearGround || $program === $this->litNearGround)
-		{
+			|| $program === $this->nearGround || $program === $this->litNearGround
+		){
 			$this->terrainShadows->bind($program);
 			$this->clipmap?->bindShadows($program);
 		}
@@ -3439,38 +3613,76 @@ final class Scene
 		);
 	}
 
-	/** Link a decal fragment to the same position and LOD calculation as the terrain pass. */
+	/**
+	 * Link a decal fragment to the same position and LOD calculation as the terrain pass.
+	 *
+	 * @param string $fragment Fragment shader for the overlay.
+	 * @return Program Linked terrain overlay program.
+	 */
 	public function groundOverlayProgram(string $fragment): Program
 	{
-		return new Program($this->groundVertexSource,$fragment);
+		return new Program($this->groundVertexSource, $fragment);
 	}
 
-	/** Redraw only visible ground intersecting [minX, minZ, maxX, maxZ]. The fragment clips the tile edges. */
-	public function drawGroundRegion(Program $program,Camera $camera,array $bounds): void
+	/**
+	 * Redraw only visible ground intersecting [minX, minZ, maxX, maxZ]. The fragment clips the tile edges.
+	 *
+	 * @param Program $program Active shader program for this pass.
+	 * @param Camera $camera Camera supplying the eye position and projection.
+	 * @param array $bounds World-space footprint as minimum and maximum X and Z.
+	 * @return void No value.
+	 */
+	public function drawGroundRegion(Program $program, Camera $camera, array $bounds): void
 	{
-		if($this->clipmap) {
-			$this->clipmap->drawRegion($program,$camera,$this->groundGroups,$bounds);
+		if($this->clipmap)
+		{
+			$this->clipmap->drawRegion($program, $camera, $this->groundGroups, $bounds);
+
 			return;
 		}
-		$last=null;
-		foreach($this->draw as $n) {
+
+		$last = null;
+
+		foreach($this->draw as $n)
+		{
 			if(isset($this->groundCull[$n['key']]) || $n['x'] >= $bounds[2] || $n['z'] >= $bounds[3]
-				|| $n['x']+$n['size'] <= $bounds[0] || $n['z']+$n['size'] <= $bounds[1]) continue;
-			$this->patches[$n['key']]['mesh']->draw($this->bindPatch($program->location('uPatch'),
-				$program->location('uEdges'),$program->location('uCorners'),$n,$last));
+				|| $n['x'] + $n['size'] <= $bounds[0] || $n['z'] + $n['size'] <= $bounds[1]
+			) continue;
+
+			$this->patches[$n['key']]['mesh']->draw(
+				$this->bindPatch(
+					$program->location('uPatch')
+					, $program->location('uEdges')
+					, $program->location('uCorners')
+					, $n
+					, $last
+				)
+			);
 		}
 	}
 
-	/** Draw disjoint decal regions, selecting each region's texture by key. The fragment clips the padded cells. */
-	public function drawGroundRegions(Program $program,Camera $camera,array $regions,callable $bindRegion): void
+	/**
+	 * Draw disjoint decal regions, selecting each region's texture by key. The fragment clips the padded cells.
+	 *
+	 * @param Program $program Active shader program for this pass.
+	 * @param Camera $camera Camera supplying the eye position and projection.
+	 * @param array $regions Decal footprints indexed by material key.
+	 * @param callable $bindRegion Callback that binds a region's material before it is drawn.
+	 * @return void No value.
+	 */
+	public function drawGroundRegions(Program $program, Camera $camera, array $regions, callable $bindRegion): void
 	{
-		if($this->clipmap) {
-			$this->clipmap->drawRegions($program,$camera,$this->groundGroups,$regions,$bindRegion);
+		if($this->clipmap)
+		{
+			$this->clipmap->drawRegions($program, $camera, $this->groundGroups, $regions, $bindRegion);
+
 			return;
 		}
-		foreach($regions as $key=>$bounds) {
+
+		foreach($regions as $key => $bounds)
+		{
 			$bindRegion($key);
-			$this->drawGroundRegion($program,$camera,$bounds);
+			$this->drawGroundRegion($program, $camera, $bounds);
 		}
 	}
 
@@ -3640,7 +3852,8 @@ final class Scene
 	{
 		return $time !== $previous && ($this->weather?->moving($time, $previous)
 			|| $this->weatherRenderer?->blowing()
-			|| ($this->fogBanks[0] > 0. && ($this->weather?->controls() ?? Weather::DEFAULTS)['wind'] > 0));
+			|| ($this->fogBanks[0] > 0. && ($this->weather?->controls() ?? Weather::DEFAULTS)['wind'] > 0)
+		);
 	}
 
 	/**
@@ -3655,10 +3868,20 @@ final class Scene
 	{
 		$moon = $this->atmosphere->moon();
 		[$glow, $halo] = $this->atmosphere->moonLook();
-		$gain = $moon['direction'][1] + $moon['angularRadius'] < $this->moonHorizon ? 0. : .35 + 3.65 * $environment['nightVisibility'];
+		$gain = $moon['direction'][1] + $moon['angularRadius'] < $this->moonHorizon
+			? 0.
+			: .35 + 3.65 * $environment['nightVisibility'];
+
 		$this->vector($program, 'uMoon', $moon['direction']);
-		glUniform4f($program->location('uMoonLight'), $moon['lit'], $gain, 2. * sin(.5 * $moon['angularRadius']),
-			$glow * .01 * (.5 + .5 * $environment['haze']));
+
+		glUniform4f(
+			$program->location('uMoonLight')
+			, $moon['lit']
+			, $gain
+			, 2. * sin(.5 * $moon['angularRadius'])
+			, $glow * .01 * (.5 + .5 * $environment['haze'])
+		);
+
 		$this->scalar($program, 'uMoonHalo', $halo * .01);
 		$this->vector($program, 'uMoonAir', $this->moonAir[1]);
 		$this->scalar($program, 'uMoonHorizon', $this->moonHorizon);
@@ -3727,6 +3950,7 @@ final class Scene
 		// Follow the anchored cloud displacement at half speed so changing the wind leaves the banks in place.
 		// The default weather without a timeline is a due-east wind.
 		[$x, $z] = $this->weather?->offset($time) ?? [fmod($c['wind'] * .44704 * $time, 65536.), 0.];
+
 		return [$c['fogBanks'] / 100., .5 * $x, .5 * $z, 0.];
 	}
 
@@ -3781,19 +4005,41 @@ final class Scene
 		if($moon['direction'][1] + $moon['angularRadius'] < $this->moonHorizon) return;
 
 		$root = dirname(__DIR__) . '/shaders/';
+
+		/**
+		 * Link the moon shaders with the atmosphere includes.
+		 *
+		 * @param string $fragment Fragment shader for the overlay.
+		 * @return Program Shader program for this lunar pass.
+		 */
 		$build = fn(string $fragment): Program => new Program(
 			file_get_contents($root . 'moon.vert')
 			, str_replace(
 				['// ATMOSPHERE','// DITHER','// MOON']
-				, [AtmosphereRenderer::shaderSource(),file_get_contents($root . 'dither.glsl'),
-					file_get_contents($root . 'moon-sky.glsl')]
+				, [
+					AtmosphereRenderer::shaderSource()
+					, file_get_contents($root . 'dither.glsl')
+					, file_get_contents($root . 'moon-sky.glsl')
+				]
 				, file_get_contents($root . $fragment)
 			)
 		);
+
 		$matrix = $camera->viewProjection($width, $height);
 		$radius = 2. * sin(.5 * $moon['angularRadius']);
 		$gain = .35 + 3.65 * $environment['nightVisibility'];
-		$set = function(Program $p, float $extent) use($camera, $width, $height, $environment, $matrix, $moon, $radius, $gain): void {
+
+		/**
+		 * Set the lunar projection and lighting for this pass.
+		 *
+		 * @param Program $p Shader program receiving the uniforms.
+		 * @param float $extent Extent of the projected lunar disc or halo.
+		 * @return void No value.
+		 */
+		$set = function(
+			Program $p
+			, float $extent
+		) use($camera, $width, $height, $environment, $matrix, $moon, $radius, $gain): void {
 			$p->use();
 			$this->common($p, $camera, $width, $height, $environment);
 			glUniformMatrix4fv($p->location('uViewProjection'), 1, false, $matrix);
@@ -3805,6 +4051,7 @@ final class Scene
 			$this->scalar($p, 'uMoonLit', $moon['lit']);
 			$this->scalar($p, 'uMoonGain', $gain);
 		};
+
 		glEnable(GL_BLEND);
 		glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
 		glBindVertexArray($this->vao[0]);
@@ -3828,8 +4075,19 @@ final class Scene
 		{
 			glGenTextures(1, $this->moonImage);
 			glBindTexture(GL_TEXTURE_2D, $this->moonImage[0]);
-			glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, 256, 256, 0, GL_RG, GL_UNSIGNED_BYTE,
-				file_get_contents(dirname(__DIR__) . '/textures/moon.rg8'));
+
+			glTexImage2D(
+				GL_TEXTURE_2D
+				, 0
+				, GL_RG8
+				, 256
+				, 256
+				, 0
+				, GL_RG
+				, GL_UNSIGNED_BYTE
+				, file_get_contents(dirname(__DIR__) . '/textures/moon.rg8')
+			);
+
 			glGenerateMipmap(GL_TEXTURE_2D);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -4045,11 +4303,14 @@ final class Scene
 			$p = $this->surfaceProgram;
 			$p->use();
 			$this->surfaceSamples->bindFrame($p);
+
 			if(count($materials) === 1) $this->bindLocalPalette($p, $materials[0]);
-			else {
+			else
+			{
 				$this->materialFields->bind($p);
 				$this->bindJourney($p, $materials);
 			}
+
 			$this->vector($p, 'uEye', $camera->position);
 			$this->scalar($p, 'uWaterLevel', $this->water->level());
 			glUniform2f($p->location('uSourceScale'), $w / $width, $h / $height);
@@ -4071,7 +4332,11 @@ final class Scene
 	private function preparePrograms(array $materials, bool $sampleMaterials): string
 	{
 		$work = $this->prepareProgramSteps($materials, $sampleMaterials);
-		foreach($work as $_) {}
+
+		foreach($work as $_)
+		{
+		}
+
 		return $work->getReturn();
 	}
 
@@ -4098,7 +4363,7 @@ final class Scene
 		}
 
 		// Rib relief and its alpine surface fields also dominate a whole standalone landscape.
-		$grid=isset($materials[0][1]['grid']);
+		$grid = isset($materials[0][1]['grid']);
 		$sampled = !$grid && $sampleMaterials && $this->useClipmap
 			&& ($joinedClipmap ? $this->quality < 2. : $ribRegion !== null);
 
@@ -4106,12 +4371,13 @@ final class Scene
 			? $stacks[0]->structure
 			: 'journey:' . json_encode(array_column($stacks, 'structure'), JSON_THROW_ON_ERROR);
 
-		if($grid) $key='grid/'.$key;
+		if($grid) $key = 'grid/' . $key;
+
 		if($sampled) $key = 'sampled/' . $key;
 
 		if(isset($this->materialPrograms[$key])) return $key;
 
-		$source = MaterialShader::assemble($this->groundFragmentSource, $stacks, clipmap:$this->useClipmap,grid:$grid);
+		$source = MaterialShader::assemble($this->groundFragmentSource, $stacks, clipmap:$this->useClipmap, grid:$grid);
 		$read = $joinedClipmap && !$grid ? "#define WORLD_MATERIAL_FIELDS\n" : '';
 		$capture = '';
 
@@ -4132,30 +4398,40 @@ final class Scene
 
 		try
 		{
-			foreach([false,true] as $lamps) {
+			foreach([false,true] as $lamps)
+			{
 				yield;
+
 				$set[] = new Program(
 					$this->groundVertexSource
 					, str_replace('// SPOT LIGHTS', SpotLights::shaderSource($lamps), $ground)
 				);
 			}
 
-			if($sampled) {
+			if($sampled)
+			{
 				$near = str_replace('// MATERIAL PASSES', "#define NEAR_SURFACE\n" . $read, $source);
-				foreach([false,true] as $lamps) {
+
+				foreach([false,true] as $lamps)
+				{
 					yield;
-					$set[$lamps ? 'nearLit' : 'near'] = new Program($this->groundVertexSource,
-						str_replace('// SPOT LIGHTS', SpotLights::shaderSource($lamps), $near));
+
+					$set[$lamps ? 'nearLit' : 'near'] = new Program(
+						$this->groundVertexSource
+						, str_replace('// SPOT LIGHTS', SpotLights::shaderSource($lamps), $near)
+					);
 				}
 			}
+
 			if($this->useClipmap)
 			{
 				$root = dirname(__DIR__) . '/shaders/';
 
 				yield;
+
 				$set[] = new Program(
 					file_get_contents($root . 'shadows.vert')
-					, MaterialShader::assemble(file_get_contents($root . 'chart.frag'), $stacks, chart:true,grid:$grid)
+					, MaterialShader::assemble(file_get_contents($root . 'chart.frag'), $stacks, chart:true, grid:$grid)
 				);
 
 				if($capture !== '')
@@ -4183,11 +4459,14 @@ final class Scene
 					$set['grass'] = new Program($this->groundVertexSource, $mask);
 				}
 			}
+
 			// A concurrent editor validation may already have published this combination.
 			if(isset($this->materialPrograms[$key])) return $key;
+
 			$linked = $set;
 			$set = [];
-		} finally {
+		} finally
+		{
 			foreach($set as $program) $program->close();
 		}
 
@@ -4224,7 +4503,8 @@ final class Scene
 	private function selectMaterials(array $materials, bool $sampleMaterials = true): void
 	{
 		if($materials === $this->selectedMaterials && $this->sampleMaterials === $sampleMaterials
-			&& $this->selectedQuality === $this->quality) return;
+			&& $this->selectedQuality === $this->quality
+		) return;
 
 		$key = $this->preparePrograms($materials, $sampleMaterials);
 		$this->sampleMaterials = $sampleMaterials;
@@ -4300,9 +4580,12 @@ final class Scene
 			self::$journeyBindingOwner = $this->retainJourneyBinding ? $owner : null;
 		}
 
-		$grid=$materials[0][1]['grid'] ?? null;
-		if($grid) foreach(TerrainGrid::origins($grid) as $i=>$origin)
-			glUniform2f($program->location("uCellOrigin[$i]"),...$origin);
+		$grid = $materials[0][1]['grid'] ?? null;
+
+		if($grid)
+		foreach(TerrainGrid::origins($grid) as $i => $origin)
+		glUniform2f($program->location("uCellOrigin[$i]"), ...$origin);
+
 		glUniform1f($program->location('uJoinWidth'), $grid['span'] ?? JoinedTerrain::GAP);
 		glUniform1i($program->location('uBlendProfile'), (int)(($materials[0][1]['join']['version'] ?? 1) >= 2));
 	}
@@ -4338,6 +4621,7 @@ final class Scene
 	 * @param ?float $localSpan Optional local map coverage in meters.
 	 * @param bool $circular Clip the map to a circular boundary.
 	 * @param ?float $fixedSpan Optional fixed map width in meters.
+	 * @param int $inset Chart margin in pixels from the edges of the viewport.
 	 * @return ?float Width in world meters or null when no chart was drawn.
 	 */
 	public function drawChart(
@@ -4410,11 +4694,13 @@ final class Scene
 
 		if($joined) array_push($materials, ...self::destinationMaterials($r, $origins));
 
-		if($grid) {
-			$materials=self::gridMaterials($r);
-			[$west,,$origin]=$materials[0];
-			$joined=count($materials)>1;
+		if($grid)
+		{
+			$materials = self::gridMaterials($r);
+			[$west,,$origin] = $materials[0];
+			$joined = count($materials) > 1;
 		}
+
 		$stacks = array_column($materials, 0);
 		$key = ($grid ? 'grid/' : '') . json_encode(array_column($stacks, 'structure'), JSON_THROW_ON_ERROR);
 
@@ -4424,7 +4710,7 @@ final class Scene
 
 			$program = new Program(
 				file_get_contents($root . 'shadows.vert')
-				, MaterialShader::assemble(file_get_contents($root . 'chart.frag'), $stacks, chart:true,grid:$grid)
+				, MaterialShader::assemble(file_get_contents($root . 'chart.frag'), $stacks, chart:true, grid:$grid)
 			);
 
 			if(count($this->recipeChartPrograms) >= 3) array_shift($this->recipeChartPrograms)->close();

@@ -99,11 +99,19 @@ GLSL);
 		return match($place%10) { 1=>'st', 2=>'nd', 3=>'rd', default=>'th' };
 	}
 
+	/** Atlas pixels a pair of capitals closes up by, as on the menus, which use the same face. */
+	private static function kern(?string $previous,string $char,array $glyphs): float
+	{
+		return (MenuArt::KERN[$previous.$char] ?? 0.) * $glyphs['I'][3];
+	}
+
 	/** Bounds of the visible ink and the final pen position in atlas pixels. */
 	private static function bounds(array $letters,array $glyphs): array
 	{
-		$pen = 0; $left = $top = INF; $right = $bottom = -INF;
+		$pen = 0; $left = $top = INF; $right = $bottom = -INF; $previous = null;
 		foreach($letters as $char) {
+			$pen += self::kern($previous,$char,$glyphs);
+			$previous = $char;
 			[,,$w,$h,$dx,$dy,$advance] = $glyphs[$char];
 			if($w && $h) {
 				$left = min($left,$pen+$dx); $right = max($right,$pen+$dx+$w);
@@ -114,9 +122,9 @@ GLSL);
 		return [$left,$top,$right,$bottom,$pen];
 	}
 
-	private function line(string $text,float $y,float $lineHeight,int $row,bool $rightAligned=false,string $suffix=''): string
+	private function line(string $text,float $y,float $lineHeight,int $row,bool $rightAligned=false,string $suffix='',bool $large=false): string
 	{
-		$glyphs = $this->font['glyphs'][$row === 1 || $suffix !== '' ? 'font' : 'small'];
+		$glyphs = $this->font['glyphs'][$row === 1 || $suffix !== '' || $large ? 'font' : 'small'];
 		$letters = str_split($text);
 		[$left,$top,$right,$bottom,$pen] = self::bounds($letters,$glyphs);
 		$runs = [[$letters,$glyphs,1.,0.,0.]];
@@ -140,8 +148,10 @@ GLSL);
 		$fw = $this->font['width']; $fh = $this->font['height'];
 		$bytes = '';
 		foreach($runs as [$chars,$atlas,$ratio,$start,$rise]) {
-			$pen = $start-$left;
+			$pen = $start-$left; $previous = null;
 			foreach($chars as $char) {
+				$pen += self::kern($previous,$char,$atlas)*$ratio;
+				$previous = $char;
 				[$u,$v,$w,$h,$dx,$dy,$advance] = $atlas[$char];
 				$x = $pen+$dx*$ratio; $pen += $advance*$ratio;
 				if(!$w || !$h) continue;
@@ -213,7 +223,9 @@ GLSL);
 		$seconds = isset($split['seconds']) ? (float)$split['seconds'] : null;
 		$number = $split['numeral'] ?? $split['progress'] ?? null;
 		$word = in_array($split['title'],['GO!','YOU WIN','FINAL LAP'],true);
-		$topCenter = $split['startSignal'] ?? false;
+		// A banner is two lines of the large lettering at the top: its title, then a number that counts down under it.
+		$banner = $split['banner'] ?? false;
+		$topCenter = ($split['startSignal'] ?? false) || $banner;
 		$circuitNotice = $word && !$topCenter && !($split['scoreRow'] ?? false);
 		if($this->seconds !== $seconds || $this->number !== $number || $this->title !== $split['title']
 			|| $this->caption !== ($split['caption'] ?? '') || $this->place !== ($split['place'] ?? null)
@@ -232,9 +244,15 @@ GLSL);
 				[$l,$t,$r,$b] = self::bounds(str_split('FINAL LAP'),$this->font['glyphs']['font']);
 				$clockHeight = min($clockHeight,.9*$width*($b-$t)/($r-$l));
 			}
-			$bytes = $word ? '' : $this->line($this->title,$y,$titleHeight,0);
-			$y += $titleHeight+$gap;
-			if($word || $number !== null || $seconds !== null) {
+			if($banner) {
+				$bytes = $this->line($this->title,$y,$clockHeight,1);
+				$y += $clockHeight+$gap;
+				$bytes .= $this->line((string)$number,$y,$clockHeight,2,false,'',true);
+			} else {
+				$bytes = $word ? '' : $this->line($this->title,$y,$titleHeight,0);
+				$y += $titleHeight+$gap;
+			}
+			if(!$banner && ($word || $number !== null || $seconds !== null)) {
 				$value = $seconds !== null ? self::clock($seconds) : ($word ? $this->title : (string)$number);
 				$bytes .= $this->line($value,$y,$clockHeight,1);
 				$y += $clockHeight+$gap;
@@ -250,7 +268,12 @@ GLSL);
 			$this->instances = intdiv(strlen($bytes),44);
 		}
 		$age = $split['age'];
-		if($word) {
+		if($banner) {
+			// The title wipes in from the left, then the number under it. Later numbers replace it in place.
+			glUniform4f($this->program->location('checkpointPhase'),1.,
+				$reducedMotion ? 1. : min(1.,$age/self::CLOCK_WIPE),1.,
+				$reducedMotion ? 1. : max(0.,min(1.,($age-self::CLOCK_WIPE)/self::LABEL_WIPE)));
+		} elseif($word) {
 			if($circuitNotice) {
 				// Finish the wipe, then flash three times. Hold the last bright beat.
 				$afterWipe = $age - self::CLOCK_WIPE;

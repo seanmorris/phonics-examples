@@ -51,12 +51,40 @@ final class AuroraRenderer
 	 * The first one drifts overhead now and then.
 	 */
 	private const CURTAINS = [
-		['distance' => 100., 'length' => 2600., 'offset' => 0., 'gain' => 1.3, 'push' => 3.5, 'turn' => .85, 'phase' => 0.,
-			'period' => 260., 'mirror' => 0., 'overhead' => ['period' => 300., 'window' => .3, 'span' => 140., 'offset' => 235.]],
-		['distance' => 180., 'length' => 3200., 'offset' => -300., 'gain' => .45, 'push' => 1.8, 'turn' => 1., 'phase' => 2.2,
-			'period' => 340., 'mirror' => 1.],
-		['distance' => 500., 'length' => 4200., 'offset' => 400., 'gain' => .3, 'push' => 1.2, 'turn' => .75, 'phase' => 4.1,
-			'period' => 420., 'mirror' => 0.],
+		[
+			'distance' => 100.
+			, 'length' => 2600.
+			, 'offset' => 0.
+			, 'gain' => 1.3
+			, 'push' => 3.5
+			, 'turn' => .85
+			, 'phase' => 0.
+			, 'period' => 260.
+			, 'mirror' => 0.
+			, 'overhead' => ['period' => 300., 'window' => .3, 'span' => 140., 'offset' => 235.]
+		]
+		, [
+			'distance' => 180.
+			, 'length' => 3200.
+			, 'offset' => -300.
+			, 'gain' => .45
+			, 'push' => 1.8
+			, 'turn' => 1.
+			, 'phase' => 2.2
+			, 'period' => 340.
+			, 'mirror' => 1.
+		]
+		, [
+			'distance' => 500.
+			, 'length' => 4200.
+			, 'offset' => 400.
+			, 'gain' => .3
+			, 'push' => 1.2
+			, 'turn' => .75
+			, 'phase' => 4.1
+			, 'period' => 420.
+			, 'mirror' => 0.
+		]
 	];
 
 	/** @var array<string,Program> */
@@ -95,6 +123,7 @@ final class AuroraRenderer
 	 * @param bool $economical True for the scene's economical detail: light drawn at a quarter of the viewport's
 	 * resolution instead of half, no separate blur for far light, edge-on light blurred with the near light instead of
 	 * a layer of its own, and a column strip half as long. False draws everything at full detail.
+	 * @return void No value.
 	 */
 	public function __construct(private readonly bool $economical = false)
 	{
@@ -175,6 +204,7 @@ final class AuroraRenderer
 		$p->use();
 		glActiveTexture(GL_TEXTURE2);
 		glBindTexture(GL_TEXTURE_2D, $this->targets['quarter1']['texture']);
+
 		if(!$this->economical)
 		{
 			glActiveTexture(GL_TEXTURE3);
@@ -219,17 +249,34 @@ final class AuroraRenderer
 		$this->release();
 	}
 
-	/** Compile the programs, allocate the simulation and the noise table, and let the folds develop. */
+	/**
+	 * Compile the programs, allocate the simulation and the noise table, and let the folds develop.
+	 *
+	 * @return void No value.
+	 */
 	private function create(): void
 	{
 		$root = dirname(__DIR__) . '/shaders/';
 		$this->columns = min($this->economical ? 8192 : 16384, (int)glGetIntegerv(GL_MAX_TEXTURE_SIZE));
 		$tokens = [
-			'{{CURTAINS}}' => (string)count(self::CURTAINS), '{{COLUMNS_MINUS_1}}' => (string)($this->columns - 1),
-			'{{COLUMNS}}' => (string)$this->columns, '{{NEAR_END}}' => sprintf('%.1f', self::NEAR_END),
-			'{{FAR_START}}' => sprintf('%.1f', self::FAR_START), '{{CURL_SPEED}}' => '2.000', '{{CURL_WIDTH}}' => '30.000',
-			'{{CURL_TURN}}' => '1.400', '{{SPRING}}' => '0.004000', '{{DAMPING}}' => '0.050000',
+			'{{CURTAINS}}' => (string)count(self::CURTAINS)
+			, '{{COLUMNS_MINUS_1}}' => (string)($this->columns - 1)
+			, '{{COLUMNS}}' => (string)$this->columns
+			, '{{NEAR_END}}' => sprintf('%.1f', self::NEAR_END)
+			, '{{FAR_START}}' => sprintf('%.1f', self::FAR_START)
+			, '{{CURL_SPEED}}' => '2.000'
+			, '{{CURL_WIDTH}}' => '30.000'
+			, '{{CURL_TURN}}' => '1.400'
+			, '{{SPRING}}' => '0.004000'
+			, '{{DAMPING}}' => '0.050000'
 		];
+
+		/**
+		 * Expand simulation constants in a shader.
+		 *
+		 * @param string $name Shader filename relative to the aurora shader directory.
+		 * @return string Shader source with its configured dimensions and coefficients.
+		 */
 		$read = fn(string $name): string => strtr(file_get_contents($root . $name), $tokens);
 		$pass = $read('aurora-pass.vert');
 
@@ -238,15 +285,34 @@ final class AuroraRenderer
 
 		// Every blur pass is its own program with its blur compiled in, so drawing it sets no uniforms.
 		foreach($this->blurs() as $name => [$sigma, $radius, $direction, $shrink])
-		$this->programs[$name] = new Program($pass, str_replace(
-			'// BLUR'
-			, sprintf("#define SIGMA %.4f\n#define RADIUS %d\n#define STEP vec2(%d., %d.)\n", $sigma, $radius, ...$direction)
-				. ($shrink ? "#define SHRINK\n" : '')
-			, $read('aurora-blur.frag')
-		));
+		$this->programs[$name] = new Program(
+			$pass
+			, str_replace(
+				'// BLUR'
+				, sprintf(
+					"#define SIGMA %.4f\n#define RADIUS %d\n#define STEP vec2(%d., %d.)\n"
+					, $sigma
+					, $radius
+					, ...$direction
+				) . ($shrink ? "#define SHRINK\n" : '')
+				, $read('aurora-blur.frag')
+			)
+		);
 
 		$this->programs['curtain'] = new Program($read('aurora.vert'), $read('aurora.frag'));
-		$map = static fn(string $source): string => preg_replace('/^#version 300 es\n/', "#version 300 es\n#define SKY_MAP\n", $source);
+
+		/**
+		 * Enable the panoramic projection in a shader.
+		 *
+		 * @param string $source Vertex or fragment shader source to compile for the sky map.
+		 * @return string Shader source with sky-map projection enabled.
+		 */
+		$map = static fn(string $source): string => preg_replace(
+			'/^#version 300 es\n/'
+			, "#version 300 es\n#define SKY_MAP\n"
+			, $source
+		);
+
 		$this->programs['map'] = new Program($map($read('aurora.vert')), $map($read('aurora.frag')));
 		$this->programs['composite'] = new Program($read('aurora-composite.vert'), $read('aurora-composite.frag'));
 
@@ -325,6 +391,9 @@ final class AuroraRenderer
 	/**
 	 * Start the strings from rest a warm-up before the given tick and step them to it. The strings forget how they
 	 * started within about 20 seconds, so after the warm-up their shape depends only on the time.
+	 *
+	 * @param int $tick Simulation tick to prepare.
+	 * @return void No value.
 	 */
 	private function warm(int $tick): void
 	{
@@ -355,7 +424,10 @@ final class AuroraRenderer
 	/**
 	 * Allocate a float texture and a framebuffer drawing into it.
 	 *
-	 * @return array{texture:int,framebuffer:int,width:int,height:int}
+	 * @param int $width Target width in pixels.
+	 * @param int $height Target height in pixels.
+	 * @param int $format OpenGL internal texture format.
+	 * @return array{texture:int,framebuffer:int,width:int,height:int} GL handles and dimensions.
 	 */
 	private function target(int $width, int $height, int $format): array
 	{
@@ -378,7 +450,12 @@ final class AuroraRenderer
 		return ['texture' => $texture[0], 'framebuffer' => $framebuffer[0], 'width' => $width, 'height' => $height];
 	}
 
-	/** Set the bound texture's filter, clamped at its edges. */
+	/**
+	 * Set the bound texture's filter, clamped at its edges.
+	 *
+	 * @param int $filter OpenGL texture sampling mode.
+	 * @return void No value.
+	 */
 	private function filter(int $filter): void
 	{
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, $filter);
@@ -387,7 +464,12 @@ final class AuroraRenderer
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	}
 
-	/** Give a simulation program each curtain's fixed values. */
+	/**
+	 * Give a simulation program each curtain's fixed values.
+	 *
+	 * @param Program $p Shader program receiving the uniforms.
+	 * @return void No value.
+	 */
 	private function curtainUniforms(Program $p): void
 	{
 		$p->use();
@@ -397,7 +479,8 @@ final class AuroraRenderer
 			$values = [];
 
 			foreach(self::CURTAINS as $n => $c)
-			$values[] = match($key) {
+			$values[] = match($key)
+			{
 				'spacing' => $c['length'] / (self::POINTS - 1),
 				'seed' => 1.7 * $n + .3,
 				default => $c[$key],
@@ -410,6 +493,10 @@ final class AuroraRenderer
 	/**
 	 * Make the light layers match the render target: half its size, or a quarter at economical detail, and half
 	 * that again for the near light's blur.
+	 *
+	 * @param int $width Target width in pixels.
+	 * @param int $height Target height in pixels.
+	 * @return void No value.
 	 */
 	private function resize(int $width, int $height): void
 	{
@@ -427,8 +514,13 @@ final class AuroraRenderer
 		$layers = ['light0' => [$w, $h], 'near' => [$w, $h], 'quarter0' => $half, 'quarter1' => $half];
 
 		if(!$this->economical)
-		$layers += ['light1' => [$w, $h], 'edgeOn' => [$w, $h], 'edgeOnQuarter' => $half, 'edgeOn0' => $quarter,
-			'edgeOn1' => $quarter];
+		$layers += [
+			'light1' => [$w, $h]
+			, 'edgeOn' => [$w, $h]
+			, 'edgeOnQuarter' => $half
+			, 'edgeOn0' => $quarter
+			, 'edgeOn1' => $quarter
+		];
 
 		foreach($layers as $name => [$tw, $th]) $this->targets[$name] = $this->target($tw, $th, GL_R11F_G11F_B10F);
 
@@ -437,12 +529,34 @@ final class AuroraRenderer
 		glGenFramebuffers(1, $ids);
 		$this->lightFramebuffer = $ids[0];
 		glBindFramebuffer(GL_FRAMEBUFFER, $this->lightFramebuffer);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, $this->targets['light0']['texture'], 0);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, $this->targets['near']['texture'], 0);
+
+		glFramebufferTexture2D(
+			GL_FRAMEBUFFER
+			, GL_COLOR_ATTACHMENT0
+			, GL_TEXTURE_2D
+			, $this->targets['light0']['texture']
+			, 0
+		);
+
+		glFramebufferTexture2D(
+			GL_FRAMEBUFFER
+			, GL_COLOR_ATTACHMENT1
+			, GL_TEXTURE_2D
+			, $this->targets['near']['texture']
+			, 0
+		);
+
 		if($this->economical) glDrawBuffers(2, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1]);
 		else
 		{
-			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, $this->targets['edgeOn']['texture'], 0);
+			glFramebufferTexture2D(
+				GL_FRAMEBUFFER
+				, GL_COLOR_ATTACHMENT2
+				, GL_TEXTURE_2D
+				, $this->targets['edgeOn']['texture']
+				, 0
+			);
+
 			glDrawBuffers(3, [GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2]);
 		}
 
@@ -450,7 +564,12 @@ final class AuroraRenderer
 		throw new \RuntimeException('Aurora light layers are not renderable');
 	}
 
-	/** Step the strings to the last tick at or before this scene time, and set the clocks drawn with. */
+	/**
+	 * Step the strings to the last tick at or before this scene time, and set the clocks drawn with.
+	 *
+	 * @param float $time Scene time in seconds.
+	 * @return void No value.
+	 */
 	private function advance(float $time): void
 	{
 		$tick = (int)floor($time * self::TICKS_PER_SECOND + 1e-6);
@@ -458,7 +577,8 @@ final class AuroraRenderer
 
 		if($tick < $this->tick || $tick - $this->tick > self::LONGEST_CATCH_UP * self::TICKS_PER_SECOND)
 		$this->warm($tick);
-		else while($this->tick < $tick)
+		else
+		while($this->tick < $tick)
 		{
 			$this->tick++;
 			$this->time = $this->tick / self::TICKS_PER_SECOND;
@@ -480,9 +600,19 @@ final class AuroraRenderer
 	 * The rays' own clock, which runs faster while the display is active so their drift speeds up and slows down
 	 * smoothly. It is the integral of that rate from time zero, summed in half-second steps from the start of each
 	 * activity cycle, so it is the same however the scene reached the time.
+	 *
+	 * @param float $time Scene time in seconds.
+	 * @return float Integrated phase used to animate the auroral rays.
 	 */
 	private function rayClock(float $time): float
 	{
+
+		/**
+		 * Sample the ray drift rate.
+		 *
+		 * @param float $t Simulation time in seconds.
+		 * @return float Ray clock speed at this simulation time.
+		 */
 		$rate = fn(float $t): float => .5 + .8 * $this->activity($t)[0];
 		$cells = (int)round(self::CYCLE / self::RAY_STEP);
 		$cycle = (int)floor(($time + 66.) / self::CYCLE);
@@ -497,7 +627,8 @@ final class AuroraRenderer
 			{
 				$sum = 0.;
 
-				for($n = 0; $n < $cells; $n++) $sum += self::RAY_STEP * $rate($c * self::CYCLE - 66. + $n * self::RAY_STEP);
+				for($n = 0; $n < $cells; $n++)
+				$sum += self::RAY_STEP * $rate($c * self::CYCLE - 66. + $n * self::RAY_STEP);
 
 				$this->rayCycles[$c + 1] = $this->rayCycles[$c] + $sum;
 			}
@@ -516,7 +647,12 @@ final class AuroraRenderer
 		return $this->rayCycles[$cycle] + $sum + ($time - $within) * $rate($within);
 	}
 
-	/** One step of every string: read one state texture, write the other. */
+	/**
+	 * One step of every string: read one state texture, write the other.
+	 *
+	 * @param float $dt Duration of the integration step in seconds.
+	 * @return void No value.
+	 */
 	private function step(float $dt): void
 	{
 		$p = $this->programs['step'];
@@ -538,7 +674,13 @@ final class AuroraRenderer
 		$this->state = [$this->state[1], $this->state[0]];
 	}
 
-	/** Draw a full-target triangle into a target, reading one texture on unit 0, which must be the active unit. */
+	/**
+	 * Draw a full-target triangle into a target, reading one texture on unit 0, which must be the active unit.
+	 *
+	 * @param array $target Destination texture and framebuffer descriptor.
+	 * @param ?int $source Source texture name, or null when the pass does not sample a texture.
+	 * @return void No value.
+	 */
 	private function run(array $target, ?int $source = null): void
 	{
 		glBindFramebuffer(GL_FRAMEBUFFER, $target['framebuffer']);
@@ -552,18 +694,33 @@ final class AuroraRenderer
 	/**
 	 * Queue the passes that build the resting path for time t into the third path texture: each point's step
 	 * along the path, a running sum over the steps in nine doublings, the nearest point, then the placed path.
+	 *
+	 * @param float $t Simulation time in seconds.
+	 * @return void No value.
 	 */
 	private function queuePath(float $t): void
 	{
-		$this->queue = [function() use($t): void {
-			$p = $this->programs['steps'];
-			$p->use();
-			glUniform1f($p->location('uTime'), $t);
-			glUniform1f($p->location('uForm'), -1.);
-			$this->run($this->scan[0]);
-		}];
+		$this->queue = [
+			/**
+			 * Write the first step of the resting path.
+			 *
+			 * @return void No value.
+			 */
+			function() use($t): void {
+				$p = $this->programs['steps'];
+				$p->use();
+				glUniform1f($p->location('uTime'), $t);
+				glUniform1f($p->location('uForm'), -1.);
+				$this->run($this->scan[0]);
+			}
+		];
 
 		for($reach = 1; $reach < self::POINTS; $reach *= 2)
+		/**
+		 * Accumulate distances for this scan stride.
+		 *
+		 * @return void No value.
+		 */
 		$this->queue[] = function() use($reach): void {
 			$p = $this->programs['scan'];
 			$p->use();
@@ -572,15 +729,36 @@ final class AuroraRenderer
 			$this->scan = [$this->scan[1], $this->scan[0]];
 		};
 
+		/**
+		 * Find the nearest sample along the scanned curtain.
+		 *
+		 * @return void No value.
+		 */
 		$this->queue[] = function(): void {
 			$this->programs['nearest']->use();
 			$this->run($this->targets['nearest'], $this->scan[0]['texture']);
 		};
 
+		/**
+		 * Place the path at its current resting distance.
+		 *
+		 * @return void No value.
+		 */
 		$this->queue[] = function() use($t): void {
 			$p = $this->programs['place'];
 			$p->use();
-			$distances = array_map(fn(array $c): float => $this->restDistance($c, $t), self::CURTAINS);
+
+			$distances = array_map(
+				/**
+				 * Sample the resting distance for one curtain.
+				 *
+				 * @param array $c Parameters of one aurora curtain.
+				 * @return float Signed distance for this curtain.
+				 */
+				fn(array $c): float => $this->restDistance($c, $t)
+				, self::CURTAINS
+			);
+
 			glUniform1fv($p->location('uDistance[0]'), count($distances), $distances);
 			glActiveTexture(GL_TEXTURE2);
 			glBindTexture(GL_TEXTURE_2D, $this->targets['nearest']['texture']);
@@ -590,13 +768,22 @@ final class AuroraRenderer
 		};
 	}
 
-	/** Run up to this many queued path passes. */
+	/**
+	 * Run up to this many queued path passes.
+	 *
+	 * @param int $count Maximum number of passes to execute.
+	 * @return void No value.
+	 */
 	private function runQueued(int $count): void
 	{
 		while($count-- > 0 && $this->queue) array_shift($this->queue)();
 	}
 
-	/** Once time passes the second path, the third takes its place and the next one starts building. */
+	/**
+	 * Once time passes the second path, the third takes its place and the next one starts building.
+	 *
+	 * @return void No value.
+	 */
 	private function rotate(): void
 	{
 		$this->runQueued(PHP_INT_MAX);
@@ -608,6 +795,10 @@ final class AuroraRenderer
 	/**
 	 * Where a curtain rests. The near arc drifts in now and then, crosses straight overhead to about 40 kilometers
 	 * south of the eye, and drifts back out: one smooth pass of about a minute and a half every five minutes.
+	 *
+	 * @param array $c Parameters of one aurora curtain.
+	 * @param float $t Simulation time in seconds.
+	 * @return float Signed resting distance of the curtain from the observer.
 	 */
 	private function restDistance(array $c, float $t): float
 	{
@@ -627,6 +818,7 @@ final class AuroraRenderer
 	 * slow build over a few minutes, a surge within about 30 seconds, then a recovery of several minutes in which it
 	 * breaks into pulsing patches.
 	 *
+	 * @param float $t Simulation time in seconds.
 	 * @return array{0:float,1:float} Activity, about 0.3 quiet to 1.6 at a surge's peak, and how far into recovery
 	 * it is, from 0 to 1.
 	 */
@@ -635,16 +827,33 @@ final class AuroraRenderer
 		$shifted = $t + 66.;
 		$index = floor($shifted / self::CYCLE);
 		$into = $shifted / self::CYCLE - $index;
+
+		/**
+		 * Hash the activity cycle deterministically.
+		 *
+		 * @param float $x Input to the activity curve.
+		 * @return float Pseudorandom fraction for this cycle.
+		 */
 		$hash = static function(float $x): float {
 			$v = sin($x * 12.9898 + 78.233) * 43758.5453;
 
 			return $v - floor($v);
 		};
+
+		/**
+		 * Ease between two activity levels.
+		 *
+		 * @param float $a Start of the easing interval.
+		 * @param float $b End of the easing interval.
+		 * @param float $x Input to the activity curve.
+		 * @return float Smooth interpolation factor.
+		 */
 		$ease = static function(float $a, float $b, float $x): float {
 			$k = max(0., min(1., ($x - $a) / ($b - $a)));
 
 			return $k * $k * (3. - 2. * $k);
 		};
+
 		$peak = 1.2 + .5 * $hash($index);
 		$quiet = .2 + .1 * $hash($index + 5.);
 		$level = $quiet + (.6 - $quiet) * $ease(.35, .6, $into);
@@ -658,6 +867,12 @@ final class AuroraRenderer
 	/**
 	 * Fill the column strips, draw the curtains into the two light layers and, for water, into the panorama, and
 	 * blur the light layers.
+	 *
+	 * @param Camera $camera Camera supplying the eye position and projection.
+	 * @param int $width Target width in pixels.
+	 * @param int $height Target height in pixels.
+	 * @param bool $reflect Whether the water pass needs a reflection panorama.
+	 * @return void No value.
 	 */
 	private function draw(Camera $camera, int $width, int $height, bool $reflect): void
 	{
@@ -692,8 +907,14 @@ final class AuroraRenderer
 		glViewport(0, 0, $light['width'], $light['height']);
 		glClearColor(0, 0, 0, 0);
 		glClear(GL_COLOR_BUFFER_BIT);
-		$this->curtains($this->programs['curtain'], $camera->viewProjection($width, $height), $level, $recovery,
-			self::SCREEN_PIECES);
+
+		$this->curtains(
+			$this->programs['curtain']
+			, $camera->viewProjection($width, $height)
+			, $level
+			, $recovery
+			, self::SCREEN_PIECES
+		);
 
 		if($reflect)
 		{
@@ -708,9 +929,9 @@ final class AuroraRenderer
 		glDisable(GL_BLEND);
 		$t = $this->targets;
 		$passes = [
-			['blur:shrink', $t['near'], $t['quarter1']],
-			['blur:near-x', $t['quarter1'], $t['quarter0']],
-			['blur:near-y', $t['quarter0'], $t['quarter1']],
+			['blur:shrink', $t['near'], $t['quarter1']]
+			, ['blur:near-x', $t['quarter1'], $t['quarter0']]
+			, ['blur:near-y', $t['quarter0'], $t['quarter1']]
 		];
 
 		// At economical detail a quarter-resolution pixel is already about as soft as the far blur.
@@ -725,7 +946,8 @@ final class AuroraRenderer
 			, ['blur:edge-y', $t['edgeOn0'], $t['edgeOn1']]
 		);
 
-		if($reflect) array_push($passes, ['blur:map-x', $t['map'], $t['mapBlur']], ['blur:map-y', $t['mapBlur'], $t['map']]);
+		if($reflect)
+		array_push($passes, ['blur:map-x', $t['map'], $t['mapBlur']], ['blur:map-y', $t['mapBlur'], $t['map']]);
 
 		$current = null;
 
@@ -756,19 +978,23 @@ final class AuroraRenderer
 		$near = min(16, (int)ceil(3 * $nearSigma));
 
 		return [
-			'blur:far-x' => [self::FAR_BLUR / 2, 6, [1, 0], false],
-			'blur:far-y' => [self::FAR_BLUR / 2, 6, [0, 1], false],
-			'blur:shrink' => [1., 0, [0, 0], true],
-			'blur:near-x' => [$nearSigma, $near, [1, 0], false],
-			'blur:near-y' => [$nearSigma, $near, [0, 1], false],
-			'blur:edge-x' => [self::EDGE_ON_BLUR / 8, 16, [1, 0], false],
-			'blur:edge-y' => [self::EDGE_ON_BLUR / 8, 16, [0, 1], false],
-			'blur:map-x' => [self::MAP_BLUR, 4, [1, 0], false],
-			'blur:map-y' => [self::MAP_BLUR, 4, [0, 1], false],
+			'blur:far-x' => [self::FAR_BLUR / 2, 6, [1, 0], false]
+			, 'blur:far-y' => [self::FAR_BLUR / 2, 6, [0, 1], false]
+			, 'blur:shrink' => [1., 0, [0, 0], true]
+			, 'blur:near-x' => [$nearSigma, $near, [1, 0], false]
+			, 'blur:near-y' => [$nearSigma, $near, [0, 1], false]
+			, 'blur:edge-x' => [self::EDGE_ON_BLUR / 8, 16, [1, 0], false]
+			, 'blur:edge-y' => [self::EDGE_ON_BLUR / 8, 16, [0, 1], false]
+			, 'blur:map-x' => [self::MAP_BLUR, 4, [1, 0], false]
+			, 'blur:map-y' => [self::MAP_BLUR, 4, [0, 1], false]
 		];
 	}
 
-	/** A panorama target, whose azimuth repeats around it. */
+	/**
+	 * A panorama target, whose azimuth repeats around it.
+	 *
+	 * @return array Texture, framebuffer and dimensions of the wrapping reflection target.
+	 */
 	private function panorama(): array
 	{
 		$target = $this->target(self::MAP_WIDTH, self::MAP_HEIGHT, GL_R11F_G11F_B10F);
@@ -780,6 +1006,11 @@ final class AuroraRenderer
 	/**
 	 * Allocate a texture array.
 	 *
+	 * @param int $width Target width in pixels.
+	 * @param int $height Target height in pixels.
+	 * @param int $layers Number of array texture layers.
+	 * @param int $format OpenGL internal texture format.
+	 * @param int $filter OpenGL texture sampling mode.
 	 * @return int GL texture name.
 	 */
 	private function layered(int $width, int $height, int $layers, int $format, int $filter): int
@@ -799,6 +1030,8 @@ final class AuroraRenderer
 	/**
 	 * Set the uniforms that never change once, when the programs are made. The aurora uses texture units 0 and 2 to
 	 * 5 only: the scene binds those again for each of its own programs, so nothing it keeps bound is disturbed.
+	 *
+	 * @return void No value.
 	 */
 	private function constants(): void
 	{
@@ -870,13 +1103,22 @@ final class AuroraRenderer
 		glUniform1f($p->location('uRecovery'), $recovery);
 		glUniform1f($p->location('uRayTime'), $this->rayTime);
 		$span = $this->pathTimes[1] - $this->pathTimes[0];
-		glUniform1f($p->location('uBlend'), $span > 0. ? max(0., min(1., ($this->clock - $this->pathTimes[0]) / $span)) : 1.);
+
+		glUniform1f(
+			$p->location('uBlend')
+			, $span > 0. ? max(0., min(1., ($this->clock - $this->pathTimes[0]) / $span)) : 1.
+		);
+
 		glUniform1i($p->location('uPathA'), $this->paths[0]['layer']);
 		glUniform1i($p->location('uPathB'), $this->paths[1]['layer']);
 		glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, ((self::POINTS - 1) * $pieces + 1) * 2, count(self::CURTAINS));
 	}
 
-	/** Delete the light layers, which follow the render target's size. */
+	/**
+	 * Delete the light layers, which follow the render target's size.
+	 *
+	 * @return void No value.
+	 */
 	private function releaseLight(): void
 	{
 		foreach(['light0','light1','near','quarter0','quarter1','edgeOn','edgeOnQuarter','edgeOn0','edgeOn1'] as $name)
@@ -894,7 +1136,11 @@ final class AuroraRenderer
 		$this->size = '';
 	}
 
-	/** Delete everything. */
+	/**
+	 * Delete everything.
+	 *
+	 * @return void No value.
+	 */
 	private function release(): void
 	{
 		$this->releaseLight();

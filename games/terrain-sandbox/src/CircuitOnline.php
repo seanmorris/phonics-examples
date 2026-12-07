@@ -28,12 +28,19 @@ final class CircuitOnline
 	public const BEFORE_TUMBLE_GYRO = '51d5a7739c399e0baad9139f52894730e7afc6345166a4eb759895b92969d26a';
 	private const WITH_TUMBLE_GYRO = '56192ab220ff3498f6ab28421bb80491224d92e913d7031ec80ee2e5728c0436';
 
-	// Delivery-only recovery and naming the unchanged rest threshold changed the source fingerprint.
+	/**
+	 * Builds with the gyro tumble model and the same race physics. A change that left the physics alone still
+	 * changed each one's fingerprint: delivery-only recovery, a name for the unchanged rest threshold, and last
+	 * the fingerprint itself, which took in gravity (moved into Car), CanyonBeds, the gate shapes and a revision.
+	 * tests/races holds races recorded by 6fd67dd5 that every later build must replay exactly.
+	 */
 	private const GYRO_BUILDS = [
 		self::WITH_TUMBLE_GYRO,
 		'6fd67dd5e90fb60bc722c9a4900cb66422cdb3b903b1937fb482c9080b861f5e',
 		'5231d905ef579c13ca220ab536a5732db61f0ef16c80bd4671b2cd4ba9784493',
 		'f92cd9c3000adb890c671c46e01856ead932eb23654e010c0298088d8e3df1b4',
+		'ab1938a4eeed8e65f7d8d9e10e0934e82491c34f5dbbf694b07b0f749d6fc635',
+		'ebca486c176d8ad3d741bcbe1517b32dc2945087afd842838a12bd850a02aff7',
 	];
 
 	public static function supportsEarlierSimulator(string $current,mixed $published,mixed $world): bool
@@ -65,8 +72,89 @@ final class CircuitOnline
 	private float $parkedTime = 0.;
 	private bool $parkedPause = false;
 	private bool $reported = false;
+	private bool $retired = false;
 
-	public function __construct(private Session $game, private \Closure $reply, private \Closure $frame) {}
+	private ?array $parkedRun = null;
+
+	/**
+	 * @param Session $game The player's sandbox.
+	 * @param \Closure $reply Answers a page command: its ID and a JSON reply.
+	 * @param \Closure $frame Reports the local drive to the page as JSON.
+	 * @param string|null $circuits The directory of packaged circuits, which a table may name instead of sending one.
+	 */
+	public function __construct(private Session $game, private \Closure $reply, private \Closure $frame, private ?string $circuits = null) {}
+
+	/** The builds this one can race against and replay, itself first. */
+	public static function accepted(): array
+	{
+		$current = CircuitTrial::simulator();
+		return in_array($current,self::GYRO_BUILDS,true) ? array_values(array_unique([$current,...self::GYRO_BUILDS])) : [$current];
+	}
+
+	/** A packaged circuit's save. Its ID is its file's name without the extension, as on the front menu. */
+	private function packagedFile(mixed $id): string
+	{
+		if($this->circuits === null || !is_string($id) || preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/',$id) !== 1)
+			throw new \InvalidArgumentException('Unknown packaged circuit.');
+		foreach(['.json.gz','.json'] as $extension)
+			if(is_file($this->circuits.'/'.$id.$extension)) return $this->circuits.'/'.$id.$extension;
+		throw new \InvalidArgumentException('This version of the game does not have the circuit '.$id.'.');
+	}
+
+	/** What a table needs to offer the packaged circuits: this build, the builds it accepts, and each circuit. */
+	private function catalog(): array
+	{
+		$circuits = [];
+		if($this->circuits !== null) foreach(MenuLevels::read(dirname($this->circuits))['circuits'] as $level)
+			$circuits[] = ['id'=>$level['id'],'name'=>ucwords(strtolower($level['name']))];
+		return ['simulator'=>CircuitTrial::simulator(),'accepts'=>self::accepted(),'circuits'=>$circuits];
+	}
+
+	/**
+	 * Identify a packaged circuit as raced: the digest of its save and the laps, without building the race.
+	 * @param mixed $laps Laps to race, or null or 0 for the laps the circuit was saved with.
+	 */
+	private function packagedIdentity(mixed $id, mixed $laps): array
+	{
+		$file = $this->packagedFile($id);
+		if($laps === null || $laps === 0) $laps = MenuLevels::document($file)['course']['gates'][0]['laps'] ?? null;
+		return ['source'=>hash_file('sha256',$file),'laps'=>CircuitTrial::laps($laps)];
+	}
+
+	/** Build the race on a packaged circuit, as raceSpec does for the circuit the player has open. */
+	private function packagedSpec(mixed $id, mixed $laps): array
+	{
+		$file = $this->packagedFile($id);
+		$identity = $this->packagedIdentity($id,$laps);
+		$session = new Session;
+		try {
+			$session->load(json_encode(MenuLevels::document($file),JSON_THROW_ON_ERROR));
+			return ['spec'=>$session->raceSpec($identity['laps'])] + $identity;
+		} finally { $session->close(); }
+	}
+
+	/** End the local drive without a finish, as when the other driver's finish started a countdown that ran out. */
+	private function retire(mixed $reason): bool
+	{
+		$trial = $this->game->trial;
+		if($trial === null) throw new \RuntimeException('Prepare the starting grid first.');
+		if($trial->race->state === 'finished' || $trial->dnf !== null) return false;
+		$trial->dnf = is_string($reason) && $reason !== '' ? substr($reason,0,80) : 'Did not finish.';
+		$this->retired = true;
+		return true;
+	}
+
+	/** Drop the replay being checked and any waiting behind it. The lobby stays as it is. */
+	private function cancel(): bool
+	{
+		if($this->verification !== null) {
+			$this->error($this->request,new \RuntimeException('Verification cancelled.'));
+			$this->verification = null;
+		}
+		foreach($this->jobs as [$id]) $this->error($id,new \RuntimeException('Verification cancelled.'));
+		$this->jobs = [];
+		return true;
+	}
 
 	public function update(?array $command): void
 	{
@@ -75,6 +163,11 @@ final class CircuitOnline
 			try {
 				$result = match($command['type']) {
 					'spec' => $this->game->raceSpec(isset($command['laps']) ? CircuitTrial::laps($command['laps']) : null),
+					'catalog' => $this->catalog(),
+					'packaged-id' => $this->packagedIdentity($command['circuit'] ?? null,$command['laps'] ?? null),
+					'packaged' => $this->packagedSpec($command['circuit'] ?? null,$command['laps'] ?? null),
+					'retire' => $this->retire($command['reason'] ?? null),
+					'cancel' => $this->cancel(),
 					'prepare' => $this->prepare($command['spec']),
 					'start' => $this->start(),
 					'leave' => $this->leave(),
@@ -86,7 +179,7 @@ final class CircuitOnline
 			} catch(\Throwable $e) { $this->error($id,$e); }
 		}
 		$trial = $this->game->trial;
-		if($trial === null || !$trial->running || $this->reported) return;
+		if($trial === null || $this->reported || (!$trial->running && !$this->retired)) return;
 		$end = $trial->dnf !== null || $trial->race->state === 'finished';
 		if(!$end && $this->lastFrame >= 0 && $trial->tick-$this->lastFrame < 6) return;
 		$from = max(0,$this->lastFrame);
@@ -123,7 +216,11 @@ final class CircuitOnline
 		}
 		if($this->verification !== null) {
 			try {
-				$end = hrtime(true)+2500000;
+				// A replay shares each frame with the driver's own car. With no car to step it takes most of the frame,
+				// which is what keeps the wait between the races of a match short.
+				$trial = $this->game->trial;
+				$driving = $trial !== null && $trial->running && $trial->dnf === null && $trial->race->state !== 'finished';
+				$end = hrtime(true)+($driving ? 2500000 : 8000000);
 				while($this->verification->valid() && hrtime(true)<$end) $this->verification->next();
 				$percent = $this->verification->current();
 				if(is_int($percent) && $percent >= $this->progress+10) {
@@ -153,12 +250,13 @@ final class CircuitOnline
 		if($this->parked === null) {
 			$this->parkedTime = $this->game->time;
 			$this->parkedPause = $this->game->paused;
+			$this->parkedRun = $this->game->timedRun;
 			$this->parked = $this->game->save(true);
 		}
 		try { $this->game->driveTrial($spec); }
 		catch(\Throwable $e) { $this->leave(); throw $e; }
 		$this->lastFrame = -1;
-		$this->reported = false;
+		$this->reported = $this->retired = false;
 		return true;
 	}
 
@@ -182,7 +280,9 @@ final class CircuitOnline
 			$this->game->time = $this->parkedTime;
 			$this->game->load($this->parked);
 			$this->game->paused = $this->parkedPause;
-			$this->parked = null;
+			// Loading clears the run the front menu was timing. The race the player left is the one they come back to.
+			$this->game->timedRun = $this->parkedRun;
+			$this->parked = $this->parkedRun = null;
 		}
 		return true;
 	}

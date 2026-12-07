@@ -180,76 +180,169 @@ final class Weather
 	/** A finite display independent of the editable weather show: time, world XYZ, burst rise, shell seed. */
 	private array $finale = [];
 
+	/**
+	 * Read the current fireworks event for playback or serialization.
+	 *
+	 * @return array Current display state, or an empty array between displays.
+	 */
 	public function finale(): array { return $this->finale; }
 
-	/** End the previous journey’s celebration when starting a fresh run. */
+	/**
+	 * End the previous journey’s celebration when starting a fresh run.
+	 *
+	 * @return void No value.
+	 */
 	public function stopFinale(): void { $this->finale = []; }
 
-	public function startFinale(float $time, float $x, float $y, float $z, float $rise, bool $directed=false): void
+	/**
+	 * Start a seeded celebration at a world-space launch site.
+	 *
+	 * @param float $time Scene time in seconds.
+	 * @param float $x Position along the world X axis in meters.
+	 * @param float $y Launch elevation in world meters.
+	 * @param float $z Position along the world Z axis in meters.
+	 * @param float $rise Burst height above the launch site in meters.
+	 * @param bool $directed Whether individual launch sites follow the viewer.
+	 * @return void No value.
+	 */
+	public function startFinale(float $time, float $x, float $y, float $z, float $rise, bool $directed = false): void
 	{
-		$event = [$time,$x,$y,$z,$rise,crc32(pack('e',$time)) & 0xFFFFFF];
-		if($directed) { $event[]=-1; $event[]=[]; }
+		$event = [$time,$x,$y,$z,$rise,crc32(pack('e', $time)) & 0xFFFFFF];
+
+		if($directed)
+		{
+			$event[] = -1;
+			$event[] = [];
+		}
+
 		if(!self::validFinale($event)) throw new \InvalidArgumentException('Invalid fireworks display.');
+
 		$this->finale = $event;
 	}
 
-	/** Sample the launch view once per scheduled shell. Null means no launch site is visible. */
-	public function advanceFinale(float $time,callable $site): void
+	/**
+	 * Sample the launch view once per scheduled shell. Null means no launch site is visible.
+	 *
+	 * @param float $time Scene time in seconds.
+	 * @param callable $site Launch-site callback receiving the shell index and seed.
+	 * @return void No value.
+	 */
+	public function advanceFinale(float $time, callable $site): void
 	{
 		if(!isset($this->finale[6])) return;
-		$elapsed=$time-$this->finale[0];
-		if($elapsed>=Fireworks::JOURNEY_LIFE) { $this->finale=[]; return; }
-		$seed=$this->finale[5];
-		for($i=$this->finale[6]+1;$i<Fireworks::JOURNEY_COUNT;$i++) {
-			$at=Fireworks::journeyDelay($seed,$i);
-			if($at>$elapsed) break;
-			$this->finale[6]=$i;
-			$sites=&$this->finale[7];
-			$life=Fireworks::CLIMB+Fireworks::BURN;
-			while($sites && $elapsed-Fireworks::journeyDelay($seed,$sites[0][0])>=$life) array_shift($sites);
-			if($elapsed-$at>=$life) continue;
-			$pose=$site($i,Fireworks::journeySeed($seed,$i));
-			if($pose!==null) $sites[]=[$i,...$pose];
+
+		$elapsed = $time - $this->finale[0];
+
+		if($elapsed >= Fireworks::JOURNEY_LIFE)
+		{
+			$this->finale = [];
+
+			return;
+		}
+
+		$seed = $this->finale[5];
+
+		for($i = $this->finale[6] + 1; $i < Fireworks::JOURNEY_COUNT; $i++)
+		{
+			$at = Fireworks::journeyDelay($seed, $i);
+
+			if($at > $elapsed) break;
+
+			$this->finale[6] = $i;
+			$sites = &$this->finale[7];
+			$life = Fireworks::CLIMB + Fireworks::BURN;
+
+			while($sites && $elapsed - Fireworks::journeyDelay($seed, $sites[0][0]) >= $life) array_shift($sites);
+
+			if($elapsed - $at >= $life) continue;
+
+			$pose = $site($i, Fireworks::journeySeed($seed, $i));
+
+			if($pose !== null) $sites[] = [$i,...$pose];
 		}
 	}
 
-	/** Visible shells and their fixed launch sites at the current playback time. */
+	/**
+	 * Visible shells and their fixed launch sites at the current playback time.
+	 *
+	 * @param float $time Scene time in seconds.
+	 * @return array Active shells with their age and any fixed launch site.
+	 */
 	public function finaleShells(float $time): array
 	{
-		$event=$this->finale;
-		if(!$event || $time<$event[0] || $time>=$event[0]+$this->finaleLife()) return [];
-		if(!isset($event[6])) return Fireworks::finale($event[0],$time,$event[5]);
-		$flying=[];
-		foreach($event[7] as [$index,$x,$y,$z,$rise]) {
-			$age=$time-$event[0]-Fireworks::journeyDelay($event[5],$index);
-			if($age>=0. && $age<Fireworks::CLIMB+Fireworks::BURN)
-				$flying[]=[Fireworks::journeySeed($event[5],$index),$age,[$x,$y,$z,$rise]];
+		$event = $this->finale;
+
+		if(!$event || $time < $event[0] || $time >= $event[0] + $this->finaleLife()) return [];
+
+		if(!isset($event[6])) return Fireworks::finale($event[0], $time, $event[5]);
+
+		$flying = [];
+
+		foreach($event[7] as [$index,$x,$y,$z,$rise])
+		{
+			$age = $time - $event[0] - Fireworks::journeyDelay($event[5], $index);
+
+			if($age >= 0. && $age < Fireworks::CLIMB + Fireworks::BURN)
+			$flying[] = [Fireworks::journeySeed($event[5], $index),$age,[$x,$y,$z,$rise]];
 		}
+
 		return $flying;
 	}
 
+	/**
+	 * Choose the lifetime of the active display including its last burst.
+	 *
+	 * @return float Duration in seconds including the final shell's burn.
+	 */
 	private function finaleLife(): float
 	{
 		return isset($this->finale[6]) ? Fireworks::JOURNEY_LIFE : Fireworks::FINALE_LIFE;
 	}
 
+	/**
+	 * Validate a fireworks event before restoring it.
+	 *
+	 * @param mixed $event Serialized finale state.
+	 * @return bool True when the saved event can be restored.
+	 */
 	private static function validFinale(mixed $event): bool
 	{
-		if(!is_array($event) || !array_is_list($event) || !in_array(count($event),[6,8],true)) return false;
-		$finite=static fn($v)=>(is_int($v) || is_float($v)) && is_finite($v) && abs($v)<=1e12;
-		foreach(array_slice($event,0,6) as $value) if(!$finite($value)) return false;
-		if($event[4]<=0. || !is_int($event[5]) || $event[5]<0 || $event[5]>0xFFFFFF) return false;
-		if(count($event)===6) return true;
-		if(!is_int($event[6]) || $event[6]<-1 || $event[6]>=Fireworks::JOURNEY_COUNT
-			|| !is_array($event[7]) || !array_is_list($event[7]) || count($event[7])>Fireworks::JOURNEY_COUNT) return false;
-		$previous=-1;
-		foreach($event[7] as $row) {
-			if(!is_array($row) || !array_is_list($row) || count($row)!==5 || !is_int($row[0])
-				|| $row[0]<=$previous || $row[0]>$event[6]) return false;
-			foreach(array_slice($row,1) as $value) if(!$finite($value)) return false;
-			if($row[4]<=0.) return false;
-			$previous=$row[0];
+		if(!is_array($event) || !array_is_list($event) || !in_array(count($event), [6,8], true)) return false;
+
+		/**
+		 * Check a numeric field in a saved fireworks display.
+		 *
+		 * @param mixed $v Value from the serialized event.
+		 * @return bool True for a finite number in the supported range.
+		 */
+		$finite = static fn($v) => (is_int($v) || is_float($v)) && is_finite($v) && abs($v) <= 1e12;
+
+		foreach(array_slice($event, 0, 6) as $value) if(!$finite($value)) return false;
+
+		if($event[4] <= 0. || !is_int($event[5]) || $event[5] < 0 || $event[5] > 0xFFFFFF) return false;
+
+		if(count($event) === 6) return true;
+
+		if(!is_int($event[6]) || $event[6] < -1 || $event[6] >= Fireworks::JOURNEY_COUNT
+			|| !is_array($event[7]) || !array_is_list($event[7]) || count($event[7]) > Fireworks::JOURNEY_COUNT
+		)
+		return false;
+
+		$previous = -1;
+
+		foreach($event[7] as $row)
+		{
+			if(!is_array($row) || !array_is_list($row) || count($row) !== 5 || !is_int($row[0])
+				|| $row[0] <= $previous || $row[0] > $event[6]
+			) return false;
+
+			foreach(array_slice($row, 1) as $value) if(!$finite($value)) return false;
+
+			if($row[4] <= 0.) return false;
+
+			$previous = $row[0];
 		}
+
 		return true;
 	}
 
@@ -363,7 +456,9 @@ final class Weather
 			, 'ground' => $time === null ? [$this->wet,$this->snow] : $this->ground($time)
 			, 'offset' => $time === null ? [$this->x,$this->z] : $this->offset($time)
 		] + $strike + $shell + ($this->finale && ($time ?? $this->start) < $this->finale[0] + $this->finaleLife()
-			? ['finale'=>$this->finale] : []);
+			? ['finale' => $this->finale]
+			: []
+		);
 	}
 
 	/**
@@ -438,6 +533,7 @@ final class Weather
 		}
 
 		$this->finale = $s['finale'] ?? [];
+
 		if($this->finale) $this->finale[0] += $this->start - $s['time'];
 
 		$this->fired = isset($s['shell']) ? [$s['shell'][0] + $this->start - $s['time'], (int)$s['shell'][1]] : [];
@@ -570,12 +666,21 @@ final class Weather
 		$this->x = fmod($this->x + $x, 65536.);
 		$this->z = fmod($this->z + $z, 65536.);
 
-		if($this->finale) {
+		if($this->finale)
+		{
 			$this->finale[1] += $x;
 			$this->finale[3] += $z;
-			if(isset($this->finale[7])) foreach($this->finale[7] as &$site) { $site[1]+=$x; $site[3]+=$z; }
+
+			if(isset($this->finale[7]))
+			foreach($this->finale[7] as &$site)
+			{
+				$site[1] += $x;
+				$site[3] += $z;
+			}
+
 			unset($site);
 		}
+
 		if($this->called) [$this->called[0], $this->called[1]] = [$this->called[0] + $x, $this->called[1] + $z];
 	}
 

@@ -11,7 +11,8 @@ final class Clipmap
 	// Only the last set of overlay footprints is retained. Each LOD snaps and changes visibility independently.
 	private array $overlayRegions = [], $overlayClips = [];
 	private bool $joined = false;
-	private const AXES = 1, DETAIL_SHAPE = 2, GULLY_CUT = 4, COAST_PROFILE = 8, COAST_SURROUND = 16, FLIP_NS = 32, GRID = 64;
+	private const AXES = 1, DETAIL_SHAPE = 2, GULLY_CUT = 4, COAST_PROFILE = 8, COAST_SURROUND = 16, FLIP_NS = 32
+		, GRID = 64;
 	private int $formFeatures = 0;
 	private ?TerrainAppearance $chartAppearance = null;
 	private ?TriangleShadows $shadows = null;
@@ -158,6 +159,7 @@ final class Clipmap
 	 * Prepare the GPU generator and noise data for the active landscape.
 	 *
 	 * @param Landscape $land Landscape supplying elevation and committed edits.
+	 * @param ?array $atlas Prepared road atlas, when available.
 	 * @return void No value.
 	 */
 	private function generate(Landscape $land, ?array $atlas = null): void
@@ -183,8 +185,11 @@ final class Clipmap
 			$features = !$joined && $r['surround'] === 'coastline' ? self::COAST_SURROUND : 0;
 
 			if($grid !== null) $features |= self::GRID;
-			foreach($grid ? array_column($grid['tiles'],'recipe') : [$r,...($r['join']['destinations'] ?? [])] as $form)
-			{
+
+			foreach($grid
+				? array_column($grid['tiles'], 'recipe')
+				: [$r,...($r['join']['destinations'] ?? [])] as $form
+			){
 				if($form['ridgeStretch'] != 1 || $form['domainRotation'] != 0) $features |= self::AXES;
 
 				if($form['directionalRise'] != 0 && ($form['ridgeStretch'] != 1
@@ -212,7 +217,8 @@ final class Clipmap
 		}
 
 		if($switched || $roads !== $this->roads || ($roads && ($r['worldSize'] !== ($this->recipe['worldSize'] ?? null)
-			|| $r['spacing'] !== ($this->recipe['spacing'] ?? null))))
+			|| $r['spacing'] !== ($this->recipe['spacing'] ?? null)
+		)))
 		$this->uploadRoads($roads, $r['worldSize'], $r['spacing'], $atlas);
 
 		if(!$newRecipe) return;
@@ -220,12 +226,15 @@ final class Clipmap
 		$this->recipe = $r;
 		self::texture($this->permutation[0]);
 		$p = $this->generator;
-		$recipes = $grid ? array_column($grid['tiles'],'recipe') : [$r, ...($r['join']['destinations'] ?? [])];
+		$recipes = $grid ? array_column($grid['tiles'], 'recipe') : [$r, ...($r['join']['destinations'] ?? [])];
 		$bytes = '';
 
 		if($joined)
 		{
-			$origins = $grid ? TerrainGrid::origins($grid) : JoinedTerrain::origins($r['join']['span'], count($recipes) - 1);
+			$origins = $grid
+				? TerrainGrid::origins($grid)
+				: JoinedTerrain::origins($r['join']['span'], count($recipes) - 1);
+
 			glUniform1i($p->location('uFormCount'), count($recipes));
 			glUniform1i($p->location('uBlendProfile'), (int)(($r['join']['version'] ?? 1) >= 2));
 			glUniform1f($p->location('uJoinWidth'), $grid['span'] ?? JoinedTerrain::GAP);
@@ -250,7 +259,9 @@ final class Clipmap
 		glUniform4f(
 			$p->location('uRegion')
 			, $r['worldSize'] / 2
-			, $r['surround'] === 'natural' ? 0 : (int)array_search($r['surround'], ['none','sea','plateau','mountains','coastline'], true)
+			, $r['surround'] === 'natural'
+				? 0
+				: (int)array_search($r['surround'], ['none','sea','plateau','mountains','coastline'], true)
 			, $r['transitionWidth']
 			, $r['waterLevel']
 		);
@@ -258,9 +269,16 @@ final class Clipmap
 		if($features & self::COAST_SURROUND)
 		{
 			$angle = deg2rad($r['domainRotation'] + $r['coastBearing']);
-			$x = cos($angle); $z = sin($angle);
-			glUniform4f($p->location('uShore'), $x, $z,
-				$x*$r['noiseOffsetX'] + $z*$r['noiseOffsetZ'] - ($r['coastOffset'] ?? 0.), $r['coastWidth']);
+			$x = cos($angle);
+			$z = sin($angle);
+
+			glUniform4f(
+				$p->location('uShore')
+				, $x
+				, $z
+				, $x * $r['noiseOffsetX'] + $z * $r['noiseOffsetZ'] - ($r['coastOffset'] ?? 0.)
+				, $r['coastWidth']
+			);
 		}
 
 		glUniform1i(
@@ -355,29 +373,55 @@ final class Clipmap
 	 */
 	private function uploadRoads(array $roads, float $extent, float $spacing, ?array $atlas): void
 	{
-		if($roads !== $this->roads || $spacing !== ($this->recipe['spacing'] ?? null)) {
+		if($roads !== $this->roads || $spacing !== ($this->recipe['spacing'] ?? null))
+		{
 			$map = null;
-			if($roads) {
+
+			if($roads)
+			{
 				if($atlas !== null && array_key_exists('diagonals', $atlas)) $map = $atlas['diagonals'];
-				else {
+				else
+				{
 					$this->roadside ??= new RoadsideDetail($roads);
 					$work = $this->roadside->diagonalMap($spacing);
-					foreach($work as $_) {}
+
+					foreach($work as $_)
+					{
+					}
+
 					$map = $work->getReturn();
 				}
 			}
-			if($map !== null) {
+
+			if($map !== null)
+			{
 				if(!$this->diagonalTexture) glGenTextures(1, $this->diagonalTexture);
+
 				self::texture($this->diagonalTexture[0]);
-				glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, $map['width'], $map['height'], 0, GL_RED, GL_UNSIGNED_BYTE, $map['bytes']);
+
+				glTexImage2D(
+					GL_TEXTURE_2D
+					, 0
+					, GL_R8
+					, $map['width']
+					, $map['height']
+					, 0
+					, GL_RED
+					, GL_UNSIGNED_BYTE
+					, $map['bytes']
+				);
+
 				$this->uploads += strlen($map['bytes']);
 				unset($map['bytes']);
-			} elseif($this->diagonalTexture) {
+			} elseif($this->diagonalTexture)
+			{
 				glDeleteTextures(1, $this->diagonalTexture);
 				$this->diagonalTexture = [];
 			}
+
 			$this->roadDiagonals = $map;
 		}
+
 		$this->roads = $roads;
 		$p = $this->generator;
 
@@ -789,7 +833,8 @@ final class Clipmap
 
 			// Give the road mask room in its parent. Otherwise a bank or stripe can already
 			// be narrower than a triangle while it is still clearly visible down the road.
-			if($roads && $quality <= 1.5 && $step <= 32.) {
+			if($roads && $quality <= 1.5 && $step <= 32.)
+			{
 				$roadSpan = $quality < .75 ? 80 : 112;
 				$span = max($span, $step <= 1. ? intdiv($roadSpan, 2) : $roadSpan);
 			}
@@ -873,6 +918,7 @@ final class Clipmap
 		$extended = $quality < .75 || ($quality <= 1.5 && !$broadWalls);
 		$maxStep = $extended ? 16. : 8.;
 		$levels = max(0, 1 + (int)floor(log($maxStep / $recipe['spacing'], 2)));
+
 		return [$extended, $extended ? $levels : min(4, $levels)];
 	}
 
@@ -1402,34 +1448,51 @@ final class Clipmap
 		$recipe = $land->recipe();
 		$focus = [$camera->position[0], $camera->position[2]];
 		$atlas = null;
-		if($roads) {
+
+		if($roads)
+		{
 			$atlas = yield from RoadAtlas::buildSteps($roads, $recipe['worldSize'], $this->roadOverlays);
 			$this->roadside = yield from RoadsideDetail::prepare($roads);
 			$atlas['diagonals'] = yield from $this->roadside->diagonalMap($recipe['spacing']);
 			$spans = self::spans($recipe, $quality, true, true);
 			[, $roadLevels] = self::roadsideProfile($recipe, $quality);
+
 			// Overlapping rings share cached roadside tiles.
-			foreach(array_slice($spans, 0, min($roadLevels, count($spans) - 1)) as $i => $span) {
+			foreach(array_slice($spans, 0, min($roadLevels, count($spans) - 1)) as $i => $span)
+			{
 				$step = $recipe['spacing'] * (2 ** $i);
 				$radius = ($span / 2 + self::roadsidePad($span, $step) + 2) * $step;
 				yield from $this->roadside->prepareWindow(RoadsideDetail::window($focus, $radius));
 			}
 		}
+
 		yield;
 		$previous = $this->beginElevation();
-		try {
+
+		try
+		{
 			glActiveTexture(GL_TEXTURE0);
 			$this->generate($land, $atlas);
-		} finally {
+		} finally
+		{
 			glBindFramebuffer(GL_FRAMEBUFFER, is_array($previous) ? $previous[0] : $previous);
 		}
+
 		unset($atlas);
-		do {
+
+		do
+		{
 			yield;
 			$this->update($land, $camera, $quality, microtime(true) + .001, $focus);
 		} while($this->pending);
 	}
 
+	/**
+	 * Check whether all committed edits are available on the GPU.
+	 *
+	 * @param Landscape $land Landscape supplying the recipe and committed terrain edits.
+	 * @return bool True when the clipmap is current for this landscape.
+	 */
 	public function preparedFor(Landscape $land): bool
 	{
 		return $this->source === $land && $this->revision === $land->revision() && !$this->pending;
@@ -1448,7 +1511,12 @@ final class Clipmap
 		$this->drawRecipe($land, false);
 	}
 
-	/** Exercise the elevation shader on four offscreen texels and reserve the shadow targets. */
+	/**
+	 * Exercise the elevation shader on four offscreen texels and reserve the shadow targets.
+	 *
+	 * @param Landscape $land Landscape supplying the recipe and committed terrain edits.
+	 * @return \Generator Yields between preparation passes.
+	 */
 	public function prepareGraphics(Landscape $land): \Generator
 	{
 		$this->drawRecipe($land, true);
@@ -1456,6 +1524,13 @@ final class Clipmap
 		$this->shadows ??= new TriangleShadows;
 	}
 
+	/**
+	 * Render elevation samples using the landscape's procedural recipe.
+	 *
+	 * @param Landscape $land Landscape supplying the recipe and committed terrain edits.
+	 * @param bool $probe Whether to exercise the terrain program on an offscreen target.
+	 * @return void No value.
+	 */
 	private function drawRecipe(Landscape $land, bool $probe): void
 	{
 		$previous = $this->beginElevation();
@@ -1468,16 +1543,23 @@ final class Clipmap
 			glBindTexture(GL_TEXTURE_2D, $this->permutation[0]);
 			glUniform1i($this->generator->location('uRoadAtlas'), 2);
 			glActiveTexture(GL_TEXTURE0);
-			if($probe) {
+
+			if($probe)
+			{
 				$target = $this->allocate(2);
-				try {
+
+				try
+				{
 					$this->refresh($target, [0,0], $land->recipe()['spacing'], 0., true, null, -1, 2);
-				} finally {
+				} finally
+				{
 					self::release($target);
 				}
-			} else {
+			} else
+			{
 				$this->refreshOverview($land->recipe()['worldSize'] / 2, true, null);
 			}
+
 			$this->paintQueue = [];
 		} finally
 		{
@@ -1666,39 +1748,69 @@ final class Clipmap
 		}
 	}
 
-	/** Bind the world-fixed road lookup on vertex texture unit 16, above the scene's fragment bindings. */
+	/**
+	 * Bind the world-fixed road lookup on vertex texture unit 16, above the scene's fragment bindings.
+	 *
+	 * @param Program $p Shader program receiving the uniforms.
+	 * @return void No value.
+	 */
 	private function bindRoadDiagonals(Program $p): void
 	{
 		$map = $this->roadDiagonals;
-		if($map !== null) {
+
+		if($map !== null)
+		{
 			glActiveTexture(GL_TEXTURE0 + 16);
 			glBindTexture(GL_TEXTURE_2D, $this->diagonalTexture[0]);
 			glUniform2i($p->location('uDiagonalOrigin'), ...$map['origin']);
 		}
+
 		glUniform1i($p->location('uRoadDiagonals'), $map !== null ? 16 : 7);
 	}
 
+	/**
+	 * Locate the clipmap level relative to the road diagonal map.
+	 *
+	 * @param int $index Zero-based index.
+	 * @return int Shift from the clipmap level to the road diagonal map.
+	 */
 	private function diagonalShift(int $index): int
 	{
 		return $this->roadDiagonals === null ? -4 : $this->roadDiagonals['level'] - $index;
 	}
 
-	/** Draw the same two faces per cell, rotating their shared edge only inside the road map. */
+	/**
+	 * Draw the same two faces per cell, rotating their shared edge only inside the road map.
+	 *
+	 * @param int $location Location of the strip positioning uniform.
+	 * @param int $shift Difference between the map and strip detail levels.
+	 * @param int $left First grid column.
+	 * @param int $top First grid row.
+	 * @param int $right Exclusive end column.
+	 * @param int $bottom Exclusive end row.
+	 * @return void No value.
+	 */
 	private function drawStrip(int $location, int $shift, int $left, int $top, int $right, int $bottom): void
 	{
 		$width = $right - $left;
 		$rows = $bottom - $top;
-		if($shift >= -3) {
+
+		if($shift >= -3)
+		{
 			$map = $this->roadDiagonals;
 			[$ox,$oz] = $map['origin'];
 			$scale = 2 ** $shift;
+
 			if($right > $ox * $scale && $bottom > $oz * $scale
-				&& $left < ($ox + $map['width']) * $scale && $top < ($oz + $map['height']) * $scale) {
+				&& $left < ($ox + $map['width']) * $scale && $top < ($oz + $map['height']) * $scale
+			){
 				glUniform4i($location, $left, $top, $width, $shift);
 				glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, $width * $rows);
+
 				return;
 			}
 		}
+
 		glUniform4i($location, $left, $top, 0, -4);
 		glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 2 * ($width + 1), $rows);
 	}
@@ -1971,11 +2083,16 @@ final class Clipmap
 	/**
 	 * Split visible strips at lattice cell edges. The padded box includes stitched vertices
 	 * that can move one cell toward a coarser neighbor. Only its interior uses the near shader.
+	 *
+	 * @param array $groups Visible strips grouped by clipmap level.
+	 * @param array $eye Camera position in world coordinates.
+	 * @param float $radius Radius around the eye in meters.
 	 * @return array{array,array} Distant and nearby strips, keyed by clipmap level.
 	 */
 	public function surfaceGroups(array $groups, array $eye, float $radius): array
 	{
 		$far = $near = [];
+
 		foreach($groups as $level => $strips)
 		{
 			$step = $this->levels[$level]['step'];
@@ -1983,69 +2100,125 @@ final class Clipmap
 			$x1 = (int)ceil(($eye[0] + $radius) / $step) + 1;
 			$z0 = (int)floor(($eye[2] - $radius) / $step) - 1;
 			$z1 = (int)ceil(($eye[2] + $radius) / $step) + 1;
+
 			foreach($strips as [$left,$top,$right,$bottom])
 			{
-				$l = max($left, $x0); $r = min($right, $x1);
-				$t = max($top, $z0); $b = min($bottom, $z1);
-				if($l >= $r || $t >= $b) {
+				$l = max($left, $x0);
+				$r = min($right, $x1);
+				$t = max($top, $z0);
+				$b = min($bottom, $z1);
+
+				if($l >= $r || $t >= $b)
+				{
 					$far[$level][] = [$left,$top,$right,$bottom];
 					continue;
 				}
+
 				$near[$level][] = [$l,$t,$r,$b];
+
 				if($top < $t) $far[$level][] = [$left,$top,$right,$t];
+
 				if($bottom > $b) $far[$level][] = [$left,$b,$right,$bottom];
+
 				if($left < $l) $far[$level][] = [$left,$t,$l,$b];
+
 				if($right > $r) $far[$level][] = [$r,$t,$right,$b];
 			}
 		}
+
 		return [$far,$near];
 	}
 
-	/** Intersect a world-space decal footprint with the strips actually drawn at each LOD. */
-	public function drawRegion(Program $program,Camera $camera,array $visible,array $bounds): void
+	/**
+	 * Intersect a world-space decal footprint with the strips actually drawn at each LOD.
+	 *
+	 * @param Program $program Active shader program for this pass.
+	 * @param Camera $camera Camera supplying the eye position and projection.
+	 * @param array $visible Visible clipmap strips by level.
+	 * @param array $bounds World-space footprint as minimum and maximum X and Z.
+	 * @return void No value.
+	 */
+	public function drawRegion(Program $program, Camera $camera, array $visible, array $bounds): void
 	{
-		$this->drawRegions($program,$camera,$visible,[$bounds]);
+		$this->drawRegions($program, $camera, $visible, [$bounds]);
 	}
 
 	/**
 	 * Draw disjoint decal footprints together so their strips share grid bindings.
 	 * Each region is keyed by its material and contains [minX, minZ, maxX, maxZ] in world space.
+	 *
+	 * @param Program $program Active shader program for this pass.
+	 * @param Camera $camera Camera supplying the eye position and projection.
+	 * @param array $visible Visible clipmap strips by level.
+	 * @param array $regions Decal footprints indexed by material key.
+	 * @param ?callable $bindRegion Callback that binds a region's material before it is drawn.
+	 * @return void No value.
 	 */
 	public function drawRegions(
-		Program $program, Camera $camera, array $visible, array $regions, ?callable $bindRegion = null
+		Program $program
+		, Camera $camera
+		, array $visible
+		, array $regions
+		, ?callable $bindRegion = null
 	): void {
-		if($groups = $this->overlayGroups($visible, $regions)) $this->drawGroups($program, $camera, $groups, $bindRegion);
+		if($groups = $this->overlayGroups($visible, $regions))
+		$this->drawGroups($program, $camera, $groups, $bindRegion);
 	}
 
-	/** A moving camera can keep the same integer strips on some levels while others scroll. */
+	/**
+	 * A moving camera can keep the same integer strips on some levels while others scroll.
+	 *
+	 * @param array $visible Visible clipmap strips by level.
+	 * @param array $regions Decal footprints indexed by material key.
+	 * @return array Visible strips clipped to the specified regions.
+	 */
 	private function overlayGroups(array $visible, array $regions): array
 	{
-		if($regions !== $this->overlayRegions) {
+		if($regions !== $this->overlayRegions)
+		{
 			$this->overlayRegions = $regions;
 			$this->overlayClips = [];
 		}
+
 		$groups = [];
-		foreach($visible as $level => $strips) {
+
+		foreach($visible as $level => $strips)
+		{
 			$step = $this->levels[$level]['step'];
 			$cached = $this->overlayClips[$level] ?? null;
-			if($cached !== null && $step === $cached[0] && $strips === $cached[1]) {
+
+			if($cached !== null && $step === $cached[0] && $strips === $cached[1])
+			{
 				if($cached[2]) $groups[$level] = $cached[2];
+
 				continue;
 			}
-			foreach($strips as [$x0, $z0, $x1, $z1]) {
+
+			foreach($strips as [$x0, $z0, $x1, $z1])
+			{
 				// Stitched vertices may use the next cell. Reject misses before converting world bounds to cells.
-				$left = ($x0 - 1) * $step; $top = ($z0 - 1) * $step;
-				$right = ($x1 + 1) * $step; $bottom = ($z1 + 1) * $step;
-				foreach($regions as $key => [$l, $t, $r, $b]) {
+				$left = ($x0 - 1) * $step;
+				$top = ($z0 - 1) * $step;
+				$right = ($x1 + 1) * $step;
+				$bottom = ($z1 + 1) * $step;
+
+				foreach($regions as $key => [$l, $t, $r, $b])
+				{
 					if($l >= $right || $r <= $left || $t >= $bottom || $b <= $top) continue;
+
 					$groups[$level][] = [
-						max($x0, (int)floor($l / $step) - 1), max($z0, (int)floor($t / $step) - 1),
-						min($x1, (int)ceil($r / $step) + 1), min($z1, (int)ceil($b / $step) + 1), $key
+						max($x0, (int)floor($l / $step) - 1)
+						, max($z0, (int)floor($t / $step) - 1)
+						, min($x1, (int)ceil($r / $step) + 1)
+						, min($z1, (int)ceil($b / $step) + 1)
+						, $key
 					];
 				}
 			}
+
 			$this->overlayClips[$level] = [$step, $strips, $groups[$level] ?? []];
 		}
+
 		return $groups;
 	}
 
@@ -2079,10 +2252,12 @@ final class Clipmap
 
 			foreach($visible as $strip)
 			{
-				if($bindRegion !== null && $strip[4] !== $activeRegion) {
+				if($bindRegion !== null && $strip[4] !== $activeRegion)
+				{
 					$activeRegion = $strip[4];
 					$bindRegion($activeRegion);
 				}
+
 				[$left,$top,$right,$bottom] = $strip;
 				$this->drawStrip($drawCell, $shift, $left, $top, $right, $bottom);
 			}
@@ -2213,6 +2388,7 @@ final class Clipmap
 	 * @param array $origin Origin used to position this grid or palette.
 	 * @param ?string $seed Seed for the procedural material field.
 	 * @param bool $sharedPalette Use palette uniforms already bound by the scene.
+	 * @param int $inset Chart margin in pixels from the edges of the viewport.
 	 * @return ?float Width of the rendered chart in meters, or null if unavailable.
 	 */
 	public function chart(
@@ -2256,7 +2432,14 @@ final class Clipmap
 		{
 			$this->paletteOrigin($p, $seed);
 			glUniform3f($p->location('uJoinMaterial'), $regions > 1 ? $regions : 0, $regionIndex, JoinedTerrain::GAP);
-			glUniform4f($p->location('uMaterialOrigin'), $origin[0], $origin[1], $origin[2], empty($this->recipe['flipNorthSouth']) ? 1. : -1.);
+
+			glUniform4f(
+				$p->location('uMaterialOrigin')
+				, $origin[0]
+				, $origin[1]
+				, $origin[2]
+				, empty($this->recipe['flipNorthSouth']) ? 1. : -1.
+			);
 		}
 
 		$inset = max(0, $inset);
@@ -2436,6 +2619,7 @@ final class Clipmap
 	public function close(): void
 	{
 		if($this->diagonalTexture) glDeleteTextures(1, $this->diagonalTexture);
+
 		foreach($this->roadsideTextures as $texture) glDeleteTextures(1, $texture);
 
 		foreach($this->levels as $level) self::release($level);

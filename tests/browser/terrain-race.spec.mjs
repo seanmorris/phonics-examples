@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {execFileSync} from 'node:child_process';
 import {readFile} from 'node:fs/promises';
+import {gunzipSync} from 'node:zlib';
 import {MatrixFixture} from './fixtures/terrain-race-room.mjs';
 
 test('Multiplayer in the front menu opens Matrix sign-in for a new driver', async({page}) => {
@@ -19,15 +20,25 @@ test('Multiplayer in the front menu opens Matrix sign-in for a new driver', asyn
 	expect(errors).toEqual([]);
 });
 
-test('durable ghost, verified successor, live race, spectator, recovery and rematch',async({browser,baseURL},info)=>{
-	test.setTimeout(600000);
+const notice=p=>p.locator('.terrain-race-card p[role=status]');
+const button=(p,name)=>p.getByRole('button',{name,exact:true}).first();
+const click=(p,name)=>button(p,name).click({force:true});
+// The bar reads "Go!" at the green and then the running clock, which a match prefixes with the race and the score.
+const start=p=>p.waitForFunction(()=>/^Go!|(^|· )0:\d\d\.\d\d( \/ \d+:\d\d\.\d\d)?$/.test(document.querySelector('.terrain-race-bar span')?.textContent??''),null,{timeout:120000});
+const accelerate=p=>p.evaluate(()=>document.querySelector('canvas').terrainSandboxDebug.keys({KeyW:true}));
+// The lobby prints a time as the game does: minutes, seconds and hundredths from sixtieths of a second.
+const clock=ticks=>{
+	const cs=Math.round(ticks*100/60);
+	return Math.floor(cs/6000)+':'+String(Math.floor(cs/100)%60).padStart(2,'0')+'.'+String(cs%100).padStart(2,'0');
+};
+
+/** A room and the drivers in it, each in a browser context of their own with the flat test course loaded. */
+async function raceRoom(browser,baseURL,info)
+{
 	const file=info.outputPath('course.json');
 	execFileSync('php',['games/terrain-sandbox/tests/online-circuit.php'],{env:{...process.env,TERRAIN_RACE_FIXTURE:file}});
 	const fixture=JSON.parse(await readFile(file,'utf8'));
 	const room=new MatrixFixture(), contexts=[];
-	const notice=p=>p.locator('.terrain-race-card p[role=status]');
-	const button=(p,name)=>p.getByRole('button',{name,exact:true}).first();
-	const click=(p,name)=>button(p,name).click({force:true});
 	async function player(name) {
 		const context=await browser.newContext({viewport:{width:740,height:500},baseURL});
 		contexts.push(context);
@@ -52,6 +63,12 @@ test('durable ghost, verified successor, live race, spectator, recovery and rema
 		await p.waitForSelector('.phonics-room-game.is-connected');
 		return p;
 	}
+	return {file,player,close:async()=>{ for(const context of contexts) await context.close(); }};
+}
+
+test('durable ghost, verified successor, live race, spectator, recovery and rematch',async({browser,baseURL},info)=>{
+	test.setTimeout(600000);
+	const {file,player,close}=await raceRoom(browser,baseURL,info);
 	try {
 		const author=await player('pilot');
 		await author.locator('.terrain-race-card input[type=file]').setInputFiles(file);
@@ -63,8 +80,6 @@ test('durable ghost, verified successor, live race, spectator, recovery and rema
 		await click(challenger,'Preview ghost');
 		await expect(notice(challenger)).toContainText('Verified finish',{timeout:90000});
 		await click(challenger,'Race selected ghost');
-		const start=p=>p.waitForFunction(()=>/^Go!|^0:/.test(document.querySelector('.terrain-race-bar span')?.textContent??''),null,{timeout:120000});
-		const accelerate=p=>p.evaluate(()=>document.querySelector('canvas').terrainSandboxDebug.keys({KeyW:true}));
 		await start(challenger);
 		await accelerate(challenger);
 		await expect(notice(challenger)).toContainText('Faster',{timeout:90000});
@@ -74,8 +89,8 @@ test('durable ghost, verified successor, live race, spectator, recovery and rema
 		const host=await player('leader');
 		await click(host,'Preview ghost');
 		await expect(notice(host)).toContainText('@racer:example.test',{timeout:90000});
-		await click(host,'Open a table');
-		await host.getByRole('dialog').getByRole('button',{name:'Open table',exact:true}).click();
+		await click(host,'Start a race');
+		await host.getByRole('dialog').getByRole('button',{name:'Start race',exact:true}).click();
 		await click(challenger,'Preview course');
 		await expect(notice(challenger)).toContainText('Hosted by');
 		await click(challenger,'Join');
@@ -95,12 +110,69 @@ test('durable ghost, verified successor, live race, spectator, recovery and rema
 		});
 		await expect(notice(host)).toContainText('reconnected',{timeout:30000});
 		await Promise.all([accelerate(host),accelerate(challenger)]);
-		for(const p of [host,challenger,watcher]) await expect(notice(p)).toContainText(' / ',{timeout:180000});
+		for(const p of [host,challenger,watcher]) await expect(notice(p)).toContainText(/wins · .* \/ |Tie · .* \/ /,{timeout:180000});
 		expect(await notice(host).textContent()).toBe(await notice(challenger).textContent());
+		// A finished table leaves nothing behind in the driver's browser.
+		expect(await host.evaluate(()=>Object.keys(localStorage).filter(key=>key.startsWith('terrain.live.')))).toEqual([]);
 		await expect(button(watcher,'Rematch')).toHaveCount(0);
 		await click(host,'Rematch');
 		await click(challenger,'Decline');
 	} finally {
-		for(const context of contexts) await context.close();
+		await close();
+	}
+});
+
+test('a best of three is won in two races, the first by sudden death',async({browser,baseURL},info)=>{
+	test.setTimeout(600000);
+	const {player,close}=await raceRoom(browser,baseURL,info);
+	try {
+		const host=await player('leader'), challenger=await player('racer');
+		await click(host,'Start a race');
+		const dialog=host.getByRole('dialog');
+		await dialog.locator('select[name=series]').selectOption({label:'Best of 3'});
+		// The packaged circuits need steering. Every race here is on the straight the host has open.
+		for(const race of ['three1','three2','three3']) await dialog.locator('select[name='+race+']').selectOption({label:'The circuit I have open'});
+		await dialog.getByRole('button',{name:'Start race',exact:true}).click();
+		await expect(challenger.locator('.phonics-room-game')).toContainText('Best of 3');
+		await click(challenger,'Join');
+		await Promise.all([start(host),start(challenger)]);
+
+		// Race 1: only the host drives. The first finish gives the other driver thirty seconds, shown on both HUDs.
+		await accelerate(host);
+		await expect(challenger.getByText(/^SUDDEN DEATH \d+$/)).toBeAttached({timeout:90000});
+		await expect(host.getByText(/^SUDDEN DEATH \d+$/)).toBeAttached({timeout:90000});
+		await Promise.all([host,challenger].map(p=>expect(notice(p)).toContainText(/Race 1 · @leader:example\.test wins · \d+:\d\d\.\d\d \/ DNF/,{timeout:180000})));
+
+		// Race 2 starts by itself on the next grid, with the score in the bar.
+		await Promise.all([start(host),start(challenger)]);
+		for(const p of [host,challenger]) await expect(p.locator('.terrain-race-bar span')).toContainText(/Race 2 of 3 · [01]–[01]/);
+		await expect(challenger.getByText(/^SUDDEN DEATH \d+$/)).toHaveCount(0);
+		await accelerate(host);
+		await challenger.waitForTimeout(2000);
+		await accelerate(challenger);
+		await Promise.all([host,challenger].map(p=>expect(notice(p)).toContainText('@leader:example.test wins the match · 2–0',{timeout:180000})));
+		expect(await challenger.evaluate(()=>Object.keys(localStorage).filter(key=>key.startsWith('terrain.live.')))).toEqual([]);
+		await expect(host.locator('.terrain-race-card details')).toHaveCount(4);
+	} finally {
+		await close();
+	}
+});
+
+test('races recorded by an earlier build replay in the browser',async({browser,baseURL},info)=>{
+	test.setTimeout(600000);
+	const {player,close}=await raceRoom(browser,baseURL,info);
+	const races=new URL('../../games/terrain-sandbox/tests/races/',import.meta.url);
+	const expected=JSON.parse(await readFile(new URL('expected.json',races),'utf8'));
+	try {
+		const p=await player('archivist');
+		for(const [name,want] of Object.entries(expected)) {
+			// What "Save recorded run" wrote on that build. Its finish must fall on the same tick in WebAssembly PHP.
+			const buffer=gunzipSync(await readFile(new URL(name+'.json.gz',races)));
+			await p.locator('.terrain-race-card input[type=file]').setInputFiles({name:name+'.json',mimeType:'application/json',buffer});
+			await expect(notice(p)).toHaveText('Finished · '+clock(want.ticks),{timeout:240000});
+			await expect(p.locator('.terrain-race-card details p')).toHaveCount(want.splits.length);
+		}
+	} finally {
+		await close();
 	}
 });

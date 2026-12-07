@@ -23,7 +23,10 @@ final class LandformPreview
 		if($size < 16 || $size > 256 || !is_finite($water))
 		throw new \InvalidArgumentException('Use a 16–256 cell survey and finite water level.');
 
-		$this->field = isset($recipe['grid']) ? new TerrainGrid($recipe) : (isset($recipe['join']) ? new JoinedTerrain($recipe) : new Recipe($recipe));
+		$this->field = isset($recipe['grid'])
+			? new TerrainGrid($recipe)
+			: (isset($recipe['join']) ? new JoinedTerrain($recipe) : new Recipe($recipe));
+
 		$this->span = $this->field->values()['worldSize'];
 	}
 

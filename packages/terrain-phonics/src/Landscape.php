@@ -65,7 +65,10 @@ final class Landscape implements TerrainSurface
 	 */
 	public function __construct(array $recipe = [])
 	{
-		$this->generator = isset($recipe['grid']) ? new TerrainGrid($recipe) : (isset($recipe['join']) ? new JoinedTerrain($recipe) : new Recipe($recipe));
+		$this->generator = isset($recipe['grid'])
+			? new TerrainGrid($recipe)
+			: (isset($recipe['join']) ? new JoinedTerrain($recipe) : new Recipe($recipe));
+
 		$this->parameters = $this->generator->values();
 		$this->range = $this->generator->bounds();
 		$this->half = $this->parameters['worldSize'] / 2;
@@ -184,11 +187,18 @@ final class Landscape implements TerrainSurface
 	 */
 	public function revision(): int { return $this->version; }
 
-	/** Height seen in the natural scenery beyond a journey. Edits and vehicle contacts stay inside the map. */
+	/**
+	 * Height seen in the natural scenery beyond a journey. Edits and vehicle contacts stay inside the map.
+	 *
+	 * @param float $x Position along the world X axis in meters.
+	 * @param float $z Position along the world Z axis in meters.
+	 * @return float Elevation of the procedural scenery in meters.
+	 */
 	public function sceneryHeight(float $x, float $z): float
 	{
-		if(max(abs($x),abs($z)) <= $this->half) return $this->height($x,$z);
-		return $this->generator->height($x,$z);
+		if(max(abs($x), abs($z)) <= $this->half) return $this->height($x, $z);
+
+		return $this->generator->height($x, $z);
 	}
 
 	/**

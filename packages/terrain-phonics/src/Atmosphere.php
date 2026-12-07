@@ -53,6 +53,7 @@ final class Atmosphere
 	{
 		return $this->reverseNorth ? [-$direction[0], $direction[1], -$direction[2]] : $direction;
 	}
+
 	/** Northern lights' strength in percent: 0 for none, 100 for a typical display. */
 	private float $aurora = 0.;
 	/** Days since new moon, from 0 up to one synodic month; 14.77 is full. */
@@ -418,24 +419,38 @@ final class Atmosphere
 		return $this->aurora > 0. ? $this->nightVisibility() * $this->aurora * .01 : 0.;
 	}
 
-	/** Set the shared disk diameter in percent of its authored value and the extra percent at the horizon. */
+	/**
+	 * Set the shared disk diameter in percent of its authored value and the extra percent at the horizon.
+	 *
+	 * @param float $size Disk diameter as a percentage of the authored size.
+	 * @param float $horizonMagnification Additional percentage magnification at the horizon.
+	 * @return void No value.
+	 */
 	public function setDiskSize(float $size, float $horizonMagnification): void
 	{
 		if(!is_finite($size) || $size < 25. || $size > 300.
-			|| !is_finite($horizonMagnification) || $horizonMagnification < 0. || $horizonMagnification > 200.)
-			throw new \InvalidArgumentException('Disk size must be 25–300% and horizon magnification 0–200%');
+			|| !is_finite($horizonMagnification) || $horizonMagnification < 0. || $horizonMagnification > 200.
+		)
+		throw new \InvalidArgumentException('Disk size must be 25–300% and horizon magnification 0–200%');
 
 		$this->diskSize = $size;
 		$this->horizonMagnification = $horizonMagnification;
 	}
 
-	/** Apparent angular radius in radians at this body's elevation. Ease out the illusion over the first 15°. */
+	/**
+	 * Apparent angular radius in radians at this body's elevation. Ease out the illusion over the first 15°.
+	 *
+	 * @param float $up Vertical component of the unit direction toward the celestial body.
+	 * @return float Apparent angular radius in radians.
+	 */
 	private function diskRadius(float $up): float
 	{
 		$radius = $this->parameters['angularRadius'] * ($this->diskSize * .01);
+
 		if($this->horizonMagnification === 0.) return $radius;
 
 		$t = 1. - max(0., min(1., $up / sin(deg2rad(15.))));
+
 		return $radius * (1. + .01 * $this->horizonMagnification * $t * $t * (3. - 2. * $t));
 	}
 
@@ -493,7 +508,7 @@ final class Atmosphere
 	 * 12.2° a day, and 5° toward the pole, so a full moon is opposite the sun, a crescent stays near it, and a new
 	 * moon passes beside it. The sun lights the moon from its own direction.
 	 *
-	 * @return array{direction:array{0:float,1:float,2:float},up:array{0:float,1:float,2:float},right:array{0:float,1:float,2:float},lit:float,angularRadius:float}
+	 * @return array{direction:float[],up:float[],right:float[],lit:float,angularRadius:float} Lunar geometry.
 	 * Unit direction from the eye, the disc's up (toward the pole) and right, both across the line of sight, and the
 	 * lit share of the disc from 0 at new to 1 at full.
 	 */
@@ -505,36 +520,61 @@ final class Atmosphere
 		$axis = $this->across($pole, $sun);
 		$angle = -2 * M_PI * $this->moonPhase / self::SYNODIC_MONTH;
 		[$c, $s] = [cos($angle), sin($angle)];
-		$cross = [$axis[1] * $sun[2] - $axis[2] * $sun[1], $axis[2] * $sun[0] - $axis[0] * $sun[2],
-			$axis[0] * $sun[1] - $axis[1] * $sun[0]];
+		$cross = [
+			$axis[1] * $sun[2] - $axis[2] * $sun[1]
+			, $axis[2] * $sun[0] - $axis[0] * $sun[2]
+			, $axis[0] * $sun[1] - $axis[1] * $sun[0]
+		];
+
 		$moon = [];
 
 		for($i = 0; $i < 3; $i++) $moon[$i] = $sun[$i] * $c + $cross[$i] * $s;
 
 		$up = $this->across($pole, $moon);
+
 		$moon = self::direction([
-			$moon[0] + self::MOON_TILT * $up[0], $moon[1] + self::MOON_TILT * $up[1], $moon[2] + self::MOON_TILT * $up[2],
+			$moon[0] + self::MOON_TILT * $up[0]
+			, $moon[1] + self::MOON_TILT * $up[1]
+			, $moon[2] + self::MOON_TILT * $up[2]
 		]);
+
 		$up = $this->across($pole, $moon);
-		$right = [$moon[1] * $up[2] - $moon[2] * $up[1], $moon[2] * $up[0] - $moon[0] * $up[2],
-			$moon[0] * $up[1] - $moon[1] * $up[0]];
+		$right = [
+			$moon[1] * $up[2] - $moon[2] * $up[1]
+			, $moon[2] * $up[0] - $moon[0] * $up[2]
+			, $moon[0] * $up[1] - $moon[1] * $up[0]
+		];
+
 		$facing = $sun[0] * $moon[0] + $sun[1] * $moon[1] + $sun[2] * $moon[2];
 
-		return ['direction' => $this->mapDirection($moon), 'up' => $this->mapDirection($up),
-			'right' => $this->mapDirection($right), 'lit' => (1. - $facing) / 2.,
-			'angularRadius' => $this->diskRadius($moon[1])];
+		return [
+			'direction' => $this->mapDirection($moon)
+			, 'up' => $this->mapDirection($up)
+			, 'right' => $this->mapDirection($right)
+			, 'lit' => (1. - $facing) / 2.
+			, 'angularRadius' => $this->diskRadius($moon[1])
+		];
 	}
 
 	/**
 	 * The part of a direction across a unit line of sight, made a unit vector. Along the line of sight itself, as
 	 * when the moon is at the pole, east (+x) stands in.
+	 *
+	 * @param array $direction Direction to project into the viewing plane.
+	 * @param array $sight Unit line of sight normal to the plane.
+	 * @return array Unit direction in the plane perpendicular to the sight line.
 	 */
 	private function across(array $direction, array $sight): array
 	{
 		foreach([$direction, [1., 0., 0.]] as $candidate)
 		{
 			$along = $candidate[0] * $sight[0] + $candidate[1] * $sight[1] + $candidate[2] * $sight[2];
-			$rest = [$candidate[0] - $along * $sight[0], $candidate[1] - $along * $sight[1], $candidate[2] - $along * $sight[2]];
+			$rest = [
+				$candidate[0] - $along * $sight[0], $candidate[1] - $along * $sight[1]
+				, $candidate[
+				2
+				] - $along * $sight[2]
+			];
 
 			if($rest[0] ** 2 + $rest[1] ** 2 + $rest[2] ** 2 > 1e-8) return self::direction($rest);
 		}
@@ -570,6 +610,8 @@ final class Atmosphere
 	 * Local solar hour on the sky's daily orbit, with east at sunrise and south at noon.
 	 * Projecting the sun onto the celestial equator also gives a time for a hand-placed sun.
 	 * At a celestial pole there is no hour angle. Use midnight there.
+	 *
+	 * @return float Local time in hours around the daily solar orbit.
 	 */
 	public function solarHour(): float
 	{
@@ -583,6 +625,8 @@ final class Atmosphere
 
 	/**
 	 * Sun angles on an equinox day at the same latitude as the moon and stars.
+	 *
+	 * @param float $hour Local solar time in hours.
 	 * @return array{azimuth:float,elevation:float} Lab angles in degrees, with east at azimuth 90.
 	 */
 	public static function sunAtHour(float $hour): array
@@ -853,37 +897,68 @@ final class Atmosphere
 		$key = $width . ':' . $height . ':' . $samples;
 
 		if($this->lut !== null && $this->lutKey === $key) return $this->lut;
+
 		$work = $this->buildLut($width, $height, $samples);
-		foreach($work as $_) {}
+
+		foreach($work as $_)
+		{
+		}
+
 		return $this->lut;
 	}
 
-	/** Prepare a private optical snapshot in short turns; live controls remain independently editable. */
+	/**
+	 * Prepare a private optical snapshot in short turns; live controls remain independently editable.
+	 *
+	 * @param float $sunElevation Solar elevation in degrees.
+	 * @return \Generator Yields during integration and returns the prepared atmosphere.
+	 */
 	public function prepareOptics(float $sunElevation): \Generator
 	{
 		$sky = clone $this;
+
 		if(!$sky->lut || $sky->lutKey !== '64:16:24') yield from $sky->buildLut(64, 16, 24);
+
 		$low = (int)floor($sunElevation);
 		$sky->skyFillAt($low);
 		yield;
 		$sky->skyFillAt($low + 1);
+
 		return $sky;
 	}
 
-	/** Reuse only matching scattering physics. The observer's current sun angle still selects the sky light. */
+	/**
+	 * Reuse only matching scattering physics. The observer's current sun angle still selects the sky light.
+	 *
+	 * @param self $sky Prepared atmosphere supplying the optical lookup tables.
+	 * @return void No value.
+	 */
 	public function usePreparedOptics(self $sky): void
 	{
 		$display = array_flip(['sunDirection','exposure','nightGlow','skyLight']);
+
 		if(!$sky->lut || $this->air->bands !== $sky->air->bands || $this->air->colors !== $sky->air->colors
-			|| array_diff_key($this->parameters, $display) !== array_diff_key($sky->parameters, $display)) return;
-		if(!$this->lut || $this->lutKey !== $sky->lutKey) {
+			|| array_diff_key($this->parameters, $display) !== array_diff_key($sky->parameters, $display)
+		) return;
+
+		if(!$this->lut || $this->lutKey !== $sky->lutKey)
+		{
 			$this->lut = $sky->lut;
 			$this->lutKey = $sky->lutKey;
 			$this->lut['generation'] = ++$this->lutGeneration;
 		}
+
 		$this->skyFill += $sky->skyFill;
 	}
 
+	/**
+	 * Integrate atmospheric transmission in slices and store the finished lookup table.
+	 *
+	 * @param int $width Target width in pixels.
+	 * @param int $height Target height in pixels.
+	 * @param int $samples Integration samples per ray.
+	 * @return \Generator Yields during integration and returns the completed transmission table.
+	 */
 	private function buildLut(int $width, int $height, int $samples): \Generator
 	{
 
@@ -894,6 +969,7 @@ final class Atmosphere
 		for($x = 0; $x < $width; $x++)
 		{
 			if(($x & 15) === 0) yield;
+
 			$altitude = ($y / ($height - 1)) ** 2 * $this->parameters['atmosphereHeight'];
 			$u = 2 * $x / ($width - 1) - 1;
 			$airTransmission = 1.;
@@ -1014,6 +1090,7 @@ final class Atmosphere
 		if(!$extras) return $rgb;
 
 		$radius = $this->diskRadius($sun[1]);
+
 		if(!$ground && $nu >= cos($radius))
 		{
 			$disk = $this->parameters['sunIntensity'] / (M_PI * (2 * sin(.5 * $radius)) ** 2);

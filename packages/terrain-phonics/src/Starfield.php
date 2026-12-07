@@ -15,10 +15,11 @@ final class Starfield
 	 *
 	 * @param float $brightness Star brightness as a percentage of the default.
 	 * @param float $twinkle Star brightness variation in percent, up to 300. Past 100 a star flares higher at the
-	 *        top of its swing and dims no further at the bottom.
+	 * top of its swing and dims no further at the bottom.
 	 * @param float $perMinute Mean shooting-star frequency per minute, up to MAX_PER_MINUTE.
 	 * @param int|null $scheduledSecond Second whose admission was decided before a rate change.
 	 * @param float|null $scheduledRate Rate in force when that second began.
+	 * @return void No value.
 	 */
 	public function __construct(
 		public readonly float $brightness = 100.
@@ -30,32 +31,58 @@ final class Starfield
 		foreach([[$brightness,200.],[$twinkle,300.],[$perMinute,self::MAX_PER_MINUTE]] as [$value,$limit])
 		if(!is_finite($value) || $value < 0. || $value > $limit)
 		throw new \InvalidArgumentException('Star field control outside its range.');
+
 		if(($scheduledSecond === null) !== ($scheduledRate === null) || $scheduledSecond < 0
 			|| ($scheduledRate !== null && (!is_finite($scheduledRate) || $scheduledRate < 0.
-				|| $scheduledRate > self::MAX_PER_MINUTE)))
-			throw new \InvalidArgumentException('Invalid shooting-star schedule.');
+				|| $scheduledRate > self::MAX_PER_MINUTE
+			))
+		)
+		throw new \InvalidArgumentException('Invalid shooting-star schedule.');
 	}
 
-	/** Apply a live edit. Keep the current second's decision even when the rate changes every simulation tick. */
+	/**
+	 * Apply a live edit. Keep the current second's decision even when the rate changes every simulation tick.
+	 *
+	 * @param float $brightness Star brightness in percent.
+	 * @param float $twinkle Amplitude of the stars' brightness variation.
+	 * @param float $perMinute Mean number of meteors per minute.
+	 * @param float $time Scene time in seconds.
+	 * @return self Starfield with the new controls and the current second's scheduling decision.
+	 */
 	public function withControls(float $brightness, float $twinkle, float $perMinute, float $time): self
 	{
 		$second = (int)floor($time);
 		$rate = $this->rateAt($second);
+
 		if($rate === $perMinute || $time <= 0.) return new self($brightness, $twinkle, $perMinute);
 
 		return new self($brightness, $twinkle, $perMinute, $second, $rate);
 	}
 
+	/**
+	 * Choose the rate that was in effect when this second began.
+	 *
+	 * @param int $second Simulation second in which the meteor may start.
+	 * @return float Meteor rate used when scheduling the given second.
+	 */
 	private function rateAt(int $second): float
 	{
 		return $this->scheduledSecond === $second ? $this->scheduledRate : $this->perMinute;
 	}
 
-	/** Save the admission decision only while it can still affect the current streak. */
+	/**
+	 * Save the admission decision only while it can still affect the current streak.
+	 *
+	 * @param float $time Scene time in seconds.
+	 * @return array Serializable controls and any pending meteor admission decision.
+	 */
 	public function snapshot(float $time): array
 	{
 		$state = [$this->brightness, $this->twinkle, $this->perMinute];
-		if($this->scheduledSecond === (int)floor($time)) array_push($state, $this->scheduledSecond, $this->scheduledRate);
+
+		if($this->scheduledSecond === (int)floor($time))
+		array_push($state, $this->scheduledSecond, $this->scheduledRate);
+
 		return $state;
 	}
 

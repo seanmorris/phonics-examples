@@ -30,8 +30,12 @@ final class Recipe
 
 	/** Marine landscapes whose new Lab presets follow a continuous shoreline. */
 	public const COASTS = [
-		'coast', 'namib-coast', 'black-sand-coast', 'paamayim-nekudotayim', 'chalk-headlands',
-		'basalt-fjords', 'tidal-lagoon', 'karst-bay', 'emerald-ridges',
+		'coast'
+		, 'namib-coast'
+		, 'black-sand-coast'
+		, 'paamayim-nekudotayim'
+		, 'chalk-headlands'
+		, 'basalt-fjords', 'tidal-lagoon', 'karst-bay', 'emerald-ridges'
 	];
 
 	/** Parameters are immutable after normalization. */
@@ -68,10 +72,12 @@ final class Recipe
 	public static function showcase(string $preset): array
 	{
 		// Rotate the whole seeded landscape so the beaches, headlands and inland relief keep their relationship.
-		if(in_array($preset, self::COASTS, true)) return [
+		if(in_array($preset, self::COASTS, true))
+		return [
 			'preset' => $preset,
 			// The southern fjord shore leaves the low pass open on the Prairie / Canyon / Fjords junction.
-			'domainRotation' => $preset === 'basalt-fjords' ? -90. : 90., 'surround' => 'coastline',
+			'domainRotation' => $preset === 'basalt-fjords' ? -90. : 90.
+			, 'surround' => 'coastline'
 		] + ($preset === 'karst-bay' ? ['directionalRise' => .20] : []);
 
 		return ['preset' => $preset] + match($preset)
@@ -955,16 +961,24 @@ final class Recipe
 		}
 
 		$this->shoreShift = $values['coastOffset'] / $values['coastWidth'];
+
 		// A zero intercept is implicit in earlier saved landscapes and circuit fingerprints.
 		if($values['coastOffset'] === 0.) unset($values['coastOffset']);
+
 		if(!is_bool($values['flipNorthSouth'])) throw new \InvalidArgumentException('Invalid north/south orientation');
+
 		$this->flipNorthSouth = $values['flipNorthSouth'];
+
 		if(!$this->flipNorthSouth) unset($values['flipNorthSouth']);
+
 		$this->values = $values;
 
 		if($values['domainRotation'] != 0 || $values['ridgeStretch'] != 1) $this->axes = self::axes($values);
 
-		if($this->shoreShift != 0. || $values['coastBearing'] != 0 || $values['coastWidth'] != 4500 || $values['ridgeStretch'] != 1)
+		if($this->shoreShift != 0. || $values['coastBearing'] != 0 || $values['coastWidth'] != 4500 || $values[
+			'ridgeStretch'
+		] != 1
+		)
 		$this->coast = ($this->axes ?? self::axes($values))['coast'];
 
 		$this->detailShape = $values['detailShape'];
@@ -1014,9 +1028,12 @@ final class Recipe
 		$x += $this->values['noiseOffsetX'];
 		$z = ($this->flipNorthSouth ? -$z : $z) + $this->values['noiseOffsetZ'];
 
-		if(!$this->axes) {
+		if(!$this->axes)
+		{
 			$sample = $this->coarseAt($x, $z, $profile);
+
 			if($this->flipNorthSouth) $sample[2] = -$sample[2];
+
 			return $sample;
 		}
 
@@ -1024,6 +1041,7 @@ final class Recipe
 		[$h,$dx,$dz] = $this->coarseAt($a * $x + $b * $z, $c * $x + $d * $z, $profile);
 
 		$worldDz = $b * $dx + $d * $dz;
+
 		return [$h,$a * $dx + $c * $dz,$this->flipNorthSouth ? -$worldDz : $worldDz];
 	}
 

@@ -433,6 +433,19 @@ final class FrontMenu
 	}
 
 	/** Stop the demo and give the player's own take back. */
+	/**
+	 * The race lobby opened without the menu's doing, as from a challenge or ghost link. The menu waits on its
+	 * multiplayer screen, where no demo starts: a demo playing under the lobby would refuse the race.
+	 * @param Session $session The sandbox.
+	 * @return void
+	 */
+	public function lobbyOpened(Session $session): void
+	{
+		if(!$this->shown || $this->launch !== null || $this->screen === 'lobby') return;
+		$this->stopDemo($session);
+		$this->go('lobby');
+	}
+
 	private function stopDemo(Session $session): void
 	{
 		if($this->kept === null) return;

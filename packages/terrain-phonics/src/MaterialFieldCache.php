@@ -82,7 +82,8 @@ final class MaterialFieldCache
 		$origin = [(int)floor($eye[0] / $snap) * self::SNAP - $half, (int)floor($eye[2] / $snap) * self::SNAP - $half];
 		$regions = [];
 
-		foreach($materials as [, $recipe, $local]) $regions[] = [$local[0],$local[2],$recipe['seed'],empty($recipe['flipNorthSouth']) ? 1. : -1.];
+		foreach($materials as [, $recipe, $local])
+		$regions[] = [$local[0],$local[2],$recipe['seed'],empty($recipe['flipNorthSouth']) ? 1. : -1.];
 
 		if($this->origin === $origin && $this->regions === $regions) return;
 
@@ -92,6 +93,7 @@ final class MaterialFieldCache
 		if($this->regions !== $regions)
 		{
 			glUniform3f($p->location('uNorthSouth'), $regions[0][3], $regions[1][3] ?? 1., $regions[2][3] ?? 1.);
+
 			foreach($regions as $i => [$x,$z,$seed])
 			{
 				$hash = crc32((string)$seed);

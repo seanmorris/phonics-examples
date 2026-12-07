@@ -146,8 +146,12 @@ final class SpotLights
 	public static function shaderSource(bool $lit = true): string
 	{
 		$directory = dirname(__DIR__) . '/shaders/';
-		$source = str_replace('// RETROREFLECTION', file_get_contents($directory . 'retroreflection.glsl'),
-			file_get_contents($directory . 'spot-lights.glsl'));
+
+		$source = str_replace(
+			'// RETROREFLECTION'
+			, file_get_contents($directory . 'retroreflection.glsl')
+			, file_get_contents($directory . 'spot-lights.glsl')
+		);
 
 		return $lit ? $source : "#define TERRAIN_NO_SPOT_LIGHTS\n" . $source;
 	}
