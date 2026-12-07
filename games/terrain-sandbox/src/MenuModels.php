@@ -480,14 +480,16 @@ GLSL;
 		if($mesh === null) return $this->resolve($target, $previous);
 
 		$journey = !empty($ranges['journey']);
-		$pitch = $journey ? .76 : .62; $distance = $journey ? 4.40 : 3.95;
-		// Leave room for the near corner when the wide last row turns toward the viewer.
-		$center = $journey ? .26 : 0.;
-		$at = [sin($yaw)*$center, min(.12, $ranges['top'] * .3), cos($yaw)*$center];
+		$pitch = $journey ? .46 : .54;
+		$distance = $journey ? 4.40 : 3.95;
+		$fov = deg2rad($journey ? 13. : 18.5);
+		// Center the foreshortened ground in the panel. The journey pivot favors the wider finish row.
+		$nearOffset = $journey ? .32 : .22;
+		$at = [sin($yaw) * $nearOffset, min(.12, $ranges['top'] * .3), cos($yaw) * $nearOffset - ($journey ? .09 : 0.)];
 		$eye = [$at[0] + sin($yaw) * cos($pitch) * $distance, $at[1] + sin($pitch) * $distance, $at[2] + cos($yaw) * cos($pitch) * $distance];
 		$p = $this->reliefProgram;
 		$p->use();
-		glUniformMatrix4fv($p->location('uViewProjection'), 1, false, self::camera($eye, $at, deg2rad(30.), $width / $height, .2, 20.));
+		glUniformMatrix4fv($p->location('uViewProjection'), 1, false, self::camera($eye, $at, $fov, $width / $height, .2, 20.));
 		glUniform3f($p->location('uEye'), ...$eye);
 		glUniform3f($p->location('uSun'), ...self::unit([-.62, .42, .66]));
 		glUniform1f($p->location('uAlpha'), 1.);
