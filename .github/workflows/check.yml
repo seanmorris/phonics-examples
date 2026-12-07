@@ -47,6 +47,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npx playwright test $(ls tests/browser/*.spec.mjs | grep -v /terrain-)
+        env:
+          PHONICS_TEST_SITE_BUILT: 1
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -86,6 +88,7 @@ jobs:
           --fully-parallel --workers=1
           --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
+          PHONICS_TEST_SITE_BUILT: 1
           PHONICS_TEST_SLOW: 16
       - uses: actions/upload-artifact@v4
         if: failure()

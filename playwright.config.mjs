@@ -15,7 +15,9 @@ export default defineConfig({
 		, screenshot: 'only-on-failure'
 	}
 	, webServer: {
-		command: 'npm run build && node scripts/serve.mjs --port 4173'
+		command: process.env.PHONICS_TEST_SITE_BUILT === '1'
+			? 'node scripts/serve.mjs --port 4173'
+			: 'npm run build && node scripts/serve.mjs --port 4173'
 		, url: 'http://127.0.0.1:4173/'
 		, timeout: 180_000
 		, reuseExistingServer: true
