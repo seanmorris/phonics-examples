@@ -108,6 +108,9 @@ final class Session
 		$this->dirty = true;
 	}
 	public ?array $rivalPose = null, $spectatorPose = null;
+	public ?array $rivalMapLeg = null, $spectatorMapLeg = null;
+	private ?CircuitStation $trialLine = null;
+	private array $trialStationHints = [-1,-1];
 	private bool $trialRecover = false;
 	private ?array $searchOrigin = null;
 	private ?\WeakMap $circuitSources = null;
@@ -1513,6 +1516,56 @@ final class Session
 		return ['place'=>$place,'winner'=>$winner,'cpuTime'=>$first,'cpuDnf'=>$retired === $rivals,'rivals'=>$rivals] + $standing;
 	}
 
+	/** Minimap paint order, from last to first. Zero is the viewed car, rivals follow in rivalPoses() order. */
+	public function mapDriverOrder(?array $events = null): ?array
+	{
+		if($events !== null) {
+			if(!isset($events['opponent'],$events['duelClock'])) return null;
+			$place = $events['duelPlace'] ?? match($events['duelClock']['standing'] ?? '') {
+				'POS 1 OF 2', 'YOU WIN', 'TIE', 'CPU DNF' => 1,
+				'POS 2 OF 2', 'CPU WINS' => 2,
+				default => null
+			};
+			return $place === null ? null : ($place === 1 ? [1,0] : [0,1]);
+		}
+		if($this->trial !== null) return $this->trialMapOrder();
+		if(!$this->duel || $this->delivery?->match) return null;
+		[$player,$first] = $this->duel->positions($this->race,$this->car,$this->time);
+		$positions = [$player,$first];
+		foreach($this->field as $rival) $positions[] = $rival->positions($this->race,$this->car,$this->time)[1];
+		// Stable sort best first so the player, then the earlier grid slot, shows on an exact tie.
+		uasort($positions,static fn($a,$b) => $b <=> $a);
+		return array_reverse(array_keys($positions));
+	}
+
+	/** Live peers and verified ghosts report passed gates; their rendered poses break ties on the same leg. */
+	private function trialMapOrder(): ?array
+	{
+		if($this->rivalPose === null) return null;
+		$viewed = $this->spectatorPose ?? $this->car->state();
+		$leg = $this->spectatorPose === null ? CircuitOnline::mapLeg($this->trial) : $this->spectatorMapLeg;
+		$other = $this->rivalMapLeg;
+		$ahead = isset($leg,$other) ? $leg <=> $other : 0;
+		if($ahead === 0 && ($leg[0] ?? 1) <= 1) {
+			if(($leg[0] ?? null) === 0 && ($other[0] ?? null) === 0) {
+				$yaw = $this->course->start()['yaw'];
+				$ahead = CircuitStation::grid($viewed,$yaw) <=> CircuitStation::grid($this->rivalPose,$yaw);
+			} elseif($this->circuit !== null) {
+				$this->trialLine ??= new CircuitStation($this->circuit->points);
+				$ahead = $this->trialLine->stationNear($viewed,$this->trialStationHints[0])
+					<=> $this->trialLine->stationNear($this->rivalPose,$this->trialStationHints[1]);
+			} else {
+				// A hand-placed course has gates but may have no road polyline.
+				$gates = $this->course->gates(false);
+				$perLap = count($gates)-(end($gates)['role'] === 'finish' ? 1 : 0);
+				$next = $gates[(($leg[1] ?? 0) % $perLap)+1] ?? $gates[0];
+				$ahead = hypot($this->rivalPose['x']-$next['x'],$this->rivalPose['z']-$next['z'])
+					<=> hypot($viewed['x']-$next['x'],$viewed['z']-$next['z']);
+			}
+		}
+		return $ahead < 0 ? [0,1] : [1,0];
+	}
+
 	public function opponentPose(float $alpha): ?array { return $this->delivery?->match?->pose($alpha) ?? $this->duel?->pose($alpha); }
 
 	/**
@@ -1740,6 +1793,8 @@ final class Session
 	{
 		$trial = $this->prepareTrial($spec);
 		$this->trial = $trial;
+		$this->trialLine = $this->rivalMapLeg = $this->spectatorMapLeg = $this->rivalPose = $this->spectatorPose = null;
+		$this->trialStationHints = [-1,-1];
 		$this->trialCountdown = null;
 		$this->car = $trial->car;
 		$this->race = $trial->race;
@@ -1753,7 +1808,7 @@ final class Session
 	{
 		$this->trial = null;
 		$this->trialCountdown = null;
-		$this->rivalPose = $this->spectatorPose = null;
+		$this->trialLine = $this->rivalMapLeg = $this->spectatorMapLeg = $this->rivalPose = $this->spectatorPose = null;
 		$this->trialRecover = false;
 		$this->car = $this->systems->registry->get($this->vehicles['car'],Car::class);
 		$this->race = $this->systems->registry->get($this->vehicles['car'],Race::class);

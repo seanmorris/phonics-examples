@@ -21,7 +21,9 @@ final class CircuitDuel
 	public readonly CarLamps $lamps;
 	public float $green;
 	private bool $retired = false;
-	private array $before = [], $now = [], $segments = [];
+	private array $before = [], $now = [];
+	private readonly CircuitStation $line;
+	private array $positions = [];
 	private bool $parked = false;
 	private CarContact $contact;
 	private float $nextComparison = 0.;
@@ -42,16 +44,8 @@ final class CircuitDuel
 		$this->motion = new RacerMotion('car');
 		$this->driver = $template ? clone $template->driver : new CircuitDriver($circuit,$course,$land,$difficulty);
 		$this->lamps = new CarLamps;
-		if($template) {
-			$this->segments = $template->segments;
-			$this->playerStation =& $template->playerStation;
-			return;
-		}
-		foreach($circuit->points as $i => [$x,$z]) {
-			[$nextX,$nextZ] = $circuit->points[($i+1)%count($circuit->points)];
-			$dx = $nextX-$x; $dz = $nextZ-$z;
-			$this->segments[] = [$x,$z,$dx,$dz,1./max(1e-9,$dx*$dx+$dz*$dz)];
-		}
+		$this->line = $template->line ?? new CircuitStation($circuit->points);
+		if($template) $this->playerStation =& $template->playerStation;
 	}
 
 	/** Find two supported lanes on the same row before moving either car. */
@@ -97,7 +91,7 @@ final class CircuitDuel
 		$posts = $this->driver->course->posts();
 		// How far round the lap the first row stands. The lap begins and ends at the start line.
 		$base = 0.; $walked = 0.; $best = INF;
-		foreach($this->segments as [$ax,$az,$dx,$dz,$inverse]) {
+		foreach($this->line->segments as [$ax,$az,$dx,$dz,$inverse]) {
 			$t = max(0.,min(1.,(($from[0]-$ax)*$dx+($from[1]-$az)*$dz)*$inverse));
 			$error = ($ax+$t*$dx-$from[0])**2 + ($az+$t*$dz-$from[1])**2;
 			$length = hypot($dx,$dz);
@@ -141,7 +135,9 @@ final class CircuitDuel
 		$this->now = $this->before = $this->car->state();
 		$this->retired = $this->parked = false;
 		$this->contact = new CarContact;
-		$this->nextComparison = $this->green = $now + 3.;
+		$this->green = $now + 3.;
+		$this->positions = [];
+		$this->nextComparison = $now;
 		$this->place = 1;
 		$this->stationHint = -1;
 		$this->playerStation = [];
@@ -226,49 +222,6 @@ final class CircuitDuel
 		return $split['role'] === 'start' ? [$split['lap']+1,0] : [$split['lap'],$split['number']];
 	}
 
-	/**
-	 * Find a position's station, looking first at the few segments round the one it was nearest last time.
-	 * Between comparisons a car moves under a segment's length, so the nearest segment is nearly always among
-	 * them. When the nearest found lies at the edge of that stretch, or more than 20 meters off, or nothing is known
-	 * yet, every segment is searched. Where two parts of the track pass close together this follows the part the
-	 * car has been driving on, as a search of the whole track would not.
-	 * @param array $pose The car's state.
-	 * @param int $hint The segment it was nearest last time, or -1; updated to the nearest now.
-	 * @return float Segment index plus the fraction along it.
-	 */
-	private function stationNear(array $pose, int &$hint): float
-	{
-		$count = count($this->segments);
-		if($hint >= 0 && $hint < $count && $count > 16) {
-			$best = INF; $at = 0.; $nearest = -1; $offset = 0;
-			for($k = -4; $k <= 4; $k++) {
-				$i = ($hint + $k + $count) % $count;
-				[$ax,$az,$dx,$dz,$inverseLengthSquared] = $this->segments[$i];
-				$x = $pose['x']-$ax; $z = $pose['z']-$az;
-				$t = max(0.,min(1.,($x*$dx+$z*$dz)*$inverseLengthSquared));
-				$error = ($x-$t*$dx)**2+($z-$t*$dz)**2;
-				if($error < $best) { $best = $error; $at = $i+$t; $nearest = $i; $offset = $k; }
-			}
-			if($best < 400. && abs($offset) < 4) { $hint = $nearest; return $at; }
-		}
-		$at = $this->station($pose);
-		$hint = ((int)floor($at)) % max(1,$count);
-		return $at;
-	}
-
-	/** On a directed polyline, segment index plus fraction orders positions without computing arc lengths. */
-	private function station(array $pose): float
-	{
-		$best = INF; $at = 0.;
-		foreach($this->segments as $i=>[$ax,$az,$dx,$dz,$inverseLengthSquared]) {
-			$x = $pose['x']-$ax; $z = $pose['z']-$az;
-			$t = max(0.,min(1.,($x*$dx+$z*$dz)*$inverseLengthSquared));
-			$error = ($x-$t*$dx)**2+($z-$t*$dz)**2;
-			if($error < $best) { $best = $error; $at = $i+$t; }
-		}
-		return $at;
-	}
-
 	private function playerStation(array $pose): float
 	{
 		$last = $this->playerStation;
@@ -276,9 +229,34 @@ final class CircuitDuel
 		if($continuous && $last['x'] === $pose['x'] && $last['z'] === $pose['z']) return $last['station'];
 
 		$hint = $continuous ? $last['hint'] : -1;
-		$station = $this->stationNear($pose,$hint);
+		$station = $this->line->stationNear($pose,$hint);
 		$this->playerStation = ['x'=>$pose['x'],'z'=>$pose['z'],'recoveries'=>$pose['recoveries'],'station'=>$station,'hint'=>$hint];
 		return $station;
+	}
+
+	/**
+	 * Comparable keys for the player and this rival. Distance breaks ties only within the same lap and gate.
+	 * Reuse the HUD's five standings samples per second, even when several markers share a map pixel.
+	 */
+	public function positions(Race $human, Car $car, float $now): array
+	{
+		if(!$this->positions || $now >= $this->nextComparison) {
+			$pose = $car->state();
+			$yaw = $this->driver->course->start()['yaw'];
+			$this->positions = [
+				[1,...self::passed($human),$human->state === 'idle' ? CircuitStation::grid($pose,$yaw) : $this->playerStation($pose)],
+				[1,...self::passed($this->race),$this->race->state === 'idle' ? CircuitStation::grid($this->now,$yaw) : $this->line->stationNear($this->now,$this->stationHint)]
+			];
+			// Quantize a photo tie once so the ordering stays transitive across the entire field.
+			foreach([0,1] as $i) $this->positions[$i][3] = round($this->positions[$i][3],6);
+			$this->nextComparison = $now + .20;
+		}
+		// A finish or retirement takes effect on the crossing tick, including between samples.
+		[$player,$cpu] = $this->positions;
+		if($human->state === 'finished') $player = [2,0,0,-round($human->lastCrossing('car')['at'],8)];
+		if($this->retired) $cpu = [0,0,0,0.];
+		elseif($this->race->state === 'finished') $cpu = [2,0,0,-round($this->race->lastCrossing('car')['at'],8)];
+		return [$player,$cpu];
 	}
 
 	public function standing(Race $human, Car $car, float $now): array
@@ -291,20 +269,9 @@ final class CircuitDuel
 			$winner = $player !== null && $cpu !== null && abs($player-$cpu)<1e-8 ? 'tie'
 				: ($this->retired || ($player ?? INF)<($cpu ?? INF) ? 'player' : 'cpu');
 			$this->place = $winner === 'cpu' ? 2 : 1;
-		} elseif(!$countdown && $now >= $this->nextComparison) {
-			$a = self::passed($human); $b = self::passed($this->race);
-			$ahead = $a <=> $b;
-			if($ahead === 0) {
-				$pose = $car->state();
-				if($human->state === 'idle') {
-					$yaw = $this->driver->course->start()['yaw'];
-					$ahead = ($pose['x']-$this->now['x'])*sin($yaw) + ($pose['z']-$this->now['z'])*cos($yaw);
-				} else {
-					$ahead = $this->playerStation($pose)-$this->stationNear($this->now,$this->stationHint);
-				}
-			}
-			$this->place = $ahead < -1e-6 ? 2 : 1;
-			$this->nextComparison = $now + .20;
+		} elseif(!$countdown) {
+			[$a,$b] = $this->positions($human,$car,$now);
+			$this->place = $a < $b ? 2 : 1;
 		}
 		return ['difficulty'=>$this->driver->difficulty,'countdown'=>$countdown,'place'=>$this->place,'winner'=>$winner,'playerTime'=>$player,'cpuTime'=>$cpu,'cpuDnf'=>$this->retired];
 	}

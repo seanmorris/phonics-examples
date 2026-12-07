@@ -241,6 +241,7 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 	await map.evaluate(el => {
 		const ctx = el.getContext('2d'), rect = ctx.rect.bind(ctx);
 		ctx.rect = (x, y, w, h) => {
+			if(w === h && (w === 7 || w === 10)) el.topDriver = w === 10 ? 'player' : 'rival';
 			// The local car draws its square around the translated origin in its own paint color.
 			if(w === h && x === -w/2 && y === -h/2) {
 				const {e, f} = ctx.getTransform();
@@ -267,6 +268,7 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 		expect(startDraws.some(([,reveal,,,count]) => count === glyphs && reveal > 0 && reveal < 1)).toBe(true);
 	}
 	await expect.poll(async() => (await status(page)).cpuRace?.place).toBe(2);
+	await expect.poll(() => map.evaluate(el => el.topDriver)).toBe('rival');
 	expect((await status(page)).car.speed).toBe(0);
 
 	await view.focus();
@@ -694,6 +696,32 @@ test('minimap centers contacts on its rim, turns north and keeps gates at their 
 		expect(dropCenter).toBe(clear);
 		expect(north).toEqual([[pad-8,pad+100],[pad+208,pad+100]]);
 	}
+});
+
+test('overlapping minimap drivers show the leader on the road and at the rim', async({page}) => {
+	const path = new URL('../../games/terrain-sandbox/browser/flight-map.mjs', import.meta.url);
+	const source = 'data:text/javascript;base64,' + (await fs.readFile(path)).toString('base64');
+	await page.setContent('<div class="terrain-sandbox"><canvas></canvas></div>');
+	const colors = await page.evaluate(async url => {
+		const module = {terrainUnits:{FOOT:.3048}};
+		const close = (await import(url)).activate({module,canvas:document.querySelector('canvas'),session:{}});
+		const ctx = document.querySelector('.terrain-flight-map').getContext('2d');
+		const result = [];
+		for(const x of [0,400]) {
+			const map = {size:200,span:200,position:[0,0],bearing:0,circular:true,vehiclePosition:[x,0],markers:[]};
+			const traffic = [['car',x,0,'#00bb00'],['car',x,0,'#0000cc']];
+			const frame = {vehicle:'car',paint:'#aa0000',map,traffic};
+			for(const order of [[2,1,0],[0,2,1],[0,1,2]]) {
+				map.driverOrder = order;
+				module.drawTerrainMap(frame);
+				const mid = ctx.canvas.width/2;
+				result.push([...ctx.getImageData(mid+Math.min(x,100),mid,1,1).data]);
+			}
+		}
+		close();
+		return result;
+	},source);
+	expect(colors).toEqual(Array(2).fill([[170,0,0,255],[0,187,0,255],[0,0,204,255]]).flat());
 });
 
 test('the heading-up map and altitude radar agree in chase and cockpit views', async({page}) => {

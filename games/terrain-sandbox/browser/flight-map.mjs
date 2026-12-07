@@ -423,29 +423,31 @@ export function activate({module, canvas, session})
 			ctx.restore();
 		}
 
-		const [vehicleX, vehicleY] = offset(...(chart.vehiclePosition ?? position));
-		const vehicleFit = edgeFit(vehicleX, vehicleY);
-		ctx.save();
-		ctx.translate(mid+vehicleX*vehicleFit, mid+vehicleY*vehicleFit);
-
-		ctx.beginPath();
-
-		if(data.vehicle === 'car') ctx.rect(-5, -5, 10, 10);
-		else
+		function drawVehicle()
 		{
-			ctx.moveTo(0, -7);
-			ctx.lineTo(4.5, 5);
-			ctx.lineTo(0, 3);
-			ctx.lineTo(-4.5, 5);
+			const [vehicleX, vehicleY] = offset(...(chart.vehiclePosition ?? position));
+			const vehicleFit = edgeFit(vehicleX, vehicleY);
+			ctx.save();
+			ctx.translate(mid+vehicleX*vehicleFit, mid+vehicleY*vehicleFit);
+
+			ctx.beginPath();
+
+			if(data.vehicle === 'car') ctx.rect(-5, -5, 10, 10);
+			else
+			{
+				ctx.moveTo(0, -7);
+				ctx.lineTo(4.5, 5);
+				ctx.lineTo(0, 3);
+				ctx.lineTo(-4.5, 5);
+			}
+
+			ctx.closePath();
+			// A car is marked in its paint. Other vehicles keep the cream marker.
+			paintMarker(data.vehicle === 'car' && data.paint ? data.paint : '#fffce4');
+			ctx.restore();
 		}
 
-		ctx.closePath();
-		// A car is marked in its paint. Other vehicles keep the cream marker.
-		paintMarker(data.vehicle === 'car' && data.paint ? data.paint : '#fffce4');
-		ctx.restore();
-
-		// Paint small airborne contacts last so a seeker over the bumper remains visible inside the car square.
-		for(const [kind, x, z, paint] of data.traffic ?? [])
+		function drawContact([kind, x, z, paint])
 		{
 			const [dx, dy] = offset(x, z);
 			const fit = edgeFit(dx, dy);
@@ -472,6 +474,23 @@ export function activate({module, canvas, session})
 				ctx.arc(px, py, 2.6, 0, 2*Math.PI);
 				paintMarker('#ff9354');
 			}
+		}
+
+		const traffic = data.traffic ?? [];
+		if(chart.driverOrder)
+		{
+			const rivals = traffic.filter(([kind]) => kind === 'car');
+			for(const driver of chart.driverOrder)
+			{
+				if(driver === 0) drawVehicle();
+				else if(rivals[driver-1]) drawContact(rivals[driver-1]);
+			}
+			for(const contact of traffic) if(contact[0] !== 'car') drawContact(contact);
+		}
+		else
+		{
+			drawVehicle();
+			for(const contact of traffic) drawContact(contact);
 		}
 
 		if(size >= 32)

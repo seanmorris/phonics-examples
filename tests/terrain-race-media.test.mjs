@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {RaceMedia, mediaPath, specId} from '../games/terrain-sandbox/browser/race-media.mjs';
-import {ghostAt} from '../games/terrain-sandbox/browser/race-live.mjs';
+import {ghostAt, ghostMapLeg, LiveCircuit} from '../games/terrain-sandbox/browser/race-live.mjs';
 
 const spec = {
 	rules: 'terrain-car-circuit-v1'
@@ -97,6 +97,20 @@ test('stable course identity, finite laps, and shortest-path ghost heading inter
 	const sample = ghostAt([[0,0,0,0,3,0,0],[12,12,0,0,-3,0,0]], 6);
 	assert.equal(sample[0], 6);
 	assert.ok(Math.abs(sample[3]-Math.PI)<1e-8);
+});
+
+test('ghost and live map markers use the leg shown at playback time', () => {
+	const ghost = {ticks: 601, splits: [{at:5, time:3}, {at:10.01, time:8.01}]};
+	assert.deepEqual([0,120,299,300,601].map(t => ghostMapLeg(ghost,t)),
+		[[0,0],[1,0],[1,0],[1,1],[2,-601]]);
+
+	const sample = {at:performance.now(), a:{mapLeg:[1,0]}, b:{mapLeg:[1,1]}};
+	const link = {poses:new Map([['other',sample]])};
+	assert.deepEqual(LiveCircuit.prototype.mapLeg.call(link,'other'),[1,0]);
+	sample.at -= 150;
+	assert.deepEqual(LiveCircuit.prototype.mapLeg.call(link,'other'),[1,1]);
+	delete sample.b.mapLeg;
+	assert.equal(LiveCircuit.prototype.mapLeg.call(link,'other'),null);
 });
 
 test('ghost recovery snaps to the road and counts down the same blink hold as the driver', () => {

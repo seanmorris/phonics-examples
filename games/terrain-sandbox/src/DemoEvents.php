@@ -51,8 +51,13 @@ final class DemoEvents
 			if($opponent['roadHold'] > 0.) $values[] = $opponent['roadHold'];
 			$state['opponent'] = base64_encode(pack('g*',...$values));
 			$state['duelClock'] = $s->delivery === null ? $s->runningClock() : null;
+			if($state['duelClock'] !== null) {
+				$order = $s->mapDriverOrder();
+				// The tape carries only the first opponent, even when the live field was larger.
+				$state['duelPlace'] = array_search(0,$order,true) > array_search(1,$order,true) ? 1 : 2;
+			} elseif(isset($this->last['duelPlace'])) $state['duelPlace'] = null;
 		} elseif(isset($this->last['opponent'])) {
-			$state['opponent'] = $state['duelClock'] = null;
+			$state['opponent'] = $state['duelClock'] = $state['duelPlace'] = null;
 		}
 		// Four four-bit strengths. Wheel positions are already in the resolved car pose.
 		$skids=0;

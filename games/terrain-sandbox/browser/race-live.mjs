@@ -36,6 +36,20 @@ export function ghostAt(poses, tick)
 	return interpolate(a.slice(1), b.slice(1), Math.max(0, Math.min(1, (tick-a[0])/(b[0]-a[0] || 1))));
 }
 
+// A verified ghost's gate crossings and finish use the original simulation clock (60 ticks per second).
+export function ghostMapLeg({splits, ticks}, tick)
+{
+	if(tick >= ticks) return [2,-ticks];
+	if(!splits.length || tick < (splits[0].at-splits[0].time)*60) return [0,0];
+	let lo = 0, hi = splits.length;
+	while(lo < hi)
+	{
+		const mid = (lo+hi)>>>1;
+		if(splits[mid].at*60 <= tick) lo = mid+1; else hi = mid;
+	}
+	return [1,lo];
+}
+
 export class LiveCircuit
 {
 
@@ -318,7 +332,7 @@ export class LiveCircuit
 	{
 		if(!this.driver) return;
 
-		this.last = {tick: frame.tick,pose: frame.pose};
+		this.last = {tick: frame.tick,pose: frame.pose,mapLeg: frame.mapLeg};
 
 		if(frame.data) this.localInputs = (this.localInputs ?? '') + frame.data;
 
@@ -341,6 +355,16 @@ export class LiveCircuit
 		return interpolate(sample.a.pose, sample.b.pose, Math.min(1, (now()-sample.at)/100));
 	}
 
+	mapLeg(id)
+	{
+		const sample = this.poses.get(id);
+		if(!sample) return null;
+		// Use the same delayed sample as view(), including when a gate changes during interpolation.
+		const leg = (now()-sample.at < 100 ? sample.a : sample.b).mapLeg;
+		return Array.isArray(leg) && leg.length === 2 && [-1,0,1,2].includes(leg[0])
+			&& Number.isSafeInteger(leg[1]) && Math.abs(leg[1]) <= 864000 ? leg : null;
+	}
+
 	close()
 	{
 		this.closed = true;
@@ -356,7 +380,7 @@ export class LiveCircuit
 
 export function activate({session})
 {
-	session.terrainRaceNet = {LiveCircuit,ghostAt};
+	session.terrainRaceNet = {LiveCircuit,ghostAt,ghostMapLeg};
 
 	return () => { delete session.terrainRaceNet; };
 }

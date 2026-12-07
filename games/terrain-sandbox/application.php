@@ -292,11 +292,13 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 		$session->showTrialBeat($input['onlineCountdown']);
 	}
 	if($session->trial !== null && isset($input['onlineFollow']) && in_array(count($input['onlineFollow']),[6,7],true)) {
+		$session->spectatorMapLeg = $input['onlineFollowLeg'] ?? null;
 		$session->spectatorPose = array_combine(['x','y','z','yaw','pitch','roll','roadHold'],array_pad($input['onlineFollow'],7,0.));
 		$session->dirty = true;
 	}
 	if($session->trial !== null && array_key_exists('onlineRival',$input)) {
 		$pose = $input['onlineRival'];
+		$session->rivalMapLeg = $input['onlineRivalLeg'] ?? null;
 		$session->rivalPose = is_array($pose) && in_array(count($pose),[6,7],true)
 			? array_combine(['x','y','z','yaw','pitch','roll','roadHold'],array_pad($pose,7,0.)) : null;
 		$session->dirty = true;
@@ -914,6 +916,7 @@ $engine->start(
 				if($span !== null)
 					$frame['map'] = ['position'=>$center,'vehiclePosition'=>$position,'bearing'=>$bearing,'span'=>$span,'size'=>$instrumentSize,'circular'=>$car,
 						'overview'=>$wide && $courseMap !== null,
+						'driverOrder'=>$car ? $session->mapDriverOrder($sample ? $events : null) : null,
 						'stackHud'=>$instrumentSize !== null && $room - $instrumentSize*(2 + ($car ? 9/160 : 0)) < 180,
 						'journeyGeneration'=>$car && isset($session->landscape->recipe()['join']) ? $session->generation : null,
 						'journeyGates'=>$journeySigns->mapGates(),

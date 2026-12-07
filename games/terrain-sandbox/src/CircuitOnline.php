@@ -91,13 +91,22 @@ final class CircuitOnline
 		if(!$end && $this->lastFrame >= 0 && $trial->tick-$this->lastFrame < 6) return;
 		$from = max(0,$this->lastFrame);
 		$this->lastFrame = $trial->tick;
-		$data = ['tick'=>$trial->tick,'pose'=>$trial->pose(),'from'=>$from,'data'=>$trial->inputsSince($from),'split'=>$trial->lastSplit];
+		$data = ['tick'=>$trial->tick,'pose'=>$trial->pose(),'from'=>$from,'data'=>$trial->inputsSince($from),'split'=>$trial->lastSplit,'mapLeg'=>self::mapLeg($trial)];
 		if($end) {
 			$this->reported = true;
 			if($trial->dnf) $data['dnf'] = $trial->dnf;
 			else $data['run'] = $trial->result();
 		}
 		($this->frame)(json_encode($data,JSON_THROW_ON_ERROR));
+	}
+
+	/** HUD telemetry only. Higher is ahead: retired, grid, active gates, then a timed finish. */
+	public static function mapLeg(CircuitTrial $trial): array
+	{
+		if($trial->dnf !== null) return [-1,0];
+		if($trial->race->state === 'finished') return [2,-$trial->tick];
+		if($trial->race->state === 'idle') return [0,0];
+		return [1,($trial->lastSplit['index'] ?? -1)+1];
 	}
 
 	public function verifying(): bool

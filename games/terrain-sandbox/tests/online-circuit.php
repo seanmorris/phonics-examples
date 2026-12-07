@@ -29,6 +29,12 @@ rejected(fn()=>$local->raceSpec());
 check($local->raceSpec(2)['laps']===2 && $local->course->laps()===0,'A finite copy preserves offline endless mode.');
 $local->driveTrial($spec);
 check($local->checkpointReadout()===null,'A prepared online grid waits for its shared start signal.');
+$local->rivalPose = $local->car->state();
+$local->rivalMapLeg = [0,0];
+$local->rivalPose['z'] += 2.;
+check($local->mapDriverOrder()===[0,1], 'The opponent farther up the starting grid draws last.');
+$local->rivalPose['z'] -= 4.;
+check($local->mapDriverOrder()===[1,0], 'The player ahead on the grid draws last.');
 foreach([3,2,1] as $number) {
 	$local->showTrialBeat($number);
 	$local->step(1/60);
@@ -40,6 +46,14 @@ for($i=0;$i<120;$i++) $local->step(1/60);
 $local->input(['keys'=>['KeyW'=>true]],1/60,16/9);
 for($i=0;$i<1800 && $local->race->state!=='finished';$i++) $local->step(1/60);
 $run=$local->trial->result();
+$local->rivalMapLeg = [2,-($run['ticks']-1)];
+check($local->mapDriverOrder()===[0,1], 'An online photo finish uses the earlier official tick.');
+$local->rivalMapLeg = [2,-($run['ticks']+1)];
+check($local->mapDriverOrder()===[1,0], 'A later remote finish stays behind the local winner.');
+$local->spectatorPose = $local->car->state();
+$local->spectatorMapLeg = [1,0];
+$local->rivalMapLeg = [1,1];
+check($local->mapDriverOrder()===[0,1], 'A spectator sees the remote gate order even with coincident poses.');
 check(count($run['splits'])===2 && $run['ticks']>20,'Normal session entry scored all gates.');
 $remote=new Session;
 $verify=static function(array $tape) use ($remote,$spec) {

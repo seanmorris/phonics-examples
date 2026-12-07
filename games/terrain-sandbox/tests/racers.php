@@ -566,6 +566,7 @@ $tape->capture($duel,true);
 $tape->finish();
 $recorded = TerrainSandbox\DemoTape::import($tape->export())->frame(0.)['events'];
 check(abs($recorded['opponent']['x']-$duel->opponentPose(0.)['x'])<.01 && $recorded['duelClock']['standing']==='CPU WINS','An exported demo shows the opponent and the result when reopened.');
+check($recorded['duelPlace']===2 && $duel->mapDriverOrder($recorded)===[0,1], 'A replay draws its recorded winner last.');
 check($duel->checkpointReadout($recorded)['place']===2 && !$duel->checkpointReadout($recorded)['won'],'Replay keeps the position on the timing line.');
 check(count($duel->race->status($duel->course,$duel->time)['lapTimes'])===2 && $duel->runningClock()['standing']==='CPU WINS','The final time and winner stay visible after the last lap.');
 // Score a photo finish at the same line. Each segment straddles the gate, with its crossing half a step in.
@@ -650,6 +651,22 @@ $duel->time += .21;
 $clock = $duel->runningClock();
 check(str_starts_with($clock['standing'],'POS ') && abs($clock['time']-1.21)<1e-6,
 	'The clock still shows elapsed seconds on a standings update.');
+// Change the gate order without moving the poses. All three markers could overlap on the overview.
+$races = [$duel->race];
+foreach($registry->query(CircuitDriver::class) as $id) $races[] = $registry->get($id,Race::class);
+$cross = function(Race $race) use ($duel): void {
+	$gate = $race->nextGate($duel->course);
+	$dx = sin($gate['yaw']); $dz = cos($gate['yaw']);
+	$race->advance($duel->course,[$gate['x']-$dx,$gate['y'],$gate['z']-$dz],
+		[$gate['x']+$dx,$gate['y'],$gate['z']+$dz],$duel->time,1/60,'car',0);
+	$duel->time += .21;
+};
+$cross($races[2]);
+check($duel->mapDriverOrder()[2]===2,'The second CPU leads the minimap after passing a checkpoint.');
+$cross($races[1]); $cross($races[1]);
+check($duel->mapDriverOrder()===[0,2,1], 'A CPU overtake changes which rival is drawn on top.');
+$cross($races[0]); $cross($races[0]); $cross($races[0]);
+check($duel->mapDriverOrder()===[2,1,0] && $duel->cpuRace()['place']===1, 'The local marker draws last when the player takes first.');
 foreach([1=>'st',2=>'nd',3=>'rd',4=>'th',11=>'th',12=>'th',13=>'th',21=>'st'] as $n=>$suffix)
 	check(TerrainSandbox\CheckpointHud::suffix($n)===$suffix,'Ordinal suffix agrees with the place.');
 $duel->close();

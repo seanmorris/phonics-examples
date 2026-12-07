@@ -85,7 +85,7 @@ export function activate({module,session,canvas,signal})
 {
 	const lobby = session.lobby, overlay = lobby.overlay, provider = lobby.protocol.provider;
 	const {RaceMedia,specId,event: ghostEvent} = session.terrainRaceMedia;
-	const {LiveCircuit,ghostAt} = session.terrainRaceNet;
+	const {LiveCircuit,ghostAt,ghostMapLeg} = session.terrainRaceNet;
 	const media = new RaceMedia(provider);
 	const {frame} = module.terrainRaceHost;
 	overlay.setGameSurface(frame);
@@ -977,18 +977,22 @@ export function activate({module,session,canvas,signal})
 		{
 			const local = localTick+(lastAt ? Math.min(6, (performance.now()-lastAt)*.06) : 0);
 			const follow = attempt === 'spectator' ? live?.view(live.table.players[0]) : null;
+			const rival = attempt === 'spectator' ? live?.table.players[1] : live?.peer;
 			const pose = live
-				? live.view(attempt==='spectator' ? live.table.players[1] : live.peer)
+				? live.view(rival)
 				: verified ? ghostAt(verified.poses, local) : null;
 
-			const key = JSON.stringify([pose,follow]);
+			const rivalLeg = live ? live.mapLeg(rival) : verified ? ghostMapLeg(verified,local) : null;
+			const followLeg = follow ? live.mapLeg(live.table.players[0]) : null;
+			const key = JSON.stringify([pose,follow,rivalLeg,followLeg]);
 
 			if(key!==lastPoseKey)
 			{
 				packet ??= {};
 				packet.onlineRival = pose;
+				packet.onlineRivalLeg = rivalLeg;
 
-				if(follow) packet.onlineFollow = follow;
+				if(follow) Object.assign(packet,{onlineFollow:follow, onlineFollowLeg:followLeg});
 
 				lastPoseKey = key;
 			}
