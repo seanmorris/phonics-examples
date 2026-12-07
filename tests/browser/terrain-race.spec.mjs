@@ -104,7 +104,9 @@ test('durable ghost, verified successor, live race, spectator, recovery and rema
 		await Promise.all([start(host),start(challenger)]);
 
 		const watcher=await player('watcher');
-		await click(watcher,'Watch');
+		// The course preview action changes the live row's layout when the listing arrives.
+		await expect(button(watcher,'Preview course')).toBeVisible();
+		await button(watcher,'Watch').click();
 		await watcher.waitForFunction(()=>window.raceConnections.some(c=>c.connectionState==='connected'),null,{timeout:90000});
 		await host.evaluate(async()=>{
 			// Exercise the same recovery notification the browser emits when its interface briefly drops.
