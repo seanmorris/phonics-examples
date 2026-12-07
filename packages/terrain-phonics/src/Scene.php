@@ -4692,8 +4692,7 @@ final class Scene
 		, array $waterColor
 		, array $center = [0.,0.]
 		, ?float $span = null
-	): ?float
-	{
+	): ?float {
 		$r = $draft->recipe();
 		$appearance = new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$r['preset']] ?? []);
 		$grid = isset($r['grid']);
