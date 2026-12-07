@@ -1372,6 +1372,49 @@ test('controller Start opens the title prompt once and A selects the first menu 
 	await page.evaluate(() => window.testCarButton(0, false));
 });
 
+test('B backs up one setup row and exits Circuit or Journey only from Car', async({page}) => {
+	await page.setViewportSize({width: 640, height: 480});
+	await installCarPad(page);
+	await page.goto('/games/terrain-sandbox/?menu');
+	const row = page.locator('[data-menu-live]');
+	await expect(row).toContainText('Press any key', {timeout: slow(60_000)});
+
+	const pressPad = async(button, expected) => {
+		await page.evaluate(i => window.testCarButton(i, true), button);
+		await expect(row).toHaveText(expected);
+		await page.evaluate(async i => {
+			window.testCarButton(i, false);
+			await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+		}, button);
+	};
+
+	await pressPad(9, 'Main Menu: Single Player');
+	await pressPad(0, 'Single Player: Circuit');
+
+	for(const event of ['Circuit', 'Journey']) {
+		if(event === 'Journey') await pressPad(13, 'Single Player: Journey');
+		await pressPad(0, /^Car:/);
+		const car = await row.textContent();
+		await pressPad(0, event === 'Circuit' ? /^Track:/ : /^Route:/);
+		const previous = await row.textContent();
+		await page.evaluate(() => window.testCarButton(15, true));
+		await expect(row).not.toHaveText(previous);
+		await page.evaluate(() => window.testCarButton(15, false));
+		const choices = [car, await row.textContent()];
+
+		if(event === 'Circuit') {
+			await pressPad(0, /^Laps:/);
+			choices.push(await row.textContent());
+			await pressPad(0, /rival/i);
+			choices.push(await row.textContent());
+		}
+
+		await pressPad(0, event === 'Circuit' ? 'Start race' : 'Start journey');
+		for(const choice of choices.reverse()) await pressPad(1, choice);
+		await pressPad(1, 'Single Player: ' + event);
+	}
+});
+
 test('Back and the shoulders step the soundtrack without using nitrous or changing handling', async({page}) => {
 	await page.setViewportSize({width: 600,height: 400});
 	await page.addInitScript(() => localStorage.setItem('terrain-sandbox.music.off', '1'));

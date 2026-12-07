@@ -367,7 +367,7 @@ Add `?menu` to the sandbox's address to open on the Cruisin PHP title screen. It
 - **Multiplayer** opens the race lobby described in [Race another driver](online-racing.md). The menu steps aside when a race agreed there begins.
 - **Landscape Lab** leaves the menu for the sandbox described on this page.
 
-Move with the arrow keys or **W/S**, the D-pad or the left stick. Left and right change the car, track, laps and rival. Choose with **Enter**, **Space** or the lowest face button, and go back with **Escape** or the right face button. You can also point at a row and click or tap it. Clicking either end of a selector changes its value. The hints along the bottom show keys or pad buttons, whichever you used last.
+Move with the arrow keys or **W/S**, the D-pad or the left stick. Left and right change the car, track, laps and rival. Choose with **Enter**, **Space** or the lowest face button, and go back with **Escape** or the right face button. On the circuit and journey setup screens, Back moves up one row. From the car row it returns to **Single Player** with the same event highlighted. You can also point at a row and click or tap it. Clicking either end of a selector changes its value. The hints along the bottom show keys or pad buttons, whichever you used last.
 
 Opened this way, the pause menu's **Leave** page gains a **Main menu** row. It says when a race in progress would be abandoned.
 

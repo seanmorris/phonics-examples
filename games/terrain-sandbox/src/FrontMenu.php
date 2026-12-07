@@ -437,6 +437,11 @@ final class FrontMenu
 	private function back(): void
 	{
 		$from = $this->screen;
+		if($from === 'select' && $this->focus > 0) {
+			$this->move(-1);
+			return;
+		}
+
 		$to = $from === 'select' ? 'single' : (self::SCREENS[$from]['back'] ?? null);
 		if($to === null) return;
 		// Return to the row that led here.
