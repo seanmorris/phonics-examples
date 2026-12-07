@@ -51,9 +51,11 @@ test('the three-tile rally example opens for driving across the two landscape se
 	const field = name => page.locator(`[data-rally="${name}"]`);
 	await expect(field('example')).toBeVisible({timeout: slow(60_000)});
 	await field('example').click();
+	await field('spacing').fill('0.1');
+	await field('spacing').press('Tab');
 	await field('build').click();
 	await expect(field('drive')).toBeEnabled({timeout: slow(135_000)});
-	await expect(field('note')).toHaveText(/4\.1[67] mi · 9 gates/);
+	await expect(field('note')).toHaveText(/4\.1[67] mi · 34 gates · Split spacing widened to 0\.13 mi on average/);
 	const canvas = page.locator('canvas[data-terrain-sandbox]');
 	const state = await canvas.evaluate(el => JSON.parse(el.dataset.terrainSandbox));
 	expect(state.rallyActive).toBe(true);

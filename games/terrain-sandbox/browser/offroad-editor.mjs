@@ -257,6 +257,18 @@ function mount(frame, push, signal, mode = 'offroad')
 		});
 	}
 
+	function courseSummary()
+	{
+		const miles = plan.length / 1609.344;
+		const legs = plan.gates.length - 1;
+		const summary = miles.toFixed(2) + ' mi · ' + plan.gates.length + ' gates';
+
+		if(rally && Math.round(miles / plan.layout.spacing) > legs)
+			return summary + ' · Split spacing widened to ' + (miles / legs).toFixed(2) + ' mi on average';
+
+		return summary;
+	}
+
 	function update()
 	{
 		const t = layout.tiles[selected];
@@ -281,7 +293,7 @@ function mount(frame, push, signal, mode = 'offroad')
 		for(const el of panel.querySelectorAll('select,input:not([type=file])')) el.disabled = working;
 		field('note').textContent = note || (!joined
 			? 'Connect the outlined groups along a shared edge.'
-			: plan ? (plan.length/1609.344).toFixed(2) + ' mi · ' + plan.gates.length + ' gates' : ''
+			: plan ? courseSummary() : ''
 		);
 
 		paint();
@@ -597,7 +609,7 @@ function mount(frame, push, signal, mode = 'offroad')
 			if(!panel.hidden)
 			{
 				field('note').textContent = note || (plan
-					? (plan.length/1609.344).toFixed(2) + ' mi · ' + plan.gates.length + ' gates'
+					? courseSummary()
 					: field('note').textContent
 				);
 

@@ -157,8 +157,8 @@ final class RallyStage
 			$length+=hypot($line[$i][0]-$line[$i-1][0],$line[$i][1]-$line[$i-1][1]);
 			$distances[]=$length;
 		}
-		$legs=max(1,(int)round($length/($this->grid->layout['spacing']*1609.344)));
-		if($legs>Course::MAX_CHECKPOINTS+1) throw new \InvalidArgumentException('Increase split spacing for this stage length.');
+		$targetLegs=(int)round($length/($this->grid->layout['spacing']*1609.344));
+		$legs=max(1,min(Course::MAX_CHECKPOINTS+1,$targetLegs));
 		$gates=[0];
 		$i=1;
 		for($k=1;$k<$legs;$k++) {

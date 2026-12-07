@@ -118,6 +118,25 @@ check($clock->state==='finished','The last split must lead to a separate finish.
 $copy=new Session; $copy->load($game->save());
 check($copy->offroad?->data==$run->data && $copy->course->export()==$course->export(),'Full save lost the stage or gate heights.');
 check(count($copy->landscape->roads())===count($roads),'Full save lost graded pavement.');
+// The same road at tenth-mile spacing would need more timed splits than a race can hold.
+$dense=$layout;
+$dense['spacing']=.1;
+generate($copy,$dense,$pins);
+$stage=$copy->offroad->data;
+check($stage['layout']['spacing']===.1 && $stage['line']===$run->data['line'],'Changing split density must preserve the road and requested spacing.');
+check(count($stage['gates'])===Course::MAX_CHECKPOINTS+2,'A dense rally should use all splits, plus the start and finish.');
+$stations=[0.];
+foreach(array_slice($stage['line'],1) as $i=>[$x,$z]) {
+	[$a,$b]=$stage['line'][$i];
+	$stations[]=$stations[$i]+hypot($x-$a,$z-$b);
+}
+$previous=0.;
+$interval=$stage['length']/(count($stage['gates'])-1);
+foreach(array_slice($stage['gates'],1) as $index) {
+	check(abs($stations[$index]-$previous-$interval)<17.,'Dense rally splits must span the road evenly to the finish.');
+	$previous=$stations[$index];
+}
+check(end($stage['gates'])===array_key_last($stage['line']),'The split limit truncated the route.');
 generate($game,$layout,[[-.32,0],[0,-1]]);
 check($game->offroad===$run && $game->status()['offroadError']!==null,'An invalid point replaced the playable stage.');
 $game->input(['actions'=>[['type'=>'rally-build','layout'=>$layout,'pins'=>$pins],'offroad-cancel']],0.,1.6);
