@@ -36,6 +36,7 @@
       "src/CircuitDriver.php",
       "src/CircuitDuel.php",
       "src/CircuitOnline.php",
+      "src/CircuitRelief.php",
       "src/CircuitStation.php",
       "src/CircuitTrial.php",
       "src/DriverControls.php",
@@ -344,7 +345,7 @@
     "browser/journey-editor.mjs": "sha256-8Hc89gXsyKDUU+r4Bbo6ucZNrCfaxJ7mQpjcGe1yY4s=",
     "browser/offroad-editor.mjs": "sha256-b7RPbtwOg/2R6JJaYEvoBoo5lYGyUc1dRsvBQHBoaNc=",
     "browser/race-live.mjs": "sha256-Jp+CJP16vPIY3LgX/fN7QbsjBhLsgM9+qGaIdk/e1uk=",
-    "browser/race-lobby.mjs": "sha256-uo0q4/dwDBzaPYrucMyTLxiHotQzKoBr7I+YbsSZ5fY=",
+    "browser/race-lobby.mjs": "sha256-T5AVfmWYpjjJOrBMzipeM/08MB5UNnA9bTLFfgpW/n0=",
     "browser/race-media.mjs": "sha256-hA/EP/rX5MW96veeG9/RgcD5VmcXNvy5wn4P6AjiI+M=",
     "browser/road-editor.mjs": "sha256-2dBsurF8qvSNnpZzTBL2EXxGZjrqn3nmLyCzmmOzQz4=",
     "browser/screen-awake.mjs": "sha256-g+CdRS2UqKtPfuG+y20Jlo0dt27ap7IZ8VDGE+oD4Sg=",
@@ -370,7 +371,7 @@
     "src/CircuitDriver.php": "sha256-1GsvGBzGA9K7R6BKC+rNa+ChX7xeAcYT6nq2q60xKnY=",
     "src/CircuitDuel.php": "sha256-M+xhlUCt8xzQHbiR/4Hi0tgghE7h74ShM+u4DwIe2/E=",
     "src/CircuitFinder.php": "sha256-PV9ylBPy6v6NDyMJYV99C5lVP5B3baPOrhjtZwY2M+M=",
-    "src/CircuitOnline.php": "sha256-RtiravK6H7bDm+XQIFP7v3Y8Q1yRDne8yI8sk+uto44=",
+    "src/CircuitOnline.php": "sha256-fyyPQLF7p1LgbOUg4uqGzs999OY0CKLYs90ky5EtrKs=",
     "src/CircuitRoad.php": "sha256-0x1JHfWU7a1vtaJNqsbEaZMUze7WWUDWbqZ47Z80IWk=",
     "src/CircuitTrial.php": "sha256-GHZRTsNUDolHKkI8Y1fXD5XcrfNhVBstH5j9tbgNoo4=",
     "src/ControlHints.php": "sha256-9UljlKKfkYxConu4E51v2Fqs4T6MVfeKQNWhlSlLkss=",
@@ -453,6 +454,7 @@
     "assets/fonts/cruisin-php-menu-small-media.png": "sha256-UMuSbaaEVdlYqLO+Wm1QaHsy18CjqhXhyCHpEAsei5M=",
     "src/CircuitStation.php": "sha256-mkjdEA3p5OK/wkSnHaztC/hT1Djq1aqxbr++wRN8/JU=",
     "src/BestTimes.php": "sha256-WlzzpxAF/TmKVNq1KjTQiVJu9f9zTwPAFyAaiNeXWok=",
-    "browser/race-series.mjs": "sha256-ZEKbNsY8+addYxV8914iuacQLoY7hVz3zTBclqjbsRU="
+    "browser/race-series.mjs": "sha256-ZEKbNsY8+addYxV8914iuacQLoY7hVz3zTBclqjbsRU=",
+    "src/CircuitRelief.php": "sha256-T00flZLhtHysHm+fbh5YZ8kv9NwFGxSUZFG1Z94EMvc="
   }
 }

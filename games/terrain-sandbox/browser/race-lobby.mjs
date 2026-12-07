@@ -32,27 +32,21 @@ const descriptor = spec => {
 	].join(' · ');
 };
 
-/** Size a canvas's pixels to the space it is shown in, so a map is drawn sharp and to the edges. */
-function fit(canvas, height)
+/** A circuit's route: its road's points, or for a course of placed gates, the gates in order. */
+const routeOf = spec => spec.world.circuit?.route?.points ?? spec.world.course.gates.map(g => [g.x,g.z]);
+
+/**
+ * The window a preview shows: the circuit and some ground around it, twice as wide as it is tall, as the in-game
+ * map draws the world, with z growing down the picture.
+ * @param {object} spec The race.
+ * @returns {{x: number, z: number, width: number, height: number}} Its corner with the smallest coordinates and its
+ *     size, in meters.
+ */
+function framing(spec)
 {
-	const width = canvas.clientWidth || canvas.parentElement?.clientWidth || 420;
-	const scale = Math.min(2, globalThis.devicePixelRatio || 1);
+	let xmin = Infinity, xmax = -Infinity, zmin = Infinity, zmax = -Infinity;
 
-	canvas.width = Math.round(width * scale);
-	canvas.height = Math.round((canvas.clientHeight || height) * scale);
-}
-
-function chart(canvas, spec)
-{
-	const c = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
-	// Canvas pixels to a CSS pixel, so lines keep their width on a sharp canvas.
-	const k = canvas.clientWidth ? w / canvas.clientWidth : 1;
-	c.fillStyle = '#192a2e';
-	c.fillRect(0, 0, w, h);
-	const points = spec.world.circuit?.route?.points ?? spec.world.course.gates.map(g => [g.x,g.z]);
-	let xmin = Infinity,xmax = -Infinity,zmin = Infinity,zmax = -Infinity;
-
-	for(const [x,z] of points)
+	for(const [x,z] of routeOf(spec))
 	{
 		xmin = Math.min(xmin, x);
 		xmax = Math.max(xmax, x);
@@ -60,40 +54,66 @@ function chart(canvas, spec)
 		zmax = Math.max(zmax, z);
 	}
 
-	const scale = Math.min((w-30*k)/Math.max(1, xmax-xmin), (h-22*k)/Math.max(1, zmax-zmin));
+	const pad = Math.max(60, .12 * Math.max(xmax - xmin, zmax - zmin));
+	const width = Math.max(xmax - xmin + 2 * pad, 2 * (zmax - zmin + 2 * pad));
 
-	const xy = ([x,z]) => [w/2+(x-(xmin+xmax)/2)*scale,h/2-(z-(zmin+zmax)/2)*scale];
-	c.strokeStyle = '#375256';
-	c.lineWidth = k;
+	return {x: (xmin + xmax - width) / 2, z: (zmin + zmax - width / 2) / 2, width, height: width / 2};
+}
 
-	for(let x = 0; x<w; x += 24*k)
+/** Size a canvas's pixels to the space it is shown in, so a map is drawn sharp. */
+function fit(canvas)
+{
+	const scale = Math.min(2, globalThis.devicePixelRatio || 1);
+
+	canvas.width = Math.round((canvas.clientWidth || 420) * scale);
+	canvas.height = Math.round((canvas.clientHeight || 210) * scale);
+}
+
+/**
+ * Draw a circuit over the land under it: the relief when it has come, then the route, dark-edged so it reads on
+ * any ground, and an orange square at the start.
+ * @param {HTMLCanvasElement} canvas Where to draw it.
+ * @param {object} spec The race.
+ * @param {HTMLCanvasElement|null} land The relief, covering the window framing() gives, or null while it comes.
+ */
+function chart(canvas, spec, land = null)
+{
+	const c = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+	// Canvas pixels to a CSS pixel, so lines keep their width on a sharp canvas.
+	const k = canvas.clientWidth ? w / canvas.clientWidth : 1;
+
+	const view = framing(spec), scale = w / view.width;
+	const xy = ([x,z]) => [(x - view.x) * scale, (z - view.z) * scale];
+
+	c.fillStyle = '#192a2e';
+	c.fillRect(0, 0, w, h);
+
+	if(land)
 	{
-		c.beginPath();
-		c.moveTo(x, 0);
-		c.lineTo(x, h);
-		c.stroke();
-	}
-
-	for(let y = 0; y<h; y += 24*k)
-	{
-		c.beginPath();
-		c.moveTo(0, y);
-		c.lineTo(w, y);
-		c.stroke();
+		c.imageSmoothingEnabled = true;
+		c.imageSmoothingQuality = 'high';
+		c.drawImage(land, 0, 0, w, h);
 	}
 
 	c.beginPath();
-	c.lineWidth = 3*k;
-	c.strokeStyle = '#e6e2bd';
-	points.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...xy(p)));
+	routeOf(spec).forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...xy(p)));
 
 	if(!spec.world.course.gates.some(g => g.role==='finish')) c.closePath();
 
+	c.lineJoin = c.lineCap = 'round';
+	c.lineWidth = 6.5*k;
+	c.strokeStyle = 'rgba(14,22,20,.8)';
 	c.stroke();
+	c.lineWidth = 3*k;
+	c.strokeStyle = '#ffe9a8';
+	c.stroke();
+
 	const start = spec.world.course.gates[0], [x,y] = xy([start.x,start.z]);
+	c.fillStyle = '#14221f';
+	c.fillRect(x-6*k, y-6*k, 12*k, 12*k);
 	c.fillStyle = '#ffad44';
-	c.fillRect(x-4*k, y-4*k, 8*k, 8*k);
-	canvas.setAttribute('aria-label', 'Course map. The orange square marks the start.');
+	c.fillRect(x-4.5*k, y-4.5*k, 9*k, 9*k);
+	canvas.setAttribute('aria-label', 'Map of the circuit over its landscape. The orange square marks the start.');
 }
 
 export function activate({module,session,canvas,signal})
@@ -174,7 +194,7 @@ export function activate({module,session,canvas,signal})
 
 	// The circuit a challenge is recorded on: its relief and route, what it is, and the choices.
 	const [circuitZone, circuitStatus] = zone('circuit', '');
-	const course = el('div'), preview = el('canvas'), landThumb = el('canvas'), facts = el('div');
+	const course = el('div'), preview = el('canvas'), facts = el('div');
 	const courseName = el('strong'), chips = el('div');
 
 	course.className = 'terrain-race-course';
@@ -184,11 +204,8 @@ export function activate({module,session,canvas,signal})
 
 	const thumbnails = el('div');
 	thumbnails.className = 'terrain-race-preview';
-	thumbnails.append(landThumb, preview);
+	thumbnails.append(preview);
 	course.append(thumbnails, facts);
-	landThumb.setAttribute('aria-label', 'Landscape relief and water');
-	preview.width = 420;
-	preview.height = 150;
 
 	const picks = el('div'), source = el('select'), lapsPick = el('select');
 	picks.className = 'terrain-race-picks';
@@ -211,15 +228,11 @@ export function activate({module,session,canvas,signal})
 	const [ghostZone, ghostStatus] = zone('ghosts', '');
 
 	const ghostPart = el('div'), list = el('select'), ghostCourse = el('div');
-	const ghostChart = el('canvas'), ghostFacts = el('p'), ghostThumb = el('canvas');
+	const ghostChart = el('canvas'), ghostFacts = el('p');
 
 	ghostPart.className = 'terrain-race-ghost';
 	ghostCourse.className = 'terrain-race-preview';
-	ghostCourse.append(ghostThumb, ghostChart);
-	ghostThumb.setAttribute('aria-label', 'Landscape relief and water');
-	ghostThumb.width = ghostThumb.height = landThumb.width = landThumb.height = 128;
-	ghostChart.width = 420;
-	ghostChart.height = 150;
+	ghostCourse.append(ghostChart);
 	ghostCourse.hidden = true;
 	ghostFacts.className = 'terrain-race-facts';
 
@@ -240,12 +253,7 @@ export function activate({module,session,canvas,signal})
 	.terrain-race-card>[data-zone][hidden]{display:none!important}
 	.terrain-race-status{color:var(--ui-muted,#a9b5ad);font-size:.9rem}.terrain-race-status:empty{display:none}
 	.terrain-race-course{display:flex;flex-direction:column;gap:.55rem}
-	.terrain-race-preview{display:flex;align-items:stretch;gap:.5rem}
-	.terrain-race-preview canvas{display:block;border-radius:8px;background:#192a2e;height:auto;min-width:0}
-	.terrain-race-preview canvas:last-child{flex:1;height:150px;object-fit:contain}
-	.terrain-race-preview canvas:first-child:not(:last-child){flex:none;width:150px;height:150px;object-fit:cover}
-	@media(max-width:480px){.terrain-race-preview canvas{height:110px!important}
-	.terrain-race-preview canvas:first-child:not(:last-child){width:110px}}
+	.terrain-race-preview canvas{display:block;width:100%;height:auto;aspect-ratio:2;border-radius:8px;background:#192a2e}
 	.terrain-race-preview canvas.is-loading{background:linear-gradient(110deg,#192a2e 30%,#22383d 50%,#192a2e 70%) 0 0/200% 100%;
 	animation:terrain-race-shimmer 1.4s linear infinite}
 	@keyframes terrain-race-shimmer{to{background-position:-200% 0}}
@@ -502,7 +510,7 @@ export function activate({module,session,canvas,signal})
 	storedDrop(key => !key.startsWith('terrain.live.v1/') && (!key.startsWith(STORE) || storedFresh(key)));
 
 
-	const thumbnailsByRecipe = new Map();
+	const landByCircuit = new Map();
 
 	/**
 	 * Show a course in the card: its relief, its route, its name and what kind of race it is.
@@ -511,8 +519,7 @@ export function activate({module,session,canvas,signal})
 	 */
 	function showCourse(s, name = null)
 	{
-		fit(preview, 150);
-		chart(preview, s);
+		mapCourse(preview, s);
 
 		const [land, ...parts] = descriptor(s).split(' · ');
 
@@ -521,46 +528,57 @@ export function activate({module,session,canvas,signal})
 		courseName.textContent = name ?? titled(land);
 		chips.replaceChildren(...parts.map(chip));
 
-		relief(landThumb, s);
 	}
 
 	/**
-	 * Draw a course's landscape, its relief and water seen from above, beside its route. The game surveys each
-	 * landscape once; later previews of it draw at once.
+	 * Show a circuit on its map at once, then again over the land under it once the game has surveyed that. Each
+	 * circuit's land is surveyed once; later previews of it draw at once.
 	 * @param {HTMLCanvasElement} canvas Where to draw it.
 	 * @param {object} s The race.
 	 */
-	function relief(canvas, s)
+	function mapCourse(canvas, s)
 	{
-		const key = JSON.stringify([s.world.landscape.recipe,s.world.settings.waterLevel]);
+		const view = framing(s);
+		const key = JSON.stringify([s.world.landscape.recipe,s.world.settings.waterLevel,view]);
+
+		fit(canvas);
+		chart(canvas, s);
 		canvas.dataset.shows = key;
 		canvas.classList.add('is-loading');
-		let pending = thumbnailsByRecipe.get(key);
+
+		let pending = landByCircuit.get(key);
 
 		if(!pending)
 		{
-			if(thumbnailsByRecipe.size >= 16) thumbnailsByRecipe.delete(thumbnailsByRecipe.keys().next().value);
+			if(landByCircuit.size >= 16) landByCircuit.delete(landByCircuit.keys().next().value);
 
-			pending = rpc('preview', {spec: s});
-			thumbnailsByRecipe.set(key, pending);
+			pending = rpc('preview', {spec: s,window: view}).then(({width,height,rgb}) => {
+				const pixels = atob(rgb), land = document.createElement('canvas');
+				land.width = width;
+				land.height = height;
+
+				const ctx = land.getContext('2d'), data = ctx.createImageData(width, height);
+
+				for(let i = 0; i<width*height; i++)
+				{
+					for(let c = 0; c<3; c++) data.data[4*i+c] = pixels.charCodeAt(3*i+c);
+					data.data[4*i+3] = 255;
+				}
+
+				ctx.putImageData(data, 0, 0);
+
+				return land;
+			});
+
+			landByCircuit.set(key, pending);
 		}
 
-		void pending.then(({size,rgb}) => {
+		void pending.then(land => {
 			if(canvas.dataset.shows !== key || disposed) return;
 
-			const pixels = atob(rgb);
-			canvas.width = canvas.height = size;
-			const ctx = canvas.getContext('2d'), data = ctx.createImageData(size, size);
-
-			for(let i = 0; i<size*size; i++)
-			{
-				for(let c = 0; c<3; c++) data.data[4*i+c] = pixels.charCodeAt(3*i+c);
-				data.data[4*i+3] = 255;
-			}
-
-			ctx.putImageData(data, 0, 0);
+			chart(canvas, s, land);
 			canvas.classList.remove('is-loading');
-		}).catch(() => thumbnailsByRecipe.delete(key));
+		}).catch(() => landByCircuit.delete(key));
 	}
 
 	function stopClocks() { clearTimeout(startTimer); countdownAt = lastBeat = null; }
@@ -1031,9 +1049,7 @@ export function activate({module,session,canvas,signal})
 
 		selection = {item,spec: bundle.spec,run: bundle.run,verified: null,lane: bundle.run?.lane ?? null};
 		ghostCourse.hidden = false;
-		fit(ghostChart, 150);
-		relief(ghostThumb, bundle.spec);
-		chart(ghostChart, bundle.spec);
+		mapCourse(ghostChart, bundle.spec);
 		const [land, ...about] = descriptor(bundle.spec).split(' · ');
 
 		ghostFacts.textContent = 'Driven by ' + who(item.sender) + ' in ' + format(item.content.ticks) + ' · '

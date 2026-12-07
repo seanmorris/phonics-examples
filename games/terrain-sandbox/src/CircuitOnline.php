@@ -174,7 +174,7 @@ final class CircuitOnline
 					'start' => $this->start(),
 					'leave' => $this->leave(),
 					'verify' => $this->verify($id,$command),
-					'preview' => $this->preview($id,$command['spec']),
+					'preview' => $this->preview($id,$command['spec'],is_array($command['window'] ?? null) ? $command['window'] : []),
 					default => throw new \InvalidArgumentException('Unexpected race command.')
 				};
 				if(!in_array($command['type'],['verify','preview'],true)) ($this->reply)($id,json_encode(['value'=>$result],JSON_THROW_ON_ERROR));
@@ -312,12 +312,11 @@ final class CircuitOnline
 		return true;
 	}
 
-	private function preview(int $id,array $spec): void
+	/** Survey the land under a race's circuit, in the window the page frames the circuit in. */
+	private function preview(int $id,array $spec,array $window): void
 	{
 		$world = CircuitTrial::document($spec);
-		// Shown about 150 CSS pixels wide beside the route map; 128 cells keep it sharp without a long survey.
-		$survey = new \TerrainPhonics\LandformPreview($world['landscape']['recipe'],(float)$world['settings']['waterLevel'],128);
-		$this->jobs[] = [$id,$survey->survey()];
+		$this->jobs[] = [$id,CircuitRelief::survey($world['landscape']['recipe'],(float)$world['settings']['waterLevel'],$window)];
 	}
 
 	private function verify(int $id,array $command): void
