@@ -47,7 +47,7 @@ Open **Landscape Lab → Play → Rally**. For a short first drive, select **Gen
 
 Click an empty square to add a landscape, or select a tile to change its landscape, seed, or orientation. Tiles must share an edge. Drag **S** and **F** to place the start and finish. Choose **Add via point** and click a pass, valley, or other place you want the road to visit. The **Split spacing** field controls how far apart the timed gates are along the finished road.
 
-Cross the start to begin timing, pass the splits in order, and cross the separate finish. **Drive from start** restarts the stage. **Watch CPU** hands the car to the exhibition driver. **Save stage** stores the tiles and route points, and **Load stage** rebuilds the road from them. The Lab’s full sandbox save also preserves the graded pavement and gates.
+Cross the start to begin timing, pass the splits in order, and cross the separate finish. If you leave the road, click the right stick or press **K** to rejoin the nearest safe pavement on your current leg, at least 33 feet before the next gate. **Drive from start** restarts the stage. **Watch CPU** hands the car to the exhibition driver. **Save stage** stores the tiles and route points, and **Load stage** rebuilds the road from them. The Lab’s full sandbox save also preserves the graded pavement and gates.
 
 ## Sculpt and paint
 

@@ -3732,11 +3732,11 @@ final class Session
 	{
 		$water = $this->water->level();
 		$site = null;
-		if($this->offroad) $site=$this->offroad->recovery($this->car,$this->landscape,$this->race,$water);
+		if($this->offroad) $site=$this->offroad->recovery($this->car,$this->landscape,$this->race,$water,$flooded);
 		elseif($this->race->state === 'running' || ($gateFallback && ($this->duel || $this->driver)))
 			$site = RoadRecovery::site($this->car,$this->landscape,$water,$this->course,$this->race,$this->circuit,$flooded,$gateFallback);
 		elseif(!$flooded && isset($this->landscape->recipe()['join']))
-			$site = RoadRecovery::journeySite($this->car,$this->landscape,$water,$this->course->posts());
+			$site = RoadRecovery::nearestPavement($this->car,$this->landscape,$water,$this->course->posts());
 		elseif($flooded)
 			$site = $this->car->shoreSite($this->landscape,$water,$this->course->posts());
 		if($site === null) return false;

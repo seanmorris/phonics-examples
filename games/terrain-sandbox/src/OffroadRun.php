@@ -180,8 +180,31 @@ final class OffroadRun
 		return $sites;
 	}
 
-	public function recovery(Car $car, Landscape $land, Race $race, float $water): ?array
+	public function recovery(Car $car, Landscape $land, Race $race, float $water, bool $flooded = false): ?array
 	{
+		if($this->rally) {
+			if($race->state !== 'running')
+				return RoadRecovery::nearestPavement($car,$land,$water,$this->course->posts(),$flooded);
+
+			$site = RoadRecovery::site($car,$land,$water,$this->course,$race,null,$flooded);
+			if($site !== null && $this->driving) {
+				// Resume pursuit at the recovered station, even when the old target is behind the car.
+				$this->leg = $race->nextGate($this->course)['id'];
+				$end = $this->index[$this->leg];
+				$first = $this->index[$race->previousGate($this->course)['id']];
+				$nearest = INF;
+				for($i = $first; $i <= $end; $i++) {
+					[$x,$z] = $this->data['line'][$i];
+					$distance = ($site[0]-$x)**2 + ($site[1]-$z)**2;
+					if($distance < $nearest) {
+						$nearest = $distance;
+						$this->cursor = min($i+1,$end);
+					}
+				}
+			}
+			return $site;
+		}
+
 		$gate = $race->previousGate($this->course) ?? $this->course->start();
 		$n = $this->index[$gate['id']];
 		$line = $this->data['line'];

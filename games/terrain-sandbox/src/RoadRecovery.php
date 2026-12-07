@@ -111,14 +111,14 @@ final class RoadRecovery
 		return null;
 	}
 
-	/** Journey splines run toward their destination. Search their separate sections by distance
+	/** Open rally and journey roads run toward their destination. Search their sections by distance
 	 * so a click beside a fork can use either branch without scanning the whole highway first. */
-	public static function journeySite(Car $car, Landscape $land, float $water, array $posts): ?array
+	public static function nearestPavement(Car $car, Landscape $land, float $water, array $posts, bool $flooded = false): ?array
 	{
 		$pose = $car->state();
 		$x = $pose['x']; $z = $pose['z'];
 		$wreck = in_array($pose['motion'], ['tumbling','overturned'], true);
-		if((!$wreck && Car::onPavement($land,$x,$z)) || $land->bounds()['maxY'] <= $water) return null;
+		if((!$flooded && !$wreck && Car::onPavement($land,$x,$z)) || $land->bounds()['maxY'] <= $water) return null;
 
 		$half = $land->recipe()['worldSize']/2;
 		$roads = $land->roads();
