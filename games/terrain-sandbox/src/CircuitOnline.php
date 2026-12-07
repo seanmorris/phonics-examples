@@ -315,7 +315,8 @@ final class CircuitOnline
 	private function preview(int $id,array $spec): void
 	{
 		$world = CircuitTrial::document($spec);
-		$survey = new \TerrainPhonics\LandformPreview($world['landscape']['recipe'],(float)$world['settings']['waterLevel'],32);
+		// Shown about 150 CSS pixels wide beside the route map; 128 cells keep it sharp without a long survey.
+		$survey = new \TerrainPhonics\LandformPreview($world['landscape']['recipe'],(float)$world['settings']['waterLevel'],128);
 		$this->jobs[] = [$id,$survey->survey()];
 	}
 

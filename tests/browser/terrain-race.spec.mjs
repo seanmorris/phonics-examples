@@ -20,7 +20,7 @@ test('Multiplayer in the front menu opens Matrix sign-in for a new driver', asyn
 	expect(errors).toEqual([]);
 });
 
-// A live race's news shows in the lobby. A solo or ghost drive's shows in the Solo & ghost races dialog.
+// A live race's news shows in the lobby. A recorded or ghost drive's shows in the dialog it was started from.
 const notice=p=>p.locator('p[data-race-status]');
 const drive=p=>p.locator('p[data-drive-status]');
 // Who drove the chosen ghost and in what time, shown as soon as it is chosen.
@@ -75,14 +75,14 @@ test('durable ghost, verified successor, live race, spectator, recovery and rema
 	const {file,player,close}=await raceRoom(browser,baseURL,info);
 	try {
 		const author=await player('pilot');
-		await click(author,'Solo & ghosts');
+		await click(author,'Record a challenge');
 		await author.locator('.terrain-race-card input[type=file]').setInputFiles(file);
 		await click(author,'Post my ghost');
 		await expect(author.locator('.terrain-race-ghost select option:not([disabled])')).toHaveCount(1);
 		await author.context().close();
 
 		const challenger=await player('racer');
-		await click(challenger,'Solo & ghosts');
+		await click(challenger,'Race a ghost');
 		await expect(ghostFacts(challenger)).toContainText('Driven by pilot',{timeout:90000});
 		await click(challenger,'Race ghost');
 		await start(challenger);
@@ -92,7 +92,7 @@ test('durable ghost, verified successor, live race, spectator, recovery and rema
 		await challenger.evaluate(()=>document.querySelector('canvas').terrainSandboxDebug.keys({}));
 		await click(challenger,'Post my ghost');
 		await expect(challenger.locator('.terrain-race-ghost select option:not([disabled])')).toHaveCount(2);
-		await click(challenger,'Close Solo & ghost races');
+		await click(challenger,'Close Race a ghost');
 
 		const host=await player('leader');
 		await expect(ghostFacts(host)).toContainText('Driven by racer',{timeout:90000});

@@ -1,6 +1,6 @@
 # Race another driver
 
-Choose **Online racing** under **Play → Race**, on the pause menu's **Race** page, or **Multiplayer** on the front menu, and sign in with Matrix. The lobby holds live races and the chat. **Solo & ghosts**, beside **Start a race**, opens **Solo & ghost races** in a dialog with three parts: your last drive, **Record a challenge**, and **Race a ghost**. The dialog closes when a drive starts and comes back with its result.
+Choose **Online racing** under **Play → Race**, on the pause menu's **Race** page, or **Multiplayer** on the front menu, and sign in with Matrix. The lobby holds live races and the chat. Beside **Start a race**, **Record a challenge** and **Race a ghost** each open a dialog of their own. A dialog closes when its drive starts and comes back with how the drive went.
 
 ## Race live
 
@@ -24,7 +24,7 @@ In a match the next race loads by itself once both results are checked. The bar 
 
 ## Leave a ghost for later
 
-**Record a challenge** shows the circuit before you start: its relief, its route, and chips for its laps, length, sun and weather. **Circuit** offers the circuit you have open or any of the game's own. **Laps** keeps the circuit's own, or sets 1, 2, 3, 5 or 10; an endless circuit has no laps of its own and starts at 3. With no circuit open, the game's own are offered. Choose **Record a challenge** and finish the course. **Save recorded run** downloads the course and driving inputs together. **Post my ghost** publishes them to the room. Once the upload finishes, the author can close the game.
+**Record a challenge** shows the circuit before you start: its relief, its route, and chips for its laps, length, sun and weather. **Circuit** offers the circuit you have open or any of the game's own. **Laps** keeps the circuit's own, or sets 1, 2, 3, 5 or 10; an endless circuit has no laps of its own and starts at 3. With no circuit open, the game's own are offered. Choose **Start recording** and finish the course. **Save recorded run** downloads the course and driving inputs together. **Post my ghost** publishes them to the room. Once the upload finishes, the author can close the game.
 
 **Race a ghost** lists the room's ghosts by circuit, time and driver. Choosing one shows its route and who drove it. **Race ghost** replays the recorded drive through the car physics and then puts both cars on the grid, yours in the lane beside the ghost's. **Copy link** copies a link that opens this ghost. The clock shows how your checkpoint times compare. A faster finish unlocks **Post my ghost**. Each reply keeps a link to the run it beat. Drivers who beat the same record can both publish. If the homeserver removes the uploaded media, **Restore missing media** accepts an exact saved copy.
 

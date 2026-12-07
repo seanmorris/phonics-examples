@@ -39,7 +39,7 @@ function fit(canvas, height)
 	const scale = Math.min(2, globalThis.devicePixelRatio || 1);
 
 	canvas.width = Math.round(width * scale);
-	canvas.height = Math.round(height * scale);
+	canvas.height = Math.round((canvas.clientHeight || height) * scale);
 }
 
 function chart(canvas, spec)
@@ -105,23 +105,40 @@ export function activate({module,session,canvas,signal})
 	const {frame} = module.terrainRaceHost;
 	overlay.setGameSurface(frame);
 
-	// The solo and ghost races: a card in the lobby's own style, under its section for live races. It has three
-	// parts, each with its own line for what happens: the drive just finished, the circuit to record a challenge
-	// on, and the ghosts other drivers have posted.
-	// Solo and ghost races open in a dialog of their own from the lobby, so the lobby keeps its room for live races
-	// and the chat. The dialog is styled as the lobby's other dialogs are.
-	const dialog = el('dialog'), dialogHead = el('header'), dialogTitle = el('h2', 'Solo & ghost races');
-	const dialogClose = el('button', '×'), card = el('div');
+	// Each part of the dialogs below has its own line for what happens: the drive just finished, the circuit to
+	// record a challenge on, and the ghosts other drivers have posted.
 
-	dialog.className = 'phonics-modal phonics-ui terrain-race-dialog';
-	dialog.setAttribute('aria-labelledby', 'terrain-race-dialog-title');
-	dialogTitle.id = 'terrain-race-dialog-title';
-	dialogClose.type = 'button';
-	dialogClose.className = 'is-quiet is-icon';
-	dialogClose.setAttribute('aria-label', 'Close Solo & ghost races');
-	dialogHead.append(dialogTitle, dialogClose);
-	card.className = 'terrain-race-card';
-	dialog.append(dialogHead, card);
+	/**
+	 * Recording a challenge and racing a ghost each open in a dialog of their own from the lobby, so the lobby keeps
+	 * its room for live races and the chat. The dialogs are styled as the lobby's other dialogs are.
+	 * @param {string} id Names the dialog.
+	 * @param {string} title Its heading, which its button in the lobby also reads.
+	 * @param {string} about A line under the heading on what it is for.
+	 */
+	const makeDialog = (id, title, about) => {
+		const dialog = el('dialog'), head = el('header'), heading = el('h2', title), close = el('button', '×');
+		const body = el('div');
+
+		dialog.className = 'phonics-modal phonics-ui terrain-race-dialog';
+		dialog.setAttribute('aria-labelledby', 'terrain-race-' + id + '-title');
+		heading.id = 'terrain-race-' + id + '-title';
+
+		close.type = 'button';
+		close.className = 'is-quiet is-icon';
+		close.setAttribute('aria-label', 'Close ' + title);
+		close.addEventListener('click', () => dialog.close(), {signal});
+		head.append(heading, close);
+		body.className = 'terrain-race-card';
+		body.append(el('p', about));
+		dialog.append(head, body);
+
+		return {dialog, body};
+	};
+
+	const recordAbout = 'Drive a circuit against the clock, then post your drive as a ghost for other drivers to chase.';
+	const ghostAbout = 'Race a drive another driver posted. Beat it and your drive takes its place as the one to chase.';
+	const recording = makeDialog('record', 'Record a challenge', recordAbout);
+	const racing = makeDialog('ghost', 'Race a ghost', ghostAbout);
 
 	const zone = (name, heading) => {
 		const part = el('div'), status = el('p');
@@ -152,7 +169,7 @@ export function activate({module,session,canvas,signal})
 	liveCard.insertBefore(results, notice.nextSibling);
 
 	// The circuit a challenge is recorded on: its relief and route, what it is, and the choices.
-	const [circuitZone, circuitStatus] = zone('circuit', 'Record a challenge');
+	const [circuitZone, circuitStatus] = zone('circuit', '');
 	const course = el('div'), preview = el('canvas'), landThumb = el('canvas'), facts = el('div');
 	const courseName = el('strong'), chips = el('div');
 
@@ -165,10 +182,9 @@ export function activate({module,session,canvas,signal})
 	thumbnails.className = 'terrain-race-preview';
 	thumbnails.append(landThumb, preview);
 	course.append(thumbnails, facts);
-	landThumb.hidden = true;
 	landThumb.setAttribute('aria-label', 'Landscape relief and water');
 	preview.width = 420;
-	preview.height = 130;
+	preview.height = 150;
 
 	const picks = el('div'), source = el('select'), lapsPick = el('select');
 	picks.className = 'terrain-race-picks';
@@ -188,16 +204,18 @@ export function activate({module,session,canvas,signal})
 	circuitZone.insertBefore(actions, circuitStatus);
 
 	// The ghosts in the room: the list, the chosen ghost's route and who drove it, and what can be done with it.
-	const [ghostZone, ghostStatus] = zone('ghosts', 'Race a ghost');
+	const [ghostZone, ghostStatus] = zone('ghosts', '');
 
 	const ghostPart = el('div'), list = el('select'), ghostCourse = el('div');
-	const ghostChart = el('canvas'), ghostFacts = el('p');
+	const ghostChart = el('canvas'), ghostFacts = el('p'), ghostThumb = el('canvas');
 
 	ghostPart.className = 'terrain-race-ghost';
 	ghostCourse.className = 'terrain-race-preview';
-	ghostCourse.append(ghostChart);
+	ghostCourse.append(ghostThumb, ghostChart);
+	ghostThumb.setAttribute('aria-label', 'Landscape relief and water');
+	ghostThumb.width = ghostThumb.height = landThumb.width = landThumb.height = 128;
 	ghostChart.width = 420;
-	ghostChart.height = 110;
+	ghostChart.height = 150;
 	ghostCourse.hidden = true;
 	ghostFacts.className = 'terrain-race-facts';
 
@@ -214,14 +232,20 @@ export function activate({module,session,canvas,signal})
 	.terrain-race-live{margin:.5rem 0}.terrain-race-live[hidden]{display:none!important}
 	.terrain-race-live .terrain-race-status{color:var(--ui-text,#f2efe6);font-size:1rem}
 	.terrain-race-card>[data-zone]{display:flex;flex-direction:column;gap:.6rem}
-	.terrain-race-card>[data-zone]+[data-zone]{border-top:1px solid var(--ui-line,#3a4a44);padding-top:1rem}
+	.terrain-race-card>[data-zone]:not([hidden])~[data-zone]{border-top:1px solid var(--ui-line,#3a4a44);padding-top:1rem}
 	.terrain-race-card>[data-zone][hidden]{display:none!important}
 	.terrain-race-status{color:var(--ui-muted,#a9b5ad);font-size:.9rem}.terrain-race-status:empty{display:none}
 	.terrain-race-course{display:flex;flex-direction:column;gap:.55rem}
 	.terrain-race-preview{display:flex;align-items:stretch;gap:.5rem}
 	.terrain-race-preview canvas{display:block;border-radius:8px;background:#192a2e;height:auto;min-width:0}
-	.terrain-race-preview canvas:last-child{flex:1;max-height:130px;object-fit:contain}
-	.terrain-race-preview canvas:first-child:not(:last-child){width:28%;max-width:120px;aspect-ratio:1;object-fit:cover}
+	.terrain-race-preview canvas:last-child{flex:1;height:150px;object-fit:contain}
+	.terrain-race-preview canvas:first-child:not(:last-child){flex:none;width:150px;height:150px;object-fit:cover}
+	@media(max-width:480px){.terrain-race-preview canvas{height:110px!important}
+	.terrain-race-preview canvas:first-child:not(:last-child){width:110px}}
+	.terrain-race-preview canvas.is-loading{background:linear-gradient(110deg,#192a2e 30%,#22383d 50%,#192a2e 70%) 0 0/200% 100%;
+	animation:terrain-race-shimmer 1.4s linear infinite}
+	@keyframes terrain-race-shimmer{to{background-position:-200% 0}}
+	@media(prefers-reduced-motion:reduce){.terrain-race-preview canvas.is-loading{animation:none}}
 	.terrain-race-facts strong{display:block;margin-bottom:.3rem}
 	p.terrain-race-facts{color:var(--ui-muted,#a9b5ad);font-size:.9rem}p.terrain-race-facts:empty{display:none}
 	.terrain-race-picks{display:grid;grid-template-columns:minmax(0,1fr) 7.5rem;gap:.5rem}
@@ -236,32 +260,46 @@ export function activate({module,session,canvas,signal})
 	`
 	);
 
-	const intro = el('p', 'Race the clock on a circuit, then post your drive as a ghost for other drivers to chase.');
-	card.append(intro, resultsZone, circuitZone, ghostZone);
+	recording.body.append(resultsZone, circuitZone);
+	racing.body.append(ghostZone);
 	resultsZone.hidden = true;
 	liveCard.hidden = true;
-	overlay.root.append(style, dialog);
+	overlay.root.append(style, recording.dialog, racing.dialog);
 	(overlay.tableList?.closest('section') ?? overlay.waitingCard).after(liveCard);
 
-	// The lobby's races section gains a button for the dialog, beside Start a race.
-	const soloButton = el('button', 'Solo & ghosts'), raceButtons = el('div');
-	soloButton.type = 'button';
+	// The lobby's races section gains a button for each dialog, beside Start a race.
+	const recordButton = el('button', 'Record a challenge'), ghostButton = el('button', 'Race a ghost');
+	const raceButtons = el('div');
+
+	recordButton.type = ghostButton.type = 'button';
 	raceButtons.className = 'phonics-ui-row';
 	overlay.openButton?.replaceWith(raceButtons);
-	raceButtons.append(soloButton);
+	raceButtons.append(recordButton, ghostButton);
 
 	if(overlay.openButton) raceButtons.append(overlay.openButton);
 
-	/** Open the dialog over the lobby. Its button also loads the open circuit afresh. */
-	function openSolo()
+	/** Which dialog a drive came from, which shows how it went: 'record' or 'ghost'. */
+	let driveHome = 'record';
+
+	/**
+	 * Open one of the dialogs over the lobby. The drive's part goes to the dialog that a drive came from.
+	 * @param {string} which 'record' or 'ghost'.
+	 */
+	function openSolo(which = driveHome)
 	{
+		const {dialog, body} = which === 'ghost' ? racing : recording;
+
+		if(which === driveHome) body.firstChild.after(resultsZone);
+
+		for(const other of [recording, racing]) if(other.dialog !== dialog && other.dialog.open) other.dialog.close();
+
 		if(!dialog.open) dialog.showModal();
 	}
 
-	const closeSolo = () => { if(dialog.open) dialog.close(); };
+	const closeSolo = () => { for(const {dialog} of [recording, racing]) if(dialog.open) dialog.close(); };
 
-	soloButton.addEventListener('click', () => { openSolo(); void freshChallenge(); }, {signal});
-	dialogClose.addEventListener('click', closeSolo, {signal});
+	recordButton.addEventListener('click', () => { openSolo('record'); void freshChallenge(); }, {signal});
+	ghostButton.addEventListener('click', () => openSolo('ghost'), {signal});
 
 	const bar = el('div'), clock = el('span');
 	bar.className = 'terrain-race-bar';
@@ -460,7 +498,6 @@ export function activate({module,session,canvas,signal})
 	storedDrop(key => !key.startsWith('terrain.live.v1/') && (!key.startsWith(STORE) || storedFresh(key)));
 
 
-	let shownCourse = null;
 	const thumbnailsByRecipe = new Map();
 
 	/**
@@ -470,7 +507,7 @@ export function activate({module,session,canvas,signal})
 	 */
 	function showCourse(s, name = null)
 	{
-		fit(preview, 130);
+		fit(preview, 150);
 		chart(preview, s);
 
 		const [land, ...parts] = descriptor(s).split(' · ');
@@ -480,9 +517,20 @@ export function activate({module,session,canvas,signal})
 		courseName.textContent = name ?? titled(land);
 		chips.replaceChildren(...parts.map(chip));
 
+		relief(landThumb, s);
+	}
+
+	/**
+	 * Draw a course's landscape, its relief and water seen from above, beside its route. The game surveys each
+	 * landscape once; later previews of it draw at once.
+	 * @param {HTMLCanvasElement} canvas Where to draw it.
+	 * @param {object} s The race.
+	 */
+	function relief(canvas, s)
+	{
 		const key = JSON.stringify([s.world.landscape.recipe,s.world.settings.waterLevel]);
-		shownCourse = key;
-		landThumb.hidden = true;
+		canvas.dataset.shows = key;
+		canvas.classList.add('is-loading');
 		let pending = thumbnailsByRecipe.get(key);
 
 		if(!pending)
@@ -494,11 +542,11 @@ export function activate({module,session,canvas,signal})
 		}
 
 		void pending.then(({size,rgb}) => {
-			if(shownCourse !== key || disposed) return;
+			if(canvas.dataset.shows !== key || disposed) return;
 
 			const pixels = atob(rgb);
-			landThumb.width = landThumb.height = size;
-			const ctx = landThumb.getContext('2d'), data = ctx.createImageData(size, size);
+			canvas.width = canvas.height = size;
+			const ctx = canvas.getContext('2d'), data = ctx.createImageData(size, size);
 
 			for(let i = 0; i<size*size; i++)
 			{
@@ -507,7 +555,7 @@ export function activate({module,session,canvas,signal})
 			}
 
 			ctx.putImageData(data, 0, 0);
-			landThumb.hidden = false;
+			canvas.classList.remove('is-loading');
 		}).catch(() => thumbnailsByRecipe.delete(key));
 	}
 
@@ -667,6 +715,7 @@ export function activate({module,session,canvas,signal})
 	{
 		driveResults.replaceChildren();
 		say(driveStatus, '');
+		driveHome = source ? 'ghost' : 'record';
 		announce('Preparing starting grid…');
 
 		spec = s;
@@ -853,7 +902,7 @@ export function activate({module,session,canvas,signal})
 	source.addEventListener('change', () => { fillLaps(); void loadChallenge(); }, {signal});
 	lapsPick.addEventListener('change', () => void loadChallenge(), {signal});
 
-	const record = button(actions, 'Record a challenge', async() => {
+	const record = button(actions, 'Start recording', async() => {
 		if(source.value === OPEN) await loadChallenge();
 
 		if(!challenge) throw new Error(circuitStatus.textContent || 'Choose a circuit first.');
@@ -978,7 +1027,8 @@ export function activate({module,session,canvas,signal})
 
 		selection = {item,spec: bundle.spec,run: bundle.run,verified: null,lane: bundle.run?.lane ?? null};
 		ghostCourse.hidden = false;
-		fit(ghostChart, 110);
+		fit(ghostChart, 150);
+		relief(ghostThumb, bundle.spec);
 		chart(ghostChart, bundle.spec);
 		const [land, ...about] = descriptor(bundle.spec).split(' · ');
 
@@ -1017,7 +1067,7 @@ export function activate({module,session,canvas,signal})
 	function syncGhost()
 	{
 		const connected = lobby.protocol.snapshot().connected;
-		soloButton.hidden = !connected;
+		recordButton.hidden = ghostButton.hidden = !connected;
 		raceGhost.disabled = copyLink.disabled = !list.value;
 
 		if(!selection)
@@ -1078,12 +1128,18 @@ export function activate({module,session,canvas,signal})
 	file.type = 'file';
 	file.accept = 'application/json,.json';
 	file.hidden = true;
-	card.append(file);
+	recording.body.append(file);
 	button(actions, 'Open saved run', () => {repairing = null;file.click();}, 'quiet');
 
 	file.addEventListener('change', async() => {
 		// A saved run is checked and shown as a drive. Restoring a ghost's media belongs with the ghosts.
 		zoneStatus = repairing ? ghostStatus : driveStatus;
+
+		if(!repairing)
+		{
+			driveHome = 'record';
+			openSolo('record');
+		}
 
 		try
 		{
@@ -2073,7 +2129,7 @@ export function activate({module,session,canvas,signal})
 		lobbyOpened = true;
 		padTimer ??= setInterval(padFocus, 100);
 
-		// The card's own races need no sign-in, so its circuit loads either way.
+		// The record dialog's circuit loads either way, ready for when the player signs in.
 		void freshChallenge();
 
 		try
@@ -2161,7 +2217,12 @@ export function activate({module,session,canvas,signal})
 		clearTimeout(liveState?.disconnectTimer);
 		retryFinish.hidden = true;
 		live?.close();
-		card.remove();
+
+		recording.dialog.remove();
+		racing.dialog.remove();
+		liveCard.remove();
+		style.remove();
+		raceButtons.replaceWith(...[overlay.openButton].filter(Boolean));
 		bar.remove();
 
 		for(const req of pending.values()) req.reject(new Error('The game closed.'));
