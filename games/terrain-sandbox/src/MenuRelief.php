@@ -27,9 +27,10 @@ final class MenuRelief
 	private const GROUND = 0, EDGE = 10, ROAD = 11;
 	private \Generator $work;
 	private bool $finished = false;
+	private ?MenuJourney $journey = null;
 
 	/**
-	 * @param array $picture What to draw, as MenuLevels::picture() gives it: the landscape's 'recipe', its 'water'
+	 * @param array $picture What to draw, from MenuLevels::describe(): the journey plan, or the landscape's 'recipe', its 'water'
 	 *        level in meters, the block's 'center' as world X and Z and its 'half' width in meters, the 'road' as a
 	 *        closed centerline of world X and Z points or an empty list, and the 'look' that colors the ground.
 	 */
@@ -79,11 +80,18 @@ final class MenuRelief
 	/** Sample each stage in turn and hand over its block. */
 	private function build(): \Generator
 	{
-		$recipe = $this->picture['recipe'];
-		$field = isset($recipe['join']) ? new JoinedTerrain($recipe) : new Recipe($recipe);
-		[$cx, $cz] = $this->picture['center'];
-		$half = (float)$this->picture['half'];
-		$water = (float)$this->picture['water'];
+		if(isset($this->picture['journey'])) {
+			$field = $this->journey = new MenuJourney($this->picture['journey']);
+			[$cx,$cz,$half,$water] = [0.,$field->middle,$field->half,0.];
+			$paths = yield from $field->roads();
+		} else {
+			$recipe = $this->picture['recipe'];
+			$field = isset($recipe['join']) ? new JoinedTerrain($recipe) : new Recipe($recipe);
+			[$cx,$cz] = $this->picture['center'];
+			$half = (float)$this->picture['half'];
+			$water = (float)$this->picture['water'];
+			$paths = [$this->picture['road']];
+		}
 		$n = self::GRID;
 		$heights = array_fill(0, $n * $n, 0.);
 		$count = 0;
@@ -109,7 +117,7 @@ final class MenuRelief
 			if($stride === 1) $stage = $heights;
 			else for($j = 0; $j < $n; $j += $stride) for($i = 0; $i < $n; $i += $stride) $stage[] = $heights[$j * $n + $i];
 
-			yield yield from $this->assemble($stage, $samples);
+			yield yield from $this->assemble($stage, $samples, $cx, $cz, $half, $paths);
 		}
 	}
 
@@ -118,16 +126,14 @@ final class MenuRelief
 	 * @param list<float> $heights Heights in meters, $n to a row, already raised to the water where it covers the land.
 	 * @return \Generator Gives way between rows, and returns the baked mesh and its draw ranges.
 	 */
-	private function assemble(array $heights, int $n): \Generator
+	private function assemble(array $heights, int $n, float $cx, float $cz, float $half, array $paths): \Generator
 	{
-		$half = (float)$this->picture['half'];
 		[$low, $high] = [min($heights), max($heights)];
 		// A whole landscape is far wider than it is tall, so its relief is raised to read at the size of a menu panel.
 		$raise = max(1., min(8., .2 * $half / max(1., $high - $low)));
 		$scale = $raise / $half;
 		$cell = 2 / ($n - 1);
 		$top = max(.05, ($high - $low) * $scale);
-		[$cx, $cz] = $this->picture['center'];
 		// Meters between samples, for the true slope of the ground, which the layers' colors go by.
 		$spacing = $cell * $half;
 		$vertices = [];
@@ -147,7 +153,16 @@ final class MenuRelief
 				$length = sqrt($nx * $nx + $ny * $ny + $nz * $nz);
 				$y = ($meters - $low) * $scale;
 				$gx = ($r - $l) / ($spacing * ($i === 0 || $i === $n - 1 ? 1 : 2)); $gz = ($b - $t) / ($spacing * ($j === 0 || $j === $n - 1 ? 1 : 2));
-				$color = $this->ground($y / $top, $ny / $length, $meters, 1 - 1 / sqrt(1 + $gx * $gx + $gz * $gz), $cx + ($i * $cell - 1) * $half, $cz + ($j * $cell - 1) * $half);
+				$x = $cx + ($i * $cell - 1) * $half;
+				$z = $cz + ($j * $cell - 1) * $half;
+				$tile = $this->picture;
+				$altitude = $meters;
+				if($this->journey) {
+					[$id,$x,$z] = $this->journey->site($x,$z);
+					$tile = $this->journey->plan['nodes'][$id];
+					$altitude += $tile['water'];
+				}
+				$color = $this->ground($tile,$y / $top, $ny / $length, $altitude, 1 - 1 / sqrt(1 + $gx * $gx + $gz * $gz), $x, $z);
 				$row .= pack('g3s3v2C6', $i * $cell - 1, $y, $j * $cell - 1, (int)round(32767 * $nx / $length), (int)round(32767 * $ny / $length),
 					(int)round(32767 * $nz / $length), 0, 0, (int)round(255 * $color[0]), (int)round(255 * $color[1]), (int)round(255 * $color[2]), 255, 0, self::GROUND);
 			}
@@ -158,10 +173,19 @@ final class MenuRelief
 			yield null;
 		}
 
+		$occupied = [];
+		if($this->journey) {
+			for($j=0;$j<$n-1;$j++) {
+				for($i=0;$i<$n-1;$i++) $occupied[$j][$i]=$this->journey->contains(
+					$cx+(($i+.5)*$cell-1)*$half, $cz+(($j+.5)*$cell-1)*$half);
+				yield null;
+			}
+		}
 		for($j = 0; $j < $n - 1; $j++)
 		{
 			for($i = 0; $i < $n - 1; $i++)
 			{
+				if($occupied && !$occupied[$j][$i]) continue;
 				$a = $j * $n + $i;
 				array_push($indices, $a, $a + $n, $a + 1, $a + 1, $a + $n, $a + $n + 1);
 			}
@@ -191,50 +215,63 @@ final class MenuRelief
 				array_push($indices, $first, $first + 2, $first + 1, $first + 1, $first + 2, $first + 3);
 			}
 		};
-		$line = range(0, $n - 1);
-		$wall(array_map(static fn(int $i): array => $at($i, 0), $line), [0., 0., -1.]);
-		$wall(array_map(static fn(int $i): array => $at($i, $n - 1), $line), [0., 0., 1.]);
-		$wall(array_map(static fn(int $j): array => $at(0, $j), $line), [-1., 0., 0.]);
-		$wall(array_map(static fn(int $j): array => $at($n - 1, $j), $line), [1., 0., 0.]);
-		$ranges = ['terrain' => [0, count($indices)], 'top' => round(($high - $low) * $scale, 4)];
-		$road = $this->picture['road'] ?? [];
-
-		if(count($road) > 2)
-		{
-			[$cx, $cz] = $this->picture['center'];
-			$path = array_map(static fn(array $p): array => [($p[0] - $cx) / $half, ($p[1] - $cz) / $half], $road);
-			$ground = static function(float $x, float $z) use ($heights, $n, $cell, $low, $scale): float
-			{
-				$fi = min($n - 1.001, max(0., ($x + 1) / $cell)); $fj = min($n - 1.001, max(0., ($z + 1) / $cell));
-				$i = (int)$fi; $j = (int)$fj; $u = $fi - $i; $v = $fj - $j;
-
-				return ($heights[$j * $n + $i] * (1 - $u) * (1 - $v) + $heights[$j * $n + $i + 1] * $u * (1 - $v)
-					+ $heights[($j + 1) * $n + $i] * (1 - $u) * $v + $heights[($j + 1) * $n + $i + 1] * $u * $v - $low) * $scale;
-			};
-			$points = count($path);
-			$stations = [];
-			$length = 0.;
-
-			foreach($path as $k => $p)
-			{
-				$stations[] = $length;
-				$next = $path[($k + 1) % $points];
-				$length += hypot($next[0] - $p[0], $next[1] - $p[1]);
+		if($occupied) {
+			for($j=0;$j<$n-1;$j++) {
+				foreach($occupied[$j] as $i=>$on) {
+					if(!$on) continue;
+					if(!($occupied[$j-1][$i] ?? false)) $wall([$at($i,$j),$at($i+1,$j)],[0.,0.,-1.]);
+					if(!($occupied[$j+1][$i] ?? false)) $wall([$at($i,$j+1),$at($i+1,$j+1)],[0.,0.,1.]);
+					if(!($occupied[$j][$i-1] ?? false)) $wall([$at($i,$j),$at($i,$j+1)],[-1.,0.,0.]);
+					if(!($occupied[$j][$i+1] ?? false)) $wall([$at($i+1,$j),$at($i+1,$j+1)],[1.,0.,0.]);
+				}
+				yield null;
 			}
+		} else {
+			$line = range(0, $n - 1);
+			$wall(array_map(static fn(int $i): array => $at($i, 0), $line), [0., 0., -1.]);
+			$wall(array_map(static fn(int $i): array => $at($i, $n - 1), $line), [0., 0., 1.]);
+			$wall(array_map(static fn(int $j): array => $at(0, $j), $line), [-1., 0., 0.]);
+			$wall(array_map(static fn(int $j): array => $at($n - 1, $j), $line), [1., 0., 0.]);
+		}
+		$ranges = ['terrain' => [0, count($indices)], 'top' => round(($high - $low) * $scale, 4)];
+		$ground = static function(float $x, float $z) use ($heights, $n, $cell, $low, $scale): float
+		{
+			$fi = min($n - 1.001, max(0., ($x + 1) / $cell)); $fj = min($n - 1.001, max(0., ($z + 1) / $cell));
+			$i = (int)$fi; $j = (int)$fj; $u = $fi - $i; $v = $fj - $j;
 
-			$length = $length ?: 1.;
-			// A ribbon over the ground along the centerline, far wider than the road so it shows at this scale.
-			$ribbon = static function(float $width, float $lift, array $color, int $tag) use ($path, $points, $stations, $length, $ground, $vertex, &$indices): array
-			{
-				$first = count($indices);
-				$base = null;
+			return ($heights[$j * $n + $i] * (1 - $u) * (1 - $v) + $heights[$j * $n + $i + 1] * $u * (1 - $v)
+				+ $heights[($j + 1) * $n + $i] * (1 - $u) * $v + $heights[($j + 1) * $n + $i + 1] * $u * $v - $low) * $scale;
+		};
+		$closed = $this->journey === null;
+		if(!$closed) $ranges['journey'] = true;
+		foreach([['edge',.030,.006,[.10,.05,.12],self::EDGE],['road',.018,.010,[.992,.925,.745],self::ROAD]] as [$key,$width,$lift,$color,$tag]) {
+			if(!$closed) $width *= .65;
+			$start = count($indices);
+			foreach($paths as $road) {
+				if(count($road) < ($closed ? 3 : 2)) continue;
+				$path = array_map(static fn(array $p): array => [($p[0]-$cx)/$half, ($p[1]-$cz)/$half], $road);
+				$points = count($path);
+				$stations = [];
+				$length = 0.;
 
-				for($k = 0; $k <= $points; $k++)
+				foreach($path as $k => $p)
 				{
-					$p = $path[$k % $points]; $a = $path[($k - 1 + $points) % $points]; $b = $path[($k + 1) % $points];
+					$stations[] = $length;
+					$next = $path[$closed ? ($k + 1) % $points : min($points-1,$k+1)];
+					$length += hypot($next[0] - $p[0], $next[1] - $p[1]);
+				}
+
+				$length = $length ?: 1.;
+				// A ribbon over the ground along the centerline, far wider than the road so it shows at this scale.
+				$base = $count;
+				$segments = $closed ? $points : $points-1;
+				for($k = 0; $k <= $segments; $k++) {
+					$p = $path[$k % $points];
+					$a = $path[$closed ? ($k-1+$points)%$points : max(0,$k-1)];
+					$b = $path[$closed ? ($k+1)%$points : min($points-1,$k+1)];
 					$d = hypot($b[0] - $a[0], $b[1] - $a[1]) ?: 1.;
 					[$dx, $dz] = [($b[0] - $a[0]) / $d, ($b[1] - $a[1]) / $d];
-					$along = $k === $points ? 1. : $stations[$k] / $length;
+					$along = !$closed ? 1. : ($k === $points ? 1. : $stations[$k] / $length);
 
 					$middle = $ground($p[0], $p[1]);
 
@@ -243,17 +280,15 @@ final class MenuRelief
 						[$x, $z] = [$p[0] - $dz * $side * $width, $p[1] + $dx * $side * $width];
 						// The ribbon is far wider than the road. Its edges rise with gentle ground beside the road, but
 						// not up a wall that stands there, which hides that part of it as it would the road.
-						$id = $vertex([$x, min(max($ground($x, $z), $middle), $middle + .02) + $lift, $z], [0., 1., 0.], $color, $tag, $along, ($side + 1) / 2);
-						$base ??= $id;
+						$vertex([$x, min(max($ground($x, $z), $middle), $middle + .02) + $lift, $z], [0., 1., 0.], $color, $tag, $along, ($side + 1) / 2);
 					}
 
-					if($k < $points) array_push($indices, $base + $k * 2, $base + $k * 2 + 1, $base + $k * 2 + 2, $base + $k * 2 + 1, $base + $k * 2 + 3, $base + $k * 2 + 2);
+					if($k < $segments) array_push($indices, $base + $k * 2, $base + $k * 2 + 1, $base + $k * 2 + 2, $base + $k * 2 + 1, $base + $k * 2 + 3, $base + $k * 2 + 2);
 				}
 
-				return [$first, count($indices) - $first];
-			};
-			$ranges['edge'] = $ribbon(.030, .006, [.10, .05, .12], self::EDGE);
-			$ranges['road'] = $ribbon(.018, .010, [.992, .925, .745], self::ROAD);
+				yield null;
+			}
+			if(count($indices) > $start) $ranges[$key] = [$start,count($indices)-$start];
 		}
 
 		if($count > 65536) throw new \RuntimeException('The relief has too many vertices for 16-bit indices.');
@@ -273,9 +308,9 @@ final class MenuRelief
 	 * @param float $x World X of the sample, and $z its world Z, in meters.
 	 * @return array{float,float,float} sRGB color, each channel 0 to 1.
 	 */
-	private function ground(float $height, float $level, float $meters, float $slope, float $x, float $z): array
+	private function ground(array $tile, float $height, float $level, float $meters, float $slope, float $x, float $z): array
 	{
-		$look = $this->picture['look'];
+		$look = $tile['look'];
 		$mix = static fn(array $a, array $b, float $k): array => [$a[0] + ($b[0] - $a[0]) * $k, $a[1] + ($b[1] - $a[1]) * $k, $a[2] + ($b[2] - $a[2]) * $k];
 		$ramp = static fn(float $from, float $over): float => max(0., min(1., ($level - $from) / $over));
 
@@ -292,7 +327,7 @@ final class MenuRelief
 
 		if($look['style'] === 'rolling-prairie') return $mix([.50, .47, .26], [.42 + .22 * $height, .62 + .06 * $height, .26], $ramp(.55, .3));
 
-		$water = (float)$this->picture['water'];
+		$water = (float)$tile['water'];
 
 		if($meters <= $water + .01) return $look['water'];
 

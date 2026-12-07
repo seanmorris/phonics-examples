@@ -479,7 +479,10 @@ GLSL;
 
 		if($mesh === null) return $this->resolve($target, $previous);
 
-		$pitch = .62; $distance = 3.95; $at = [0., min(.12, $ranges['top'] * .3), 0.];
+		$journey = !empty($ranges['journey']);
+		if($journey) $yaw = -.055 + .06 * sin($yaw-.6);
+		$pitch = $journey ? .93 : .62; $distance = $journey ? 3.86 : 3.95;
+		$at = [0., min(.12, $ranges['top'] * .3), $journey ? .12 : 0.];
 		$eye = [$at[0] + sin($yaw) * cos($pitch) * $distance, $at[1] + sin($pitch) * $distance, $at[2] + cos($yaw) * cos($pitch) * $distance];
 		$p = $this->reliefProgram;
 		$p->use();

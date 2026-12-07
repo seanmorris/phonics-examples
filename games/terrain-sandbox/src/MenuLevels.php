@@ -155,15 +155,9 @@ final class MenuLevels
 
 		if($journey)
 		{
-			// The picture is the journey's first landscape, the whole of it.
-			$first = array_diff_key($recipe, ['join' => 1]);
-			$name = (string)($recipe['preset'] ?? $style);
-			$landscapes = isset($document['journeyNetwork']['plan'])
-				? count((new JourneyNetwork($document['journeyNetwork']['plan']))->nodes)
-				: 1 + count($recipe['join']['destinations'] ?? []);
-
-			return ['first' => self::lettering(str_replace('-', ' ', $name)), 'landscapes' => $landscapes,
-				'picture' => ['recipe' => $first, 'water' => $water, 'center' => [0., 0.], 'half' => (float)($first['worldSize'] ?? 32768.) / 2, 'road' => [], 'look' => $look]];
+			$picture = MenuJourney::picture($document,$look,$water);
+			$first = reset($picture['journey']['nodes'])['recipe']['preset'];
+			return ['first'=>self::lettering(str_replace('-', ' ', $first)), 'landscapes'=>count($picture['journey']['nodes']), 'picture'=>$picture];
 		}
 
 		$route = $document['circuit']['route']['points'] ?? [];
@@ -251,7 +245,7 @@ final class MenuLevels
 	 *        MenuRelief lays over one another: for each its 'color', whether it 'paints' the ground at all, and
 	 *        the limits of height and slope it keeps to.
 	 */
-	private static function look(string $style, array $settings, array $surface): array
+	public static function look(string $style, array $settings, array $surface): array
 	{
 		if(in_array($style, ['canyon', 'limestone', 'rolling-prairie'], true)) return ['style' => $style];
 

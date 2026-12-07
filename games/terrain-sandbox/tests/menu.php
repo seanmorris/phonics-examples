@@ -7,6 +7,7 @@ require_once dirname(__DIR__) . '/autoload.php';
 
 use TerrainPhonics\Landscape;
 use TerrainSandbox\JourneySigns;
+use TerrainSandbox\MenuJourney;
 use TerrainSandbox\MenuLaunch;
 use TerrainSandbox\MenuLevels;
 use TerrainSandbox\MenuRelief;
@@ -99,12 +100,47 @@ $session->close();
 $branching = ['tidewater-ascent', 'mesa-divide', 'highland-passage', 'snowline-highway', 'monsoon-run', 'salt-and-cinder'];
 check(!array_diff($branching, array_column($levels['journeys'], 'id')), 'All six branching journeys are on the menu');
 
+// A child can be entered through a side edge as well as its west edge. Every highlighted strip
+// should meet the road network within a fraction of the actual pavement width.
+function connectedHighways(array $paths): bool
+{
+	$ends = $links = [];
+	$junction = static function(array $p) use (&$ends): int {
+		foreach($ends as $id=>$q) if(hypot($p[0]-$q[0],$p[1]-$q[1])<8.) return $id;
+		$ends[]=$p;
+		return array_key_last($ends);
+	};
+	foreach($paths as $path) {
+		$a=$junction($path[0]); $b=$junction(end($path));
+		$links[$a][]=$b; $links[$b][]=$a;
+	}
+	$queue=[0]; $seen=[0=>true];
+	for($i=0;$i<count($queue);$i++) foreach($links[$queue[$i]] ?? [] as $next) {
+		if(isset($seen[$next])) continue;
+		$queue[]=$next; $seen[$next]=true;
+	}
+	return count($seen)===count($ends);
+}
+
 // Every journey is a save of joined landscapes that starts the drive.
 foreach($levels['journeys'] as $level)
 {
 	$about = MenuLevels::describe($level, true);
 	check(preg_match('/^[A-Z0-9 ()&!+-]+$/', $level['name'] . $about['first']) === 1 && $about['landscapes'] >= 2, $level['name'] . ' names where it starts and counts its landscapes');
-	check($about['picture']['road'] === [] && !isset($about['picture']['recipe']['join']) && $about['picture']['half'] > 1000, $level['name'] . ' shows the whole of its first landscape');
+	$model = new MenuJourney($about['picture']['journey']);
+	check($model->rows === [['A'],['B','C'],['D','E','F']], $level['name'] . ' draws one tile per landscape and one shared middle finish');
+	$work = $model->roads();
+	iterator_count($work);
+	$paths = $work->getReturn();
+	check(connectedHighways($paths), $level['name'] . ' highlights a connected road network through the fork and rejoin gaps');
+	foreach($model->tiles as $id => [$x,$z]) {
+		check($model->contains($x,$z) && $model->site($x,$z)[0] === $id, 'The model samples the named square at its center');
+		$reached = false;
+		foreach($paths as $path) foreach($path as [$px,$pz]) {
+			if(max(abs($x-$px),abs($z-$pz)) < $model->plan['span']/2) { $reached=true; break 2; }
+		}
+		check($reached, "The surveyed highway appears on $id in " . $level['name']);
+	}
 	[$session, $launch, $messages] = launch(['event' => 'journey', 'save' => $level['file']]);
 	check($launch->done && $session->mode === 'car' && isset($session->landscape->recipe()['join']) && $messages === ['LOADING'],
 		$level['name'] . ' starts its drive from its save without building the highway');
@@ -263,7 +299,11 @@ foreach(MenuRelief::STAGES as $stage => $samples)
 check($blocks[0][0] * 8 < $blocks[2][0] && $blocks[1][0] * 2 < $blocks[2][0] && $slices > 20, 'The coarse blocks come long before the full one, and the work is spread over many slices');
 $whole = (new MenuRelief(MenuLevels::describe($levels['circuits'][1], false)['picture']))->finish();
 check($whole === $blocks[2][1], 'Built in one go, a picture is the same as built in slices');
-check($fits((new MenuRelief(MenuLevels::describe($levels['journeys'][0], true)['picture']))->finish(), MenuRelief::GRID, false), 'A journey\'s picture is its first landscape without a road');
+[$mesh,$ranges] = (new MenuRelief(MenuLevels::describe($levels['journeys'][0],true)['picture']))->finish();
+$counts = unpack('Vvertices/Vindices',$mesh);
+check($ranges['journey'] && $ranges['road'][1] === $ranges['edge'][1] && $ranges['road'][1] > 0
+	&& array_sum($ranges['road']) === $counts['indices'] && $counts['vertices'] < 65536, 'The Pascal model has a single set of drawable ground, outline and highway ranges');
+check(strlen($mesh) === 20 + 28*$counts['vertices'] + 2*$counts['indices'], 'The complete route menu mesh fits its declared buffers');
 
 // A typed hex color repaints a car when the catalog says where its own paint is.
 $cars = json_decode(file_get_contents(dirname(__DIR__) . '/assets/vehicles/cars.json'), true, flags: JSON_THROW_ON_ERROR);

@@ -186,7 +186,7 @@ final class JourneyHighways
 			$this->generated[$departure] = $departure->revision();
 	}
 
-	private static function unpackRoad(string $bytes): array
+	public static function unpackRoad(string $bytes): array
 	{
 		return json_decode(gzinflate($bytes),true,flags:JSON_THROW_ON_ERROR);
 	}
