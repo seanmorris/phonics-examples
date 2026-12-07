@@ -373,14 +373,16 @@ GLSL;
 	 * @param float $turn The turntable's angle in radians.
 	 * @param array|null $paint A chosen paint color from VehicleModel::paint(), or null for the car's own.
 	 * @param array|null $glass The cabin glass's tint and where it is, from VehicleModel::glass(), or null for none.
+	 * @param string $slot Names the picture, so pictures of different cars can be drawn in the same frame.
 	 * @return int The texture holding the picture.
 	 */
-	public function car(string $file, int $width, int $height, float $turn, ?array $paint = null, ?array $glass = null): int
+	public function car(string $file, int $width, int $height, float $turn, ?array $paint = null, ?array $glass = null, string $slot = 'car'): int
 	{
 		$paint ??= [0., 0., 0., 0., 0., 0., 0.];
 		$glass ??= [0., 0., 0., 0., 0., 0., 0., 0.];
 		$previous = glGetIntegerv(GL_FRAMEBUFFER_BINDING);
-		$target = $this->target('car', $width, $height);
+		// Each slot keeps a picture of its own, so two cars can be shown at once.
+		$target = $this->target($slot, $width, $height);
 		$this->open($target);
 		$fovY = deg2rad(22.); $eye = [0., 1.15, -6.6]; $at = [0., .55, 0.]; $shift = -.15;
 		// Put the art's horizon, 55.3% of the way down it, on the camera's.

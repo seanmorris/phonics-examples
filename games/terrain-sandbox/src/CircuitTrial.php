@@ -79,17 +79,38 @@ final class CircuitTrial
 		return $world;
 	}
 
+	/**
+	 * The lanes two drivers start in, beside the one place a lone driver starts: the factor of the start gate's
+	 * across-the-road direction (cos yaw, -sin yaw) that each moves along.
+	 */
+	public const LANES = ['left' => 1., 'right' => -1.];
+	/** Meters from the middle place to each lane's: the CPU grid's spacing, two car widths and more apart. */
+	private const LANE_OFFSET = 2.25;
+
+	/**
+	 * @param string|null $lane 'left' or 'right' for one of two drivers side by side, or null for the middle, where
+	 *        every race recorded before the lanes started.
+	 */
 	public function __construct(private readonly Landscape $land, private readonly Course $course,
-		private readonly float $water, private readonly ?Circuit $circuit = null, bool $tumbleGyro = true)
+		private readonly float $water, private readonly ?Circuit $circuit = null, bool $tumbleGyro = true,
+		public readonly ?string $lane = null)
 	{
 		self::laps($course->laps());
+		if($lane !== null && !isset(self::LANES[$lane])) throw new \InvalidArgumentException('A grid lane is left or right.');
 		$gate = $course->start();
 		$this->car = new Car($tumbleGyro);
 		$this->race = new Race;
 		$yaw = $gate['yaw'];
 		$positions = $circuit ? [$circuit->approach()] : [];
-		$lane = $course->measure($gate)['window']['halfWidth'] * .45;
-		foreach([20.,10.,5.,3.] as $back) foreach([0.,$lane,-$lane] as $side)
+		$offset = $course->measure($gate)['window']['halfWidth'] * .45;
+		$sides = [0.,$offset,-$offset];
+		if($lane !== null) {
+			// The two lanes stand either side of the middle place, as the CPU racers' grid does.
+			$side = self::LANES[$lane] * self::LANE_OFFSET;
+			$positions = array_map(static fn(array $at): array => [$at[0] + $side*cos($at[2]), $at[1] - $side*sin($at[2]), $at[2]], $positions);
+			$sides = [$side, $side * .6];
+		}
+		foreach([20.,10.,5.,3.] as $back) foreach($sides as $side)
 			$positions[] = [$gate['x'] - $back*sin($yaw) + $side*cos($yaw),
 				$gate['z'] - $back*cos($yaw) - $side*sin($yaw),$yaw];
 		foreach($positions as [$x,$z,$heading]) {
@@ -148,7 +169,7 @@ final class CircuitTrial
 	{
 		if($this->race->state !== 'finished' || $this->dnf !== null) throw new \RuntimeException('Finish every lap first.');
 		return ['ticks'=>$this->tick,'inputs'=>base64_encode($this->inputs),
-			'splits'=>$this->race->status($this->course,$this->tick/self::HZ)['splits']];
+			'splits'=>$this->race->status($this->course,$this->tick/self::HZ)['splits']] + ($this->lane === null ? [] : ['lane'=>$this->lane]);
 	}
 
 	public function inputsSince(int $tick): string
@@ -169,6 +190,7 @@ final class CircuitTrial
 	{
 		$ticks = $run['ticks'] ?? null;
 		$encoded = $run['inputs'] ?? null;
+		if(($run['lane'] ?? null) !== $this->lane) throw new \InvalidArgumentException('The recording started in another grid lane.');
 		if(!is_int($ticks) || $ticks < 1 || $ticks > self::MAX_TICKS || !is_string($encoded) || strlen($encoded) !== $ticks*4)
 			throw new \InvalidArgumentException('Invalid race recording length.');
 		$bytes = base64_decode($encoded,true);

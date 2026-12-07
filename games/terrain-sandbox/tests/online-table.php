@@ -121,6 +121,40 @@ check($session->checkpointReadout()['title'] === 'FINISH','The finish shows befo
 $session->step(2.);
 check($session->checkpointReadout()['title'] === 'SUDDEN DEATH' && abs($session->checkpointReadout()['age']-.5) < 1e-8,'The countdown follows the finish.');
 
+// Two drivers start in lanes either side of the place a lone driver starts, level with each other, so their cars do
+// not stand inside one another. A run carries its lane, and only a replay from that lane is accepted.
+$grid = new Session;
+foreach([$ask('packaged',['circuit'=>'arctic-meltwater','laps'=>1])['value']['spec'], $spec] as $course) {
+	$at = [];
+	foreach([null,'left','right'] as $lane) {
+		$car = $grid->prepareTrial($course,$lane)->car->state();
+		$at[$lane ?? 'middle'] = [$car['x'],$car['z'],$car['yaw']];
+	}
+	[$mx,$mz,$yaw] = $at['middle'];
+	$across = static fn(array $p): float => ($p[0]-$mx)*cos($yaw) - ($p[1]-$mz)*sin($yaw);
+	$along = static fn(array $p): float => ($p[0]-$mx)*sin($yaw) + ($p[1]-$mz)*cos($yaw);
+	check(abs($across($at['left'])-$across($at['right'] )) > 4.4 && abs($across($at['left'])-$across($at['right'])) < 5. && $across($at['left']) > 2. && $across($at['right']) < -2.,
+		'The two lanes stand apart, either side of the middle place.');
+	check(abs($along($at['left'])-$along($at['right'])) < .5,'Neither lane starts ahead of the other.');
+}
+$grid->close();
+$laneSession = new Session(['worldSize'=>512,'heightScale'=>0,'detailAmplitude'=>0,'waterLevel'=>-5]);
+$laneTrial = $laneSession->prepareTrial($spec,'right');
+$laneTrial->running = true;
+for($i = 0;$i < 1800 && $laneTrial->race->state !== 'finished';$i++) $laneTrial->step(CircuitTrial::controls(1.,0.,false,false,false));
+$laneRun = $laneTrial->result();
+check(($laneRun['lane'] ?? null) === 'right','A run names the lane it started in.');
+$online->update(['id'=>++$id,'type'=>'verify','spec'=>$spec,'run'=>$laneRun]);
+$laneJob = $id;
+while($online->verifying()) $online->advanceVerification();
+check(($replies[$laneJob][count($replies[$laneJob])-1]['value']['ticks'] ?? null) === $laneRun['ticks'],'A run is replayed from its own lane.');
+$online->update(['id'=>++$id,'type'=>'verify','spec'=>$spec,'run'=>['lane'=>'middle'] + $laneRun]);
+$movedJob = $id;
+while($online->verifying()) $online->advanceVerification();
+check(isset($replies[$movedJob][count($replies[$movedJob])-1]['error']),'A run that names no real lane is refused.');
+check(isset($ask('prepare',['spec'=>$spec,'lane'=>'middle'])['error']),'A lane is left or right.');
+$laneSession->close();
+
 // Checking a long recording can be dropped without leaving the table.
 $online->update(['id'=>++$id,'type'=>'verify','spec'=>$spec,'run'=>['ticks'=>1,'inputs'=>'AAAA']]);
 $queued = $id;

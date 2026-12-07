@@ -12,7 +12,9 @@ Sign in with Matrix. **Start a race** invites anyone in the room. **Challenge** 
 
 You can preview a race's first course before joining. A race started by a version of the game with different race physics, or one that names a circuit your version lacks, is listed with the reason and cannot be joined. Reloading both games fixes the first.
 
-The countdown starts after both drivers are on the grid and their browsers have connected. Drive with the ordinary car controls. Both cars start in the same place and pass through each other. Checkpoints, road recovery and penalties use the same rules on both machines.
+Before the first race each driver chooses a car. The host's choice shows on the left and the guest's on the right, each turning in its own paint and tint. Left and right change your car and confirm says you are ready. The screen closes once both drivers are ready, or after 20 seconds, while the course loads and the two browsers connect behind it. Each driver keeps that car for the whole match, and the other driver sees it.
+
+The countdown starts once both drivers have chosen and stand on the grid. Drive with the ordinary car controls. The host starts in the left lane and the guest in the right, level with each other, and the cars pass through each other. Checkpoints, road recovery and penalties use the same rules on both machines.
 
 Once one driver finishes, the other has 30 seconds to finish too. **SUDDEN DEATH** and the seconds left show at the top of both screens. A driver who runs out of time, or whose car cannot recover, has not finished and loses that race to a driver who did. Each driver's time is counted from their own start, so a late start costs nothing.
 
@@ -24,7 +26,7 @@ In a match the next race loads by itself once both results are checked. The bar 
 
 Choose **Record a challenge** and finish the course. **Save recorded run** downloads the course and driving inputs together. **Post my ghost** publishes them to the room. Once the upload finishes, the author can close the game.
 
-Select a ghost and choose **Preview ghost** to download it and replay the drive through the car physics. **Race selected ghost** puts both cars on the grid. The clock shows how your checkpoint times compare. A faster finish unlocks **Post my ghost**. Each reply keeps a link to the run it beat. Drivers who beat the same record can both publish. If the homeserver removes the uploaded media, **Restore missing media** accepts an exact saved copy.
+Select a ghost and choose **Preview ghost** to download it and replay the drive through the car physics. **Race selected ghost** puts both cars on the grid, yours in the lane beside the ghost's. The clock shows how your checkpoint times compare. A faster finish unlocks **Post my ghost**. Each reply keeps a link to the run it beat. Drivers who beat the same record can both publish. If the homeserver removes the uploaded media, **Restore missing media** accepts an exact saved copy.
 
 **Stop checking** drops the replay of a long recording. **Open saved run** imports a competitive recording for verification. Ordinary sandbox demos, including branched recordings, remain available in the demo player. A verified result establishes that the recorded inputs drove a car through the required gates.
 

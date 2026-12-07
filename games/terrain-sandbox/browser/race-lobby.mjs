@@ -196,6 +196,7 @@ export function activate({module,session,canvas,signal})
 	};
 
 	let spec = null, parent = null, verified = null, run = null, attempt = null, live = null, localTick = 0, lastAt = 0;
+	let ghostLane = null, myLook = null, closingGarage = false;
 	let startTimer, countdownAt = null, lastBeat = null, nextPage = null, parentLoaded = false, lastPoseKey = ''
 		, selectedKey = ''
 		, open = false;
@@ -353,6 +354,14 @@ export function activate({module,session,canvas,signal})
 	async function dismissAttempt()
 	{
 		stopClocks();
+
+		// Leaving takes the car selection screen down with the rest.
+		if(garage && !garage.done)
+		{
+			garage.done = true;
+			closingGarage = true;
+		}
+
 		clearTimeout(liveState?.disconnectTimer);
 		clearTimeout(liveState?.longStop);
 
@@ -426,7 +435,7 @@ export function activate({module,session,canvas,signal})
 			setTimeout(() => URL.revokeObjectURL(url), 1000);
 		});
 
-		button(results, 'Race again', () => beginGhost(spec, parent, verified));
+		button(results, 'Race again', () => beginGhost(spec, parent, verified, ghostLane));
 	}
 
 	async function exitDrive(withResult = false)
@@ -449,7 +458,12 @@ export function activate({module,session,canvas,signal})
 		await exitDrive(Boolean(run));
 	});
 
-	async function beginGhost(s, source, reference)
+	/**
+	 * Race a recorded drive, or record one. A challenger starts in the lane beside the ghost's, so the two cars
+	 * do not stand in one another; a new recording starts where a lone driver does.
+	 * @param {string|null} lane The ghost's grid lane, or null for one that started in the middle.
+	 */
+	async function beginGhost(s, source, reference, lane = null)
 	{
 		results.replaceChildren();
 		announce('Preparing starting grid…');
@@ -457,10 +471,11 @@ export function activate({module,session,canvas,signal})
 		spec = s;
 		parent = source;
 		verified = reference;
+		ghostLane = lane;
 		run = null;
 		parentLoaded = Boolean(source&&reference);
 
-		await rpc('prepare', {spec});
+		await rpc('prepare', {spec,lane: reference ? (lane === 'right' ? 'left' : 'right') : null});
 		await lobby.close();
 		attempt = 'ghost';
 		localTick = 0;
@@ -636,7 +651,7 @@ export function activate({module,session,canvas,signal})
 
 		if(selectedKey!==key) return;
 
-		selection = {item,spec: bundle.spec,verified: derived};
+		selection = {item,spec: bundle.spec,verified: derived,lane: bundle.run?.lane ?? null};
 		announce('Verified finish · ' + format(derived.ticks) + ' · ' + item.sender);
 	}
 
@@ -658,7 +673,7 @@ export function activate({module,session,canvas,signal})
 
 		if(selection?.item.event_id!==list.value) await selectGhost(list.value);
 
-		if(selection) await beginGhost(selection.spec, selection.item, selection.verified);
+		if(selection) await beginGhost(selection.spec, selection.item, selection.verified, selection.lane);
 	});
 
 	button(ghostActions, 'Copy ghost link', async() => {
@@ -725,6 +740,55 @@ export function activate({module,session,canvas,signal})
 	);
 
 	const opponent = state => state.detail.players.find(id => id !== state.detail.localPlayer);
+
+	/** The host starts in the left lane and the guest in the right. A spectator does not drive. */
+	const laneOf = detail => {
+		if(detail.role !== 'player') return null;
+
+		return detail.localPlayer === detail.players[0] ? 'left' : 'right';
+	};
+
+	/** How each driver's car looks, by Matrix ID, as their games last said. */
+	const looks = new Map;
+
+	/**
+	 * The car selection screen before a match, while the course loads and the drivers connect behind it: each
+	 * driver's side, their names, when it closes, and whether it has.
+	 */
+	let garage = null, garageKey = '', lookKey = '';
+
+	function openGarage(detail)
+	{
+		looks.clear();
+
+		garage = {
+			root: detail.root
+			, players: detail.players
+			, side: laneOf(detail)
+			, names: detail.players.map(id => overlay.displayName?.(id) ?? id)
+			, closes: performance.now() + series.GARAGE
+			, done: false
+		};
+	}
+
+	/** Take the screen down and, once the grid is set, let the start be agreed. */
+	function closeGarage()
+	{
+		if(!garage || garage.done) return;
+
+		garage.done = true;
+		const state = liveState;
+
+		if(state?.detail.root !== garage.root) return;
+
+		state.picked = true;
+
+		if(state.gridReady) live?.arm(state.round, state.driving);
+	}
+
+	/** Whether every driver has chosen, which ends the screen before its time. */
+	const bothChosen = () => garage.players.every(id => looks.get(id)?.ready);
+
 
 	/** Where a table stands, as the bar shows it: "Race 2 of 3 · 1–0" with the local driver's wins first. */
 	function heading(state)
@@ -917,6 +981,9 @@ export function activate({module,session,canvas,signal})
 			{
 				const result = await media.get(entry.media);
 
+				if((result.run?.lane ?? null) !== (action.actor === state.detail.players[0] ? 'left' : 'right'))
+					throw new Error('The finish started from the other driver\'s place on the grid.');
+
 				if(result.course !== state.races[index].id || result.race !== state.detail.root
 					|| (result.round ?? 0) !== index
 				)
@@ -1001,9 +1068,18 @@ export function activate({module,session,canvas,signal})
 			, state.detail
 			, {
 				notice: announce
-				, error: announce
+
+				// Once both results are in the drivers' games close their links, and the closing is no news.
+				, error: message => {
+					if(!series.standing(state.detail.players, state.entries, state.length).over) announce(message);
+				}
+
 				, countdown
 				, go: () => go().catch(e => announce(e.message))
+
+				// Each driver's car as they chose it, for the selection screen and the race.
+				, look: (id, look) => looks.set(id, look)
+
 				, disconnect: () => {
 					const peer = opponent(state);
 
@@ -1022,18 +1098,22 @@ export function activate({module,session,canvas,signal})
 			}
 		);
 
-		live.arm(state.round, state.driving);
+		if(myLook) live.setLook(myLook);
+
+		if(state.picked && state.gridReady) live.arm(state.round, state.driving);
+
 		void live.start().catch(e => announce(e.message));
 	}
 
 	/** Load one race of the table and put the local driver on its grid, or pick up what a reload left of it. */
-	async function beginRound(state, index, links = true)
+	async function beginRound(state, index)
 	{
 		stopClocks();
 		endSuddenDeath(state);
 		clearTimeout(state.longStop);
 		clearTimeout(state.disconnectTimer);
 		Object.assign(state, {round: index,pending: null,submitted: false,claim: null,peerDone: false,driving: false});
+		state.gridReady = false;
 
 		run = null;
 		publishRef = null;
@@ -1051,7 +1131,7 @@ export function activate({module,session,canvas,signal})
 		spec = await raceSpec(state, index);
 		showCourse(spec);
 		frame.querySelector('.terrain-panel').open = false;
-		await rpc('prepare', {spec});
+		await rpc('prepare', {spec,lane: laneOf(state.detail)});
 
 		if(liveState !== state) return;
 
@@ -1085,12 +1165,17 @@ export function activate({module,session,canvas,signal})
 
 		announce(before + heading(state) + ' · ' + race.title + ' · ' + waiting);
 
-		if(live) live.arm(index, state.driving);
-		else if(links) launchLinks(state);
+		state.gridReady = true;
+
+		if(!live) launchLinks(state);
+		else if(state.picked) live.arm(index, state.driving);
 	}
 
 	async function openTable(detail)
 	{
+		// Cars are chosen once a match, as it starts. A table already under way goes straight to its grid.
+		if(!detail.sequence) openGarage(detail);
+
 		await known;
 		announce('Preparing the race…');
 
@@ -1124,6 +1209,10 @@ export function activate({module,session,canvas,signal})
 			, countdown: null
 		};
 
+		// Whether the drivers have chosen their cars, and whether this driver's car stands on the grid.
+		state.picked = !garage || garage.root !== detail.root || garage.done;
+		state.gridReady = false;
+
 		for(const event of detail.history??[]) await applyFinish(event, false);
 
 		if(detail.sequence!==state.entries.length || (detail.sequence && detail.hash!==state.hash))
@@ -1139,9 +1228,9 @@ export function activate({module,session,canvas,signal})
 			return;
 		}
 
-		// The first start is agreed once both drivers have said they are ready. A table already under way, or one
-		// being watched, connects at once.
-		await beginRound(state, series.round(state.entries), detail.role==='spectator' || Boolean(detail.sequence));
+		// The drivers connect while they choose their cars. The start is agreed once both have chosen.
+		launchLinks(state);
+		await beginRound(state, series.round(state.entries));
 
 		if(detail.role==='player') await port.reportReady(state.id);
 	}
@@ -1297,9 +1386,23 @@ export function activate({module,session,canvas,signal})
 	retryFinish.hidden = true;
 
 	module.terrainRaceFrame = json => {
+		const frame = JSON.parse(json);
+
+		// How the local driver's car looks, for the other driver and spectators to draw, with whether it is chosen.
+		if(frame.look)
+		{
+			myLook = frame.look;
+
+			if(liveState?.detail.role === 'player') looks.set(liveState.detail.localPlayer, myLook);
+			else if(garage?.side) looks.set(garage.players[garage.side === 'left' ? 0 : 1], myLook);
+
+			live?.setLook(myLook);
+
+			return;
+		}
+
 		if(!attempt) return;
 
-		const frame = JSON.parse(json);
 		localTick = frame.tick;
 		lastAt = performance.now();
 
@@ -1399,6 +1502,60 @@ export function activate({module,session,canvas,signal})
 			packet ??= {};
 			packet.onlineSuddenDeath = left;
 			lastDeath = left || null;
+		}
+
+		if(garage && !garage.done && (bothChosen() || performance.now() >= garage.closes)) closeGarage();
+
+		if(closingGarage || (garage?.done && garageKey))
+		{
+			packet ??= {};
+			packet.onlineGarage = null;
+			garageKey = '';
+			closingGarage = false;
+		}
+		else if(garage && !garage.done)
+		{
+			// The other side's choices. The local driver's own is the game's to show.
+			const picks = {};
+
+			for(const [index, side] of ['left', 'right'].entries())
+				if(side !== garage.side) picks[side] = looks.get(garage.players[index]) ?? null;
+
+			const shown = {
+				side: garage.side
+				, names: garage.names
+				, seconds: Math.max(0, Math.ceil((garage.closes - performance.now())/1000))
+				, picks
+			};
+
+			const key = JSON.stringify(shown);
+
+			if(key !== garageKey)
+			{
+				packet ??= {};
+				packet.onlineGarage = shown;
+				garageKey = key;
+			}
+		}
+
+		// Each driver is drawn in the car they chose. A spectator follows the host and sees the guest as the rival.
+		if(liveState)
+		{
+			const [host, guest] = liveState.detail.players;
+			const spectating = liveState.detail.role !== 'player';
+			const rivalLook = looks.get(spectating ? guest : opponent(liveState)) ?? null;
+			const followLook = spectating ? looks.get(host) ?? null : undefined;
+			const key = JSON.stringify([rivalLook, followLook]);
+
+			if(key !== lookKey)
+			{
+				packet ??= {};
+				packet.onlineRivalLook = rivalLook;
+
+				if(spectating) packet.onlineFollowLook = followLook;
+
+				lookKey = key;
+			}
 		}
 
 		if(attempt)

@@ -41,6 +41,8 @@ final class CircuitOnline
 		'f92cd9c3000adb890c671c46e01856ead932eb23654e010c0298088d8e3df1b4',
 		'ab1938a4eeed8e65f7d8d9e10e0934e82491c34f5dbbf694b07b0f749d6fc635',
 		'ebca486c176d8ad3d741bcbe1517b32dc2945087afd842838a12bd850a02aff7',
+		// Grid lanes for two drivers. A run with no lane starts where every earlier run did.
+		'72e760b1ee6eb2af15eac65fdf901461d8adb6cffdaddbaf237765bc589166a0',
 	];
 
 	public static function supportsEarlierSimulator(string $current,mixed $published,mixed $world): bool
@@ -168,7 +170,7 @@ final class CircuitOnline
 					'packaged' => $this->packagedSpec($command['circuit'] ?? null,$command['laps'] ?? null),
 					'retire' => $this->retire($command['reason'] ?? null),
 					'cancel' => $this->cancel(),
-					'prepare' => $this->prepare($command['spec']),
+					'prepare' => $this->prepare($command['spec'],self::lane($command['lane'] ?? null)),
 					'start' => $this->start(),
 					'leave' => $this->leave(),
 					'verify' => $this->verify($id,$command),
@@ -243,7 +245,30 @@ final class CircuitOnline
 		($this->reply)($id,json_encode(['error'=>$error->getMessage()],JSON_THROW_ON_ERROR));
 	}
 
-	private function prepare(array $spec): bool
+	/** A grid lane named by the page, or null for the middle. */
+	private static function lane(mixed $lane): ?string
+	{
+		if($lane === null) return null;
+		if(!is_string($lane) || !isset(CircuitTrial::LANES[$lane])) throw new \InvalidArgumentException('A grid lane is left or right.');
+		return $lane;
+	}
+
+	/**
+	 * Tell the page how the local driver's car looks, when it changes, for the other driver's game to draw it.
+	 * @param array $look 'car', and 'paint' and 'tint' when the player chose them; with 'ready' once the player has
+	 *        chosen on the screen before a match.
+	 * @return void
+	 */
+	public function reportLook(array $look): void
+	{
+		if($look === $this->look) return;
+		$this->look = $look;
+		($this->frame)(json_encode(['look'=>$look],JSON_THROW_ON_ERROR));
+	}
+
+	private ?array $look = null;
+
+	private function prepare(array $spec, ?string $lane = null): bool
 	{
 		if($this->game->demo->recording || $this->game->demo->playhead !== null)
 			throw new \RuntimeException('Stop the current demo before joining a race.');
@@ -253,7 +278,7 @@ final class CircuitOnline
 			$this->parkedRun = $this->game->timedRun;
 			$this->parked = $this->game->save(true);
 		}
-		try { $this->game->driveTrial($spec); }
+		try { $this->game->driveTrial($spec,$lane); }
 		catch(\Throwable $e) { $this->leave(); throw $e; }
 		$this->lastFrame = -1;
 		$this->reported = $this->retired = false;
@@ -299,7 +324,8 @@ final class CircuitOnline
 		$this->jobs[] = [$id,(static function() use ($command): \Generator {
 			$session = new Session;
 			try {
-				$trial = $session->prepareTrial($command['spec']);
+				// A run that names a grid lane started there. Older runs started in the middle.
+				$trial = $session->prepareTrial($command['spec'],self::lane($command['run']['lane'] ?? null));
 				return yield from $trial->verify($command['run']);
 			} finally { $session->close(); }
 		})()];

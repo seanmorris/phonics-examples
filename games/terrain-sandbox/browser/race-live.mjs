@@ -60,6 +60,22 @@ export function ghostMapLeg({splits, ticks}, tick)
 	return [1,lo];
 }
 
+/**
+ * A look as another game sent it, with only what this game can use, or null.
+ * @param {*} look The message's look.
+ * @returns {{car: string, paint: ?string, tint: ?string, ready: boolean}|null}
+ */
+export function validLook(look)
+{
+	if(!look || typeof look !== 'object' || typeof look.car !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(look.car))
+		return null;
+
+	const paint = typeof look.paint === 'string' && /^#[0-9a-f]{6}$/i.test(look.paint) ? look.paint : null;
+	const tint = typeof look.tint === 'string' && look.tint.length <= 32 ? look.tint : null;
+
+	return {car: look.car, paint, tint, ready: look.ready === true};
+}
+
 export class LiveCircuit
 {
 
@@ -218,6 +234,8 @@ export class LiveCircuit
 
 			if(this.last) this.send(id, 'realtime', {type: 'pose',...this.last});
 
+			if(this.look) this.send(id, 'control', {type: 'look',look: this.look});
+
 			if(this.driver && seated)
 			{
 				if(this.me === this.host) this.callbacks.notice('Both drivers connected. Synchronizing the start…');
@@ -334,6 +352,16 @@ export class LiveCircuit
 			return;
 		}
 
+		// A driver's car, paint and tint, and on the selection screen whether they have chosen. Spectators hear it too.
+		if(m.type === 'look')
+		{
+			const look = validLook(m.look);
+
+			if(look) this.callbacks.look?.(id, look);
+
+			return;
+		}
+
 		if(!this.driver || id !== this.peer) return;
 
 		if(m.type === 'resync' && current && Number.isSafeInteger(m.from) && m.from >= 0)
@@ -404,6 +432,19 @@ export class LiveCircuit
 	{
 		this.callbacks.countdown(at);
 		this.timer = setTimeout(() => { if(!this.closed) this.callbacks.go(); }, Math.max(0, at-now()));
+	}
+
+	/**
+	 * Tell everyone linked how this driver's car looks, and again whenever a link opens.
+	 * @param {{car: string, paint: ?string, tint: ?string, ready?: boolean}} look As the game reports it.
+	 */
+	setLook(look)
+	{
+		if(!this.driver) return;
+
+		this.look = look;
+
+		for(const [id, link] of this.links) if(link.open) this.send(id, 'control', {type: 'look',look});
 	}
 
 	frame(frame)

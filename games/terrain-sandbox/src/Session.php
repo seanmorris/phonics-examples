@@ -128,6 +128,11 @@ final class Session
 		$this->dirty = true;
 	}
 	public ?array $rivalPose = null, $spectatorPose = null;
+	/**
+	 * How the other driver's car looks, and for a spectator the followed driver's: 'car' (a model ID), and the
+	 * driver's own 'paint' and 'tint' when they chose them. Null draws the game's choice.
+	 */
+	public ?array $rivalLook = null, $followLook = null;
 	public ?array $rivalMapLeg = null, $spectatorMapLeg = null;
 	private ?CircuitStation $trialLine = null;
 	private array $trialStationHints = [-1,-1];
@@ -1808,7 +1813,10 @@ final class Session
 		return $spec;
 	}
 
-	public function prepareTrial(array $spec): CircuitTrial
+	/**
+	 * @param string|null $lane The grid lane, 'left' or 'right', for one of two drivers; null for a lone driver.
+	 */
+	public function prepareTrial(array $spec, ?string $lane = null): CircuitTrial
 	{
 		$world = CircuitTrial::document($spec);
 		if(isset($world['circuitWeather'])) {
@@ -1818,14 +1826,15 @@ final class Session
 		$this->time = 0.;
 		$this->load(json_encode($world,JSON_THROW_ON_ERROR));
 		$legacyTumble = CircuitOnline::supportsEarlierSimulator(CircuitOnline::BEFORE_TUMBLE_GYRO,$spec['simulator'],$world);
-		return new CircuitTrial($this->landscape,$this->course,$this->water->level(),$this->circuit,!$legacyTumble);
+		return new CircuitTrial($this->landscape,$this->course,$this->water->level(),$this->circuit,!$legacyTumble,$lane);
 	}
 
-	public function driveTrial(array $spec): void
+	public function driveTrial(array $spec, ?string $lane = null): void
 	{
-		$trial = $this->prepareTrial($spec);
+		$trial = $this->prepareTrial($spec,$lane);
 		$this->trial = $trial;
 		$this->trialLine = $this->rivalMapLeg = $this->spectatorMapLeg = $this->rivalPose = $this->spectatorPose = null;
+		$this->rivalLook = $this->followLook = null;
 		$this->trialStationHints = [-1,-1];
 		$this->trialCountdown = $this->suddenDeath = null;
 		$this->car = $trial->car;
@@ -1841,6 +1850,7 @@ final class Session
 		$this->trial = null;
 		$this->trialCountdown = $this->suddenDeath = null;
 		$this->trialLine = $this->rivalMapLeg = $this->spectatorMapLeg = $this->rivalPose = $this->spectatorPose = null;
+		$this->rivalLook = $this->followLook = null;
 		$this->trialRecover = false;
 		$this->car = $this->systems->registry->get($this->vehicles['car'],Car::class);
 		$this->race = $this->systems->registry->get($this->vehicles['car'],Race::class);

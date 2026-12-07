@@ -135,7 +135,19 @@ test('a best of three is won in two races, the first by sudden death',async({bro
 		await dialog.getByRole('button',{name:'Start race',exact:true}).click();
 		await expect(challenger.locator('.phonics-room-game')).toContainText('Best of 3');
 		await click(challenger,'Join');
+
+		// Both drivers choose a car while the course loads behind the screen. The challenger takes the next car.
+		const said=p=>p.locator('[data-menu-live]');
+		const canvas=p=>p.locator('.terrain-stage canvas').first();
+		await Promise.all([host,challenger].map(p=>expect(said(p)).toContainText('Choose your car',{timeout:120000})));
+		await canvas(challenger).press('ArrowRight',{delay:100});
+		await canvas(challenger).press('Enter',{delay:100});
+		await canvas(host).press('Enter',{delay:100});
 		await Promise.all([start(host),start(challenger)]);
+		const [hostState,challengerState]=await Promise.all([host,challenger].map(p=>p.evaluate(()=>document.querySelector('canvas').terrainSandboxDebug.state)));
+		expect(challengerState.carModel).not.toBe(hostState.carModel);
+		expect(hostState.onlineRivalCar).toBe(challengerState.carModel);
+		expect(challengerState.onlineRivalCar).toBe(hostState.carModel);
 
 		// Race 1: only the host drives. The first finish gives the other driver thirty seconds, shown on both HUDs.
 		await accelerate(host);
