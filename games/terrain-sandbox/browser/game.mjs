@@ -4045,7 +4045,7 @@ function markup(journeyMarkup, grassMarkup, offroadMarkup)
 	.terrain-menu-open:not(.terrain-screenshot-view) :is(.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-credit-space){visibility:hidden}
 	.terrain-front-demo :is(.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-split-time){visibility:visible}
 	/* The finish prompt occupies the bottom 42 pixels of the fitted 1280 by 720 menu page. */
-	.has-journey-prompt :is(.terrain-speedometer,.terrain-hud,.terrain-credit-space){translate:0 max(-5.84cqh,-3.29cqw)}
+	.has-journey-prompt :is(.terrain-hud,.terrain-credit-space){translate:0 max(-5.84cqh,-3.29cqw)}
 	.terrain-front-curtain :is(.terrain-split-time,.terrain-demo-status,.terrain-road-preview,.terrain-hud,.terrain-control-hints,.terrain-speedometer,.terrain-flight-map,.terrain-instruments,.terrain-race,.terrain-credit-space){opacity:0;transition:opacity 1s linear}
 	.lab-music{flex:none;display:flex;align-items:center;gap:3px}
 	.terrain-sandbox [data-tool-pick][aria-pressed=true]{background:#5a4a25;border-color:#e5bc75;color:#fff4d3;box-shadow:inset 0 0 0 1px #e5bc75}

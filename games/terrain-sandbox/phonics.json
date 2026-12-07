@@ -238,7 +238,7 @@
   },
   "integrity": {
     "LICENSE": "sha256-vs3gOjyLmy49WMe2XKf/2eGOmBYjlsw3QFKYPB+qpHw=",
-    "application.php": "sha256-sWCyG5qiRiMfma/UGSLHz1kjzqzuNTsqNxnMHF/8L1Q=",
+    "application.php": "sha256-G3aAZ/A0GZQ0vpknhIDZ+ctNtHJrbHYY8XsVq8BfE84=",
     "assets/balloon/license.txt": "sha256-ob++2jsdjl/L1b12yi+FN1gI07TOsaCfqxkXGCWoox8=",
     "assets/balloon/mesh.bin.gz": "sha256-uznxgVVl2Wu+cWyCZUJaAZw1kFLmykiPAjkngfIgJSM=",
     "assets/beach-ball/license.txt": "sha256-xErfEyveHKWdOKptS69x0YrDQ6awp7GVrpClLwkY2n0=",
@@ -333,7 +333,7 @@
     "browser/cockpit.mjs": "sha256-w02oguqnFqgPboX0JU143VVJN3D/ay+WR1NxGX0AZkM=",
     "browser/control-hints.mjs": "sha256-jcitpzwVFoXSA9lTLVWJyGuyb+pxLATy7K7OW0GEu3k=",
     "browser/flight-map.mjs": "sha256-iusRxENsBNHD4ZjOgxczVa7ACrGn8sFp68C1EfUiPW8=",
-    "browser/game.mjs": "sha256-7GRU3TLvTnX1QEGcZKLOWE523MPSIG1u2wLcPnf1w90=",
+    "browser/game.mjs": "sha256-hSFqz06qUv3XsIhndtmislDLY+7LphNffwJRRbXjErk=",
     "browser/grass-editor.mjs": "sha256-Z1QCHfZN69XexhYUwXEEl52dPGVm/dtBWJ/skia88sw=",
     "browser/journey-climate.mjs": "sha256-oYGt6Acyp3AH94cpSdJNT7rY+iYU87RKEuopeG/6XEQ=",
     "browser/journey-editor.mjs": "sha256-8Hc89gXsyKDUU+r4Bbo6ucZNrCfaxJ7mQpjcGe1yY4s=",

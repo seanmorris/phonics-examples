@@ -897,6 +897,8 @@ $engine->start(
 			if($showMap && $instrumentSize !== null) {
 				// Leave both 10 px margins and 8 px between the map and the dial, including its nitrous arc.
 				$room = $width * (1 - $hudInset) - 28;
+				// Leave room between the instruments for the bottom-center prompt on a narrow driving view.
+				if($journeyPrompt) $room -= 216 * min($width / TerrainSandbox\MenuArt::WIDTH, $height / TerrainSandbox\MenuArt::HEIGHT);
 				$instrumentSize = min($instrumentSize, max(1, (int)floor($room / (2 + ($car ? 9/160 : 0)))));
 			}
 			if($showMap)
