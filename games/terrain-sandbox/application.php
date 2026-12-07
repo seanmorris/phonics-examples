@@ -119,6 +119,26 @@ $levelRivals = [];
 $paintColors = array_map(static fn(array $car): ?string => $car['paint'] ?? null, $carModels);
 // Each car's cabin glass: its tint, the usual near-black until the player chooses one, and where the mesh keeps it.
 $glass = array_filter(array_map(static fn(array $car): ?array => VehicleModel::glass($car), $carModels));
+// The window tint the player chose for each car, as the page sends it, for the other driver of an online race.
+$tintChoices = [];
+/**
+ * A look another driver's game sent: a car this game has, and a paint and tint only as the page accepts them.
+ * @return array{car: string, paint: ?string, tint: ?string}|null
+ */
+/** A driver's name in the menu's lettering, cut at a word to fit a panel's heading. */
+$shortName = static function(mixed $name): string {
+	$text = preg_replace('/\s+/', ' ', trim(TerrainSandbox\MenuLevels::lettering(is_string($name) ? $name : '')));
+	if(strlen($text) <= 18) return $text;
+	$space = strrpos(substr($text, 0, 19), ' ');
+	return rtrim(substr($text, 0, $space === false ? 18 : $space));
+};
+$readLook = static function(mixed $look) use ($carModels): ?array {
+	if(!is_array($look) || !is_string($look['car'] ?? null) || !isset($carModels[$look['car']])) return null;
+	$paint = $look['paint'] ?? null;
+	$tint = $look['tint'] ?? null;
+	return ['car'=>$look['car'], 'paint'=>is_string($paint) && preg_match('/^#[0-9a-fA-F]{6}$/',$paint) ? $paint : null,
+		'tint'=>is_string($tint) && strlen($tint) <= 32 ? $tint : null];
+};
 (vrzno_env('terrainCarCatalog'))($carCatalog);
 $spotLights = [[], 1.0]; // The lights given to the scene and their adaptation gain.
 $width = 1280; $height = 720; $hudInset = 0.; $dirty = true;
@@ -238,7 +258,7 @@ $advanceVerification = static function() use ($online,$window,&$verificationTime
 $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	$session, $scene, $carModels, &$carModel, &$paints, &$paintColors, &$glass, &$levelRivals, &$carLamps, &$models, &$width, &$height, &$dirty, &$generation, &$frameSeconds, &$displayTerrain, &$pendingEdit, &$hiddenGates,
 	&$heldKeys, &$heldPad, &$menuPad, &$hudInset, &$reducedMotion, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, $readInput, $startSearchTimer, &$lastAuthoringFrame,
-	$pauseMenu, $frontMenu, &$survey, &$surveyId, $journeyAtlas, $atlasResult, $online, $window, $advanceVerification, &$verificationTimer
+	$pauseMenu, $frontMenu, &$survey, &$surveyId, $journeyAtlas, $atlasResult, $online, $window, $advanceVerification, &$verificationTimer, &$tintChoices, $readLook, $shortName
 ): bool {
 	$frameSeconds = max(0.0, $elapsed);
 	$started = hrtime(true);
@@ -282,6 +302,7 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	if(is_array($input['values']['carTints'] ?? null))
 	{
 		$tints = $input['values']['carTints'];
+		$tintChoices = array_filter($tints, 'is_string');
 		$glass = [];
 		foreach($carModels as $id => $car)
 			if(($tinted = VehicleModel::glass($car, is_string($tints[$id] ?? null) ? $tints[$id] : null)) !== null) $glass[$id] = $tinted;
@@ -299,6 +320,29 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	// Once one driver has finished, the page counts the other down. Zero or less takes the countdown away.
 	if($session->trial !== null && is_int($input['onlineSuddenDeath'] ?? null))
 		$session->showSuddenDeath($input['onlineSuddenDeath'] > 0 ? min(99,$input['onlineSuddenDeath']) : null);
+	// The other driver's car as they chose it, and for a spectator the followed driver's.
+	if(array_key_exists('onlineRivalLook',$input)) $session->rivalLook = $readLook($input['onlineRivalLook']);
+	if(array_key_exists('onlineFollowLook',$input)) $session->followLook = $readLook($input['onlineFollowLook']);
+	// The car selection screen before an online match. The page sends the other side's choices, and null to end it.
+	if(array_key_exists('onlineGarage',$input))
+	{
+		$state = $input['onlineGarage'];
+		if(is_array($state))
+		{
+			$side = in_array($state['side'] ?? null,['left','right'],true) ? $state['side'] : null;
+			$picks = [];
+			foreach(['left','right'] as $at) if(($look = $readLook($state['picks'][$at] ?? null)) !== null)
+				$picks[$at] = ['car'=>$look['car'], 'ready'=>(bool)($state['picks'][$at]['ready'] ?? false),
+					'paint'=>$look['paint'] === null ? null : VehicleModel::paint($carModels[$look['car']],$look['paint']),
+					'glass'=>VehicleModel::glass($carModels[$look['car']],$look['tint'])];
+			$names = array_map($shortName,
+				array_pad(array_slice(is_array($state['names'] ?? null) ? $state['names'] : [],0,2),2,''));
+			$frontMenu->garage(['side'=>$side, 'names'=>[$names[0] ?: 'HOST', $names[1] ?: 'GUEST'],
+				'seconds'=>max(0,min(99,(int)($state['seconds'] ?? 0))), 'picks'=>$picks], $session, $carModel);
+		}
+		else $frontMenu->garage(null, $session, $carModel);
+		$dirty = $urgentStatus = true;
+	}
 	if($session->trial !== null && isset($input['onlineFollow']) && in_array(count($input['onlineFollow']),[6,7],true)) {
 		$session->spectatorMapLeg = $input['onlineFollowLeg'] ?? null;
 		$session->spectatorPose = array_combine(['x','y','z','yaw','pitch','roll','roadHold'],array_pad($input['onlineFollow'],7,0.));
@@ -447,6 +491,14 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	if($frontOpen && $frontMenu->update($engine, $session, $frameSeconds, $menuPad)) $dirty = true;
 	// A run the front menu started and the player finished may be a new best time, which the page keeps.
 	foreach($session->takeFinishedRuns() as $run) $frontMenu->recordTime($run);
+	// In an online race the other driver's game draws this driver's car, paint and tint, and on the selection screen
+	// hears whether the choice is made.
+	$pick = $frontMenu->garagePick();
+	if($session->trial !== null || $pick !== null)
+	{
+		$online->reportLook(['car'=>$pick['car'] ?? $carModel, 'paint'=>isset($paints[$pick['car'] ?? $carModel]) ? $paintColors[$pick['car'] ?? $carModel] : null,
+			'tint'=>$tintChoices[$pick['car'] ?? $carModel] ?? null] + ($pick === null ? [] : ['ready'=>$pick['ready']]));
+	}
 	// A race started from the menu fades to black once its closing lettering has run, and the menu comes back.
 	$playing = !$menuOpen && !$menuShown;
 	if(!$frontOpen && $frontMenu->curtain($session, $frameSeconds, $playing && $session->raceConcluded(), $playing && $confirmPressed)) $dirty = true;
@@ -531,11 +583,13 @@ $drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates
 		&& Car::visibleDuringRecovery($vehiclePose['roadHold'] ?? 0.,$reducedMotion))
 	{
 		if($session->mode==='jet') $lightSources[]=[$vehiclePose,true];
-		$name = match($session->mode) { 'car' => $carModel, 'jet' => 'f5', 'craft' => 'jetski' };
+		// A spectator sees the driver they follow in that driver's own car.
+		$followed = $session->trial !== null && $session->spectatorPose !== null ? $session->followLook : null;
+		$name = $followed['car'] ?? match($session->mode) { 'car' => $carModel, 'jet' => 'f5', 'craft' => 'jetski' };
 		$model = $models[$name] ??= new VehicleModel(__DIR__ . '/assets/' . $name . '/mesh.bin.gz');
 		// A repainted car shows its color wherever that model is drawn, the player's car or a rival's.
-		$model->paint = $paints[$name] ?? null;
-		$model->glass = $glass[$name] ?? null;
+		$model->paint = $followed === null ? $paints[$name] ?? null : (isset($followed['paint']) ? VehicleModel::paint($carModels[$name], $followed['paint']) : null);
+		$model->glass = $followed === null ? $glass[$name] ?? null : VehicleModel::glass($carModels[$name], $followed['tint']);
 		$model->draw($vehiclePose,
 			$viewCamera, $session->atmosphere, $session->water, $width, $height,
 			$frameLight ??= new TerrainSandbox\ModelLight($session->atmosphere));
@@ -543,7 +597,8 @@ $drawOpaque = static function(Session $session, Scene $scene, array $hiddenGates
 	$rivals = [];
 	$viewPlanes = null;
 	if($session->trial !== null && $session->rivalPose !== null)
-		$rivals[] = ['testarossa', $session->rivalPose, []];
+		$rivals[] = [$session->rivalLook['car'] ?? 'testarossa', $session->rivalPose,
+			array_filter(['paint'=>$session->rivalLook['paint'] ?? null, 'tint'=>$session->rivalLook['tint'] ?? null], 'is_string')];
 	// A recorded drive holds its one rival. A live race may have several.
 	foreach(isset($events['opponent']) ? [$events['opponent']] : $session->rivalPoses($shotAlpha) as $index => $opponent)
 	{
@@ -968,7 +1023,7 @@ $engine->start(
 		}
 		if($urgentStatus || $statusPending && $now - $lastStatus >= .2)
 		{
-			$status = $session->status() + ['carModel' => $carModel, 'showRaceClock'=>$clock !== null, 'showJourneyPrompt'=>$journeyPrompt, 'screenshotView' => $pauseMenu->screenshotView(), 'renderer' => $scene->stats() + ($session->course->count() > 0
+			$status = $session->status() + ['carModel' => $carModel, 'onlineRivalCar' => $session->trial === null ? null : $session->rivalLook['car'] ?? null, 'showRaceClock'=>$clock !== null, 'showJourneyPrompt'=>$journeyPrompt, 'screenshotView' => $pauseMenu->screenshotView(), 'renderer' => $scene->stats() + ($session->course->count() > 0
 					? ['gateDraws' => $gates->drawn, 'gateMs' => $gates->ms] : ['gateDraws' => 0, 'gateMs' => 0.0])
 					+ ['spotLights' => count($spotLights[0]),'curveSigns'=>$curveSigns->count,'curveSignsDrawn'=>$curveSigns->drawn,
 						'journeySigns'=>$journeySigns->count,'journeySignsDrawn'=>$journeySigns->drawn],

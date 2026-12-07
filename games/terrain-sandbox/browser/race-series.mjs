@@ -14,6 +14,9 @@ export const LENGTHS = [1, 3, 5];
 /** Lap choices for packaged circuits. Zero races each circuit over the laps it was saved with. */
 export const LAPS = [0, 1, 2, 3, 5];
 
+/** Milliseconds the drivers have to choose their cars before a match. Both choosing ends it sooner. */
+export const GARAGE = 20000;
+
 /** Milliseconds a driver has to finish once the other driver has. */
 export const SUDDEN_DEATH = 30000;
 
@@ -243,7 +246,7 @@ export function standing(players, entries, length)
 
 export function activate({session})
 {
-	const constants = {VERSION, LENGTHS, LAPS, SUDDEN_DEATH, RESULT_GRACE, CURRENT};
+	const constants = {VERSION, LENGTHS, LAPS, GARAGE, SUDDEN_DEATH, RESULT_GRACE, CURRENT};
 
 	session.terrainRaceSeries = {...constants, circuits, problem, describe, form, round, standing};
 

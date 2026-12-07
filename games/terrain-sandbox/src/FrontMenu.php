@@ -125,6 +125,19 @@ final class FrontMenu
 	/** Inputs for the session, and a car choice and the level's rivals for the app, taken once each. */
 	private array $pending = [];
 	private ?string $chosenCar = null;
+	/**
+	 * The car selection screen before an online match, or null. 'side' is the local driver's, 'left' for the host
+	 * and 'right' for the guest, or null for a spectator. 'names' are the two drivers' as lettering. 'seconds' are
+	 * left to choose. 'picks' hold the other side's car, its paint and glass for the picture, and whether it is ready.
+	 * @var array{side: ?string, names: array{string, string}, seconds: int, picks: array<string, ?array>}|null
+	 */
+	private ?array $garage = null;
+	/** Whether the local driver has chosen on the car selection screen. */
+	private bool $garageReady = false;
+	/** The screen the menu showed before the car selection screen, to go back to, or null when it was hidden. */
+	private ?string $beforeGarage = null;
+	/** The two car pictures on the selection screen sit in panels side by side. */
+	private const GARAGE_PANEL = ['w' => 560., 'h' => 300., 'y' => 268.], GARAGE_X = ['left' => 336., 'right' => 944.];
 	private ?array $chosenRivals = null;
 	private ?MenuLaunch $launch = null;
 	/** The level the launch under way started, whose finished runs count toward its best times. */
@@ -298,6 +311,8 @@ final class FrontMenu
 	{
 		if($this->screen === 'select')
 			return $this->event === 'journey' ? ['car', 'track', 'start'] : ['car', 'track', 'laps', 'rival', 'start'];
+		// A spectator only watches the drivers choose.
+		if($this->screen === 'garage') return $this->garage['side'] ?? null ? ['car', 'ready'] : [];
 
 		return self::SCREENS[$this->screen]['items'] ?? [];
 	}
@@ -311,6 +326,19 @@ final class FrontMenu
 	/** Step the focused selector's value. */
 	private function change(int $by): void
 	{
+		if($this->screen === 'garage')
+		{
+			// Left and right change the car from either row. A new car is a new choice, to confirm again.
+			if(!$this->rows()) return;
+			$this->focus = 0;
+			$this->car = ($this->car + $by + count($this->cars)) % count($this->cars);
+			$this->chosenCar = $this->cars[$this->car]['id'];
+			$this->garageReady = false;
+			$this->nudge['garage'] = [$by, $this->clock];
+
+			return;
+		}
+
 		if($this->screen !== 'select') return;
 		$row = $this->rows()[$this->focus];
 		$wrap = static fn(int $value, int $count): int => ($value + $by + $count) % $count;
@@ -333,6 +361,16 @@ final class FrontMenu
 		if($this->screen === 'title' && $this->dusk !== null) { $this->dusk = null; return; }
 		if($this->screen === 'title') { $this->go('main'); return; }
 		$row = $this->rows()[$this->focus] ?? null;
+
+		// On the car selection screen, confirming anywhere says the car is chosen; again takes it back.
+		if($this->screen === 'garage')
+		{
+			if($row === null) return;
+			$this->garageReady = !$this->garageReady;
+			$this->focus = $this->garageReady ? 1 : 0;
+
+			return;
+		}
 
 		if($this->screen === 'select')
 		{
@@ -446,6 +484,50 @@ final class FrontMenu
 		$this->go('lobby');
 	}
 
+	/**
+	 * Show, update or take down the car selection screen before an online match.
+	 * @param array|null $state 'side', 'names', 'seconds' and the other side's 'picks', as for $garage; null to take
+	 *        the screen down.
+	 * @param Session $session The sandbox.
+	 * @param string $car The local driver's car as the screen opens.
+	 * @return void
+	 */
+	public function garage(?array $state, Session $session, string $car): void
+	{
+		if($state === null)
+		{
+			if($this->garage === null) return;
+			$this->garage = null;
+			if($this->beforeGarage === null || $session->trial !== null) $this->hide();
+			else $this->go($this->beforeGarage);
+
+			return;
+		}
+
+		$opening = $this->garage === null;
+		$this->garage = $state;
+		if(!$opening) return;
+
+		$this->stopDemo($session);
+		$this->beforeGarage = $this->shown ? $this->screen : null;
+		$this->garageReady = false;
+		$index = array_search($car, array_column($this->cars, 'id'), true);
+		if($index !== false) $this->car = $index;
+		if(!$this->shown) { $this->shown = true; ($this->page)('front-menu:on'); }
+		$this->go('garage');
+	}
+
+	/**
+	 * The local driver's choice on the car selection screen, for the other driver's game.
+	 * @return array{car: string, ready: bool}|null Null when the screen is down or the viewer only watches.
+	 */
+	public function garagePick(): ?array
+	{
+		if($this->garage === null || $this->garage['side'] === null) return null;
+
+		return ['car' => $this->cars[$this->car]['id'], 'ready' => $this->garageReady];
+	}
+
 	private function stopDemo(Session $session): void
 	{
 		if($this->kept === null) return;
@@ -459,6 +541,7 @@ final class FrontMenu
 	private function back(): void
 	{
 		$from = $this->screen;
+		if($from === 'garage') { if($this->garageReady) { $this->garageReady = false; $this->focus = 0; } return; }
 		if($from === 'select' && $this->focus > 0) {
 			$this->move(-1);
 			return;
@@ -522,10 +605,10 @@ final class FrontMenu
 		}
 
 		// A race agreed in the lobby starts without the menu.
-		if($session->trial !== null) { $session->paused = false; $this->hide(); return true; }
+		if($session->trial !== null && $this->screen !== 'garage') { $session->paused = false; $this->hide(); return true; }
 
 		// The pictures are built while the menu waits, but not under the card, which needs its frames.
-		if(!in_array($this->screen,['lobby','delivery','logo','attract'],true)) $this->buildPictures($elapsed);
+		if(!in_array($this->screen,['lobby','delivery','logo','attract','garage'],true)) $this->buildPictures($elapsed);
 		if($this->screen === 'logo' && $this->clock - $this->entered >= self::CARD) $this->dawn();
 		$this->attractMode($session);
 		// The card, the title and the demo take any key, button or click.
@@ -603,6 +686,7 @@ final class FrontMenu
 			$this->screen === 'attract' => 'Demo. Press any key to return to the title.',
 			$this->screen === 'title' => 'Cruisin PHP. Press any key or press Start on your controller.',
 			$this->screen === 'loading' => 'Loading.',
+			$this->screen === 'garage' => $this->garageSaid(),
 			$this->screen === 'select' => match($row) {
 				'car' => 'Car: ' . $this->cars[$this->car]['said'],
 				'track' => ($this->event === 'journey' ? 'Route: ' : 'Track: ') . ucwords(strtolower($this->choice()['name'])),
@@ -770,8 +854,12 @@ final class FrontMenu
 	{
 		if($this->theme === 'touch') return;
 		$k = $this->appear(8); $y = 688.; $pad = $this->theme !== 'keyboard';
-		$entries = $this->screen === 'select' ? ['move' => 'MOVE', 'change' => 'CHANGE', 'confirm' => 'SELECT', 'back' => 'BACK']
-			: ['move' => 'MOVE', 'confirm' => 'SELECT', 'back' => 'BACK'];
+		$entries = match($this->screen) {
+			'select' => ['move' => 'MOVE', 'change' => 'CHANGE', 'confirm' => 'SELECT', 'back' => 'BACK'],
+			'garage' => $this->rows() ? ['change' => 'CHANGE CAR', 'confirm' => $this->garageReady ? 'CHANGE YOUR MIND' : 'READY'] : [],
+			default => ['move' => 'MOVE', 'confirm' => 'SELECT', 'back' => 'BACK'],
+		};
+		if(!$entries) return;
 		// One cross covers moving and changing on a pad.
 		if($pad && isset($entries['change'])) { unset($entries['change']); $entries['move'] = 'MOVE AND CHANGE'; }
 		$keys = ['move' => 'UP DOWN', 'change' => 'LEFT RIGHT', 'confirm' => 'ENTER', 'back' => 'ESC'];
@@ -944,6 +1032,59 @@ final class FrontMenu
 		$this->button(['id' => 'start', 'index' => $row('start'), 'x' => $start['x'], 'y' => $start['y'], 'w' => $start['w'], 'h' => $start['h'], 'label' => $journey ? 'START JOURNEY' : 'START RACE',
 			'focused' => $focus === 'start', 'size' => 35., 'k' => $this->appear(8), 'border' => 7., 'radius' => 12.]);
 		if($this->message !== '') $this->text($this->message, 1090, 617, 12, 1., ['alpha' => max(0., min(1., 4 - ($this->clock - $this->flash)))]);
+	}
+
+	/** What a screen reader hears on the car selection screen. */
+	private function garageSaid(): string
+	{
+		$side = $this->garage['side'] ?? null;
+		if($side === null) return 'The drivers are choosing their cars.';
+		$car = $this->cars[$this->car]['said'];
+
+		return $this->garageReady ? "Ready in the $car. Confirm again to change your mind." : "Choose your car: $car. Confirm when ready.";
+	}
+
+	/** The two drivers' choices side by side: the host's on the left and the guest's on the right. */
+	private function garageScreen(bool $reducedMotion): void
+	{
+		$this->header('CHOOSE YOUR CAR');
+		$mine = $this->garage['side'] ?? null;
+		$names = $this->garage['names'] ?? ['HOST', 'GUEST'];
+		$panel = self::GARAGE_PANEL;
+		$size = [max(16, (int)round(($panel['w'] - 2 * self::INSET) * $this->art->scale())),
+			max(16, (int)round(($panel['h'] - self::HEAD - self::INSET) * $this->art->scale()))];
+		$bothReady = true;
+
+		foreach(['left' => 0, 'right' => 1] as $side => $order)
+		{
+			$local = $side === $mine;
+			$pick = $local ? ['car' => $this->cars[$this->car]['id'], 'ready' => $this->garageReady] : ($this->garage['picks'][$side] ?? null);
+			$index = $pick === null ? false : array_search($pick['car'], array_column($this->cars, 'id'), true);
+			$car = $index === false ? null : $this->cars[$index];
+			$ready = (bool)($pick['ready'] ?? false);
+			$bothReady = $bothReady && $ready;
+			$x = self::GARAGE_X[$side];
+			$k = $this->appear(2 + $order);
+			$picture = $car === null ? 0 : $this->models->car(dirname(__DIR__) . '/assets/' . $car['id'] . '/mesh.bin.gz', ...$size,
+				turn: 2.5 + ($side === 'left' ? 0. : M_PI / 3) + ($reducedMotion ? 0. : $this->clock * .42),
+				paint: $local ? $this->paints[$car['id']] ?? null : $pick['paint'] ?? null,
+				glass: $local ? $this->glass[$car['id']] ?? null : $pick['glass'] ?? null, slot: 'garage-' . $side);
+			$this->box(['x' => $x, 'y' => $panel['y'], 'w' => $panel['w'], 'h' => $panel['h'], 'kind' => MenuArt::PANEL, 'fill' => MenuArt::PLUM, 'border' => 4.6,
+				'radius' => 10., 'cut' => 30., 'picture' => [$picture, -$panel['w'] / 2 + self::INSET, -$panel['h'] / 2 + self::HEAD, $panel['w'] / 2 - self::INSET, $panel['h'] / 2 - self::INSET],
+				'glints' => [[.72, -1, 46, .55], [.24, 1, 40, .45]]], $k);
+			$this->text($names[$order] . ($local ? ' (YOU)' : ''), $x, $panel['y'] - $panel['h'] / 2 + self::HEAD / 2 + 2, 17, $k);
+			if($car === null) $this->text('JOINING', $x, $panel['y'] + self::HEAD / 2, 22, $k, ['alpha' => .7]);
+			$focused = $local && !$this->garageReady && ($this->rows()[$this->focus] ?? null) === 'car';
+			$this->button(['id' => $local ? 'garage' : 'garage-' . $side, 'index' => $local ? 0 : null, 'x' => $x, 'y' => 463., 'w' => 520., 'h' => 50.,
+				'label' => $car['name'] ?? '', 'focused' => $focused, 'selector' => $local && !$this->garageReady, 'size' => 25., 'k' => $this->appear(4 + $order)]);
+			if($local) $this->button(['id' => 'ready', 'index' => 1, 'x' => $x, 'y' => 545., 'w' => 300., 'h' => 50., 'label' => $ready ? 'READY!' : 'READY',
+				'focused' => !$ready && ($this->rows()[$this->focus] ?? null) === 'ready' || $ready, 'size' => 27., 'k' => $this->appear(6)]);
+			else $this->text($car === null ? '' : ($ready ? 'READY!' : 'CHOOSING'), $x, 545., 27., $this->appear(6), ['alpha' => $ready ? 1. : .6]);
+		}
+
+		$seconds = max(0, (int)($this->garage['seconds'] ?? 0));
+		$this->text('VS', 640., $panel['y'], 30., $this->appear(3));
+		$this->text($bothReady ? 'BOTH READY' : 'THE RACE STARTS IN ' . $seconds, 640., 622., 20., $this->appear(7));
 	}
 
 	/**
@@ -1134,7 +1275,7 @@ final class FrontMenu
 
 		// The art dims toward the left on the menu screens and gives way to plum on the selection screen.
 		$rate = $reducedMotion ? 1. : .12;
-		$this->wash += (($this->screen === 'select' ? 1. : 0.) - $this->wash) * $rate;
+		$this->wash += ((in_array($this->screen, ['select', 'garage'], true) ? 1. : 0.) - $this->wash) * $rate;
 		$this->side += (($this->screen === 'title' ? 0. : 1.) - $this->side) * $rate;
 		// The title's entrance: the logo, then the art, then the prompt. The title fades to black before the demo.
 		$since = $this->clock - $this->dawn;
@@ -1177,6 +1318,7 @@ final class FrontMenu
 			}
 		}
 		elseif($this->screen === 'select') $this->selectScreen(...$pictures);
+		elseif($this->screen === 'garage') $this->garageScreen($reducedMotion);
 		elseif($this->screen === 'loading') $this->loadingScreen();
 		else $this->menuScreen(self::SCREENS[$this->screen]);
 

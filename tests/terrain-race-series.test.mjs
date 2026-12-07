@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as series from '../games/terrain-sandbox/browser/race-series.mjs';
-import {LiveCircuit} from '../games/terrain-sandbox/browser/race-live.mjs';
+import {LiveCircuit, validLook} from '../games/terrain-sandbox/browser/race-live.mjs';
 
 const simulator = 'a'.repeat(64);
 
@@ -201,6 +201,7 @@ function driver(me, players)
 		, error: text => heard.notices.push(text)
 		, countdown: at => heard.countdowns.push(at)
 		, go: () => heard.starts++
+		, look: (id, look) => (heard.looks ??= []).push([id, look])
 
 		, disconnect() {}
 	});
@@ -303,4 +304,40 @@ test('a start signal that arrives late still starts the driver', t => {
 	assert.equal(watcher.heard.countdowns.length, 0);
 	watcher.link.message(players[0], 'realtime', {type: 'pose', round: 2, tick: 9, pose: [1, 0, 0, 0, 0, 0]});
 	assert.notEqual(watcher.link.view(players[0]), null);
+});
+
+test('each driver\'s car reaches the other driver, and only what this game can draw is kept', t => {
+	const players = ['@host:x', '@guest:x'];
+	const host = driver(players[0], players), guest = driver(players[1], players);
+
+	t.after(() => { host.link.close(); guest.link.close(); });
+
+	host.link.setLook({car: 'mclaren-f1', paint: '#1b6fa8', tint: null, ready: false});
+
+	assert.deepEqual(
+		host.sent.at(-1)
+		, {type: 'look', look: {car: 'mclaren-f1', paint: '#1b6fa8', tint: null, ready: false}}
+	);
+
+	guest.link.message(players[0], 'control', host.sent.at(-1));
+
+	assert.deepEqual(
+		guest.heard.looks
+		, [[players[0], {car: 'mclaren-f1', paint: '#1b6fa8', tint: null, ready: false}]]
+	);
+
+	// The look is sent again whenever a link opens, so a driver who connects late still sees it.
+	assert.equal(host.link.look.car, 'mclaren-f1');
+
+	guest.link.message(players[0], 'control', {type: 'look', look: {car: '../x'}});
+	guest.link.message('@stranger:x', 'control', {type: 'look', look: {car: 'srt-viper'}});
+	assert.equal(guest.heard.looks.length, 1, 'a bad car or a look from someone not seated is ignored');
+
+	assert.deepEqual(
+		validLook({car: 'srt-viper', paint: 'red', tint: 'x'.repeat(40), ready: 'yes'})
+		, {car: 'srt-viper', paint: null, tint: null, ready: false}
+	);
+
+	assert.equal(validLook(null), null);
+	assert.ok(series.GARAGE >= 10000 && series.GARAGE <= 30000, 'the drivers have a while to choose');
 });

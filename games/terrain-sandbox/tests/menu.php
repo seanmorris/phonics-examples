@@ -466,4 +466,37 @@ $linked->lobbyOpened($lobbyWorld);
 check($screen() === 'lobby' && $lobbyWorld->demo->playhead === null, 'It stays there, with no demo playing');
 $lobbyWorld->close();
 
+// Before an online match each driver chooses a car on a screen of two halves: the host's on the left, the guest's
+// on the right. Only the local driver's half answers the keys; the other shows what the page says the other chose.
+$said = [];
+$garageMenu = new TerrainSandbox\FrontMenu(static function(string $command) use (&$said) { $said[] = $command; },
+	json_decode(file_get_contents(dirname(__DIR__) . '/assets/vehicles/cars.json'), true));
+$garageWorld = new Session;
+$screenOf = static fn(): string => (new ReflectionProperty($garageMenu, 'screen'))->getValue($garageMenu);
+$press = static function(string $name) use ($garageMenu, $garageWorld): void {
+	foreach(['left' => 'change', 'right' => 'change', 'confirm' => 'confirm', 'back' => 'back'] as $button => $method)
+		if($button === $name) {
+			$call = new ReflectionMethod($garageMenu, $method);
+			$method === 'change' ? $call->invoke($garageMenu, $name === 'left' ? -1 : 1) : ($method === 'confirm' ? $call->invoke($garageMenu, $garageWorld) : $call->invoke($garageMenu));
+		}
+};
+check($garageMenu->garagePick() === null, 'No choice is reported before the screen opens');
+$garageMenu->garage(['side' => 'right', 'names' => ['ANNA', 'BEN'], 'seconds' => 20, 'picks' => ['left' => ['car' => 'mclaren-f1', 'ready' => true]]], $garageWorld, 'srt-viper');
+check($garageMenu->shown && $screenOf() === 'garage' && in_array('front-menu:on', $said, true), 'The screen opens over a hidden menu');
+check($garageMenu->garagePick() === ['car' => 'srt-viper', 'ready' => false], 'It starts on the car the driver last drove, not yet chosen');
+$press('right');
+$next = $garageMenu->garagePick()['car'];
+check($next !== 'srt-viper' && $garageMenu->takeCar() === $next, 'Changing the car hands the new car to the game, which draws it on the grid');
+$press('confirm');
+check($garageMenu->garagePick() === ['car' => $next, 'ready' => true], 'Confirming says the car is chosen');
+$press('right');
+check($garageMenu->garagePick()['ready'] === false, 'A new car takes the choice back');
+$press('confirm'); $press('back');
+check($garageMenu->garagePick()['ready'] === false, 'Back takes the choice back too');
+$garageMenu->garage(null, $garageWorld, 'srt-viper');
+check(!$garageMenu->shown && $garageMenu->garagePick() === null && in_array('front-menu:off', $said, true), 'The page takes it down to start the race');
+$garageMenu->garage(['side' => null, 'names' => ['ANNA', 'BEN'], 'seconds' => 20, 'picks' => []], $garageWorld, 'srt-viper');
+check($garageMenu->garagePick() === null && (new ReflectionMethod($garageMenu, 'rows'))->invoke($garageMenu) === [], 'A spectator only watches');
+$garageWorld->close();
+
 echo "$checks front menu checks passed.\n";
