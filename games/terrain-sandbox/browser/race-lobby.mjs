@@ -135,8 +135,12 @@ export function activate({module,session,canvas,signal})
 		return {dialog, body};
 	};
 
-	const recordAbout = 'Drive a circuit against the clock, then post your drive as a ghost for other drivers to chase.';
-	const ghostAbout = 'Race a drive another driver posted. Beat it and your drive takes its place as the one to chase.';
+	const recordAbout
+		= 'Drive a circuit against the clock, then post your drive as a ghost for other drivers to chase.';
+
+	const ghostAbout
+		= 'Race a drive another driver posted. Beat it and your drive takes its place as the one to chase.';
+
 	const recording = makeDialog('record', 'Record a challenge', recordAbout);
 	const racing = makeDialog('ghost', 'Race a ghost', ghostAbout);
 
