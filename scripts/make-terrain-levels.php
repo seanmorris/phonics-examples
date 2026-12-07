@@ -41,12 +41,19 @@ $circuits = [
 	'limestone' => ['preset' => 'limestone'
 		, 'sky' => ['solarMinute' => 402, 'exposure' => .8, 'nightGlow' => .45, 'haze' => 1.21, 'diskSize' => 200]
 		, 'weather' => ['coverage' => 38, 'iceCloud' => 18, 'sunHalo' => 145, 'sunRays' => 140, 'fogBanks' => 65, 'lampHalos' => 125]],
-	// Dusk, at 18:45, in clear air: the northern lights coming up warm, a thin moon in its halo, and bright stars that
-	// twinkle hard and fall often.
-	'arctic-meltwater' => ['preset' => 'arctic-meltwater', 'causeways' => true
-		, 'sky' => ['solarMinute' => 1125, 'exposure' => 1.5, 'haze' => 0, 'diskSize' => 200, 'moonPhase' => 26.7, 'moonGlow' => 56, 'moonHalo' => 100
-			, 'aurora' => 75, 'auroraSkyDim' => 30, 'auroraWarmth' => 55, 'starBrightness' => 162, 'starTwinkle' => 279, 'shootingStars' => 15]
-		, 'weather' => ['milkyWay' => 55, 'rainbow' => 0, 'rainbowSecond' => 0, 'mist' => 0, 'mistRise' => .3, 'mistSeconds' => .3, 'mistNear' => 0]],
+	// An evening race in clear air, lap by lap. The first lap is in low daylight at 17:00, so the land's colors show; the
+	// race starts in it. The next is at sunset, 18:00. The last is full night at 21:00, under bright stars that twinkle
+	// hard and fall often, and only a lap begun in first place has the northern lights, coming up warm. The laps are
+	// spread over the race, so whatever the number of laps the first is daylight and the last is night. Driving through
+	// the start gate runs three.
+	'arctic-meltwater' => ['preset' => 'arctic-meltwater', 'causeways' => true, 'raceLaps' => 3
+		, 'sky' => ['solarMinute' => 1020, 'exposure' => 1, 'haze' => 0, 'diskSize' => 200, 'moonPhase' => 26.7, 'moonGlow' => 56, 'moonHalo' => 100
+			, 'starBrightness' => 162, 'starTwinkle' => 279, 'shootingStars' => 15]
+		, 'weather' => ['milkyWay' => 55, 'rainbow' => 0, 'rainbowSecond' => 0, 'mist' => 0, 'mistRise' => .3, 'mistSeconds' => .3, 'mistNear' => 0]
+		, 'laps' => [1 => [], 2 => ['sky' => ['solarMinute' => 1080, 'exposure' => 1.2]]
+			, 3 => ['sky' => ['solarMinute' => 1260, 'exposure' => 1.5]
+				, 'first' => ['sky' => ['aurora' => 75, 'auroraSkyDim' => 30, 'auroraWarmth' => 55]]]]
+		, 'spread' => true],
 	// Morning, at 07:40: a large sun low in thick violet haze under a pale sky, with thin cloud on a stiff wind. The
 	// landform's dust layer is thinned from 0.05 to 0.02 per mile.
 	'red-mesas' => ['preset' => 'red-mesas'
