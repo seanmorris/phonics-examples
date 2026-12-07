@@ -12,7 +12,7 @@ final class JourneySignModel
 	private ?Landscape $land=null;
 	private int $revision=-1;
 	private ?JourneySigns $layout=null, $preview=null;
-	private array $sites=[], $art=[], $mileMarkers=[];
+	private array $sites=[], $art=[], $mapGates=[];
 	private ?Program $program=null;
 	private ?BakedMesh $mesh=null;
 	private SpotLights $lamps;
@@ -27,17 +27,19 @@ final class JourneySignModel
 		if($layout === $this->layout && $this->revision === $layout->version) return false;
 		$changed = $this->count > 0;
 		$this->layout=$layout; $this->land=$land; $this->revision=$layout->version;
-		$this->sites=$layout->sites; $this->mileMarkers=[]; $this->drawn=0;
+		$this->sites=$layout->sites; $this->mapGates=[]; $this->drawn=0;
 		$this->count=count($this->sites);
-		foreach($this->sites as $site) if($site['kind']==='mile') {
-			[$x,,$z]=$site['position'];
-			$this->mileMarkers[]=[$x,$z];
+		foreach($layout->timingGates as $gate) {
+			[$x,,$z]=$gate['position'];
+			[$hx,$hz]=$gate['heading'];
+			$this->mapGates[]=['x'=>$x,'z'=>$z,'width'=>$gate['width'],'yaw'=>atan2($hx,$hz),
+				'role'=>$gate['kind'],'square'=>$gate['square'] ?? 0,'station'=>$gate['fraction'] ?? $gate['kind']];
 		}
 		return $changed || $this->count>0;
 	}
 
-	/** World XZ positions of the mileage gantries in the current visible road layout. */
-	public function mileMarkers(): array { return $this->mileMarkers; }
+	/** Timing lines in the current road layout, with their orientation and journey clock keys. */
+	public function mapGates(): array { return $this->mapGates; }
 
 	private function load(): void
 	{
@@ -128,6 +130,6 @@ final class JourneySignModel
 		$this->mesh?->close(); $this->mesh=null;
 		$this->program?->close(); $this->program=null;
 		$this->lamps->forget();
-		$this->land=$this->layout=$this->preview=null; $this->sites=$this->art=$this->mileMarkers=[]; $this->count=$this->drawn=0;
+		$this->land=$this->layout=$this->preview=null; $this->sites=$this->art=$this->mapGates=[]; $this->count=$this->drawn=0;
 	}
 }

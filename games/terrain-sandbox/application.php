@@ -893,10 +893,11 @@ $engine->start(
 				'paint'=>$car ? ($paintColors[$carModel] ?? null) : null] : null;
 			$wide = $jet ? $session->jetWideMap : ($car || $waterRace) && $session->carWideMap;
 			$showMap = $waterRace || $wide || ($jet ? $session->jetMap : $car && $session->carMap);
+			$instrumentInset = 32; // From each viewport edge to the instrument face, leaving room for north.
 			$instrumentSize = $car || $craft ? (int)round(min(320, $width*.36, $height*.40)) : null;
 			if($showMap && $instrumentSize !== null) {
-				// Leave both 10 px margins and 8 px between the map and the dial, including its nitrous arc.
-				$room = $width * (1 - $hudInset) - 28;
+				// Fit both face margins, the compass (24 px), the nitrous arc and an 8 px gap.
+				$room = $width * (1 - $hudInset) - 2*$instrumentInset - 32;
 				// Leave room between the instruments for the bottom-center prompt on a narrow driving view.
 				if($journeyPrompt) $room -= 216 * min($width / TerrainSandbox\MenuArt::WIDTH, $height / TerrainSandbox\MenuArt::HEIGHT);
 				$instrumentSize = min($instrumentSize, max(1, (int)floor($room / (2 + ($car ? 9/160 : 0)))));
@@ -905,17 +906,20 @@ $engine->start(
 			{
 				$bearing = M_PI-$vehiclePose['yaw']+($jet && cos($vehiclePose['pitch']) < 0 ? M_PI : 0);
 				$position = [$vehiclePose['x'],$vehiclePose['z']];
-				$courseMap = $raceGuidance ? $session->circuitMap() : null;
+				$courseMap = $session->circuitMap();
 				$center = $wide && $courseMap ? $courseMap['center'] : $position;
 				$span = $scene->drawChart($center,$bearing,$wide,$width,$height,
 					TerrainAppearance::linear($session->settings['waterColor']),$instrumentSize,
-					$courseMap['local'] ?? null, circular: $car, fixedSpan: $wide ? ($courseMap['full'] ?? null) : null);
+					$courseMap['local'] ?? null, circular: $car, fixedSpan: $wide ? ($courseMap['full'] ?? null) : null, inset: $instrumentInset);
 				if($span !== null)
 					$frame['map'] = ['position'=>$center,'vehiclePosition'=>$position,'bearing'=>$bearing,'span'=>$span,'size'=>$instrumentSize,'circular'=>$car,
 						'overview'=>$wide && $courseMap !== null,
+						'stackHud'=>$instrumentSize !== null && $room - $instrumentSize*(2 + ($car ? 9/160 : 0)) < 180,
 						'journeyGeneration'=>$car && isset($session->landscape->recipe()['join']) ? $session->generation : null,
-						'mileMarkers'=>$journeySigns->mileMarkers(),
-						'showRoute'=>$raceGuidance, 'markers'=>($events['sites'] ?? $session->delivery?->sites()) ?: ($target === null ? [] : [$target])];
+						'journeyGates'=>$journeySigns->mapGates(),
+						'journeyPassed'=>$sample ? ($events['journeyClock']['passed'] ?? []) : ($session->journeyClock?->passed ?? []),
+						'nextCheckpoint'=>($target['kind'] ?? null) === 'checkpoint' ? [$target['x'],$target['z']] : null,
+						'showRoute'=>$raceGuidance, 'markers'=>$sample ? (isset($events['delivery']) ? $events['sites'] : []) : ($session->delivery?->sites() ?? [])];
 			}
 			if($frame !== null && (!$liveSession->menu || $pauseMenu->screenshotView())) {
 				if($clock !== null || $split !== null) $checkpointHud->draw($split,$clock,$width,$height,$reducedMotion,(int)round($width*$hudInset));

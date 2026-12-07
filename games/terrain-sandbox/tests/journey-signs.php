@@ -135,8 +135,15 @@ expectSign(!kinds(layout($visible),'fork') && !kinds(layout($visible),'exits'),'
 $cache=new JourneySignModel;
 for($i=0;$i<1000 && !$cache->count;$i++) $cache->update($land);
 expectSign($cache->count===$total && !$cache->update($land),'An idle frame reuses the completed layout.');
-$dots=array_map(static fn($sign)=>[$sign['position'][0],$sign['position'][2]],kinds($signs,'mile'));
-expectSign(count($dots)===9 && $cache->mileMarkers()===$dots,'Every mileage gantry has exactly one map dot at its real road position.');
+$timing=array_values(array_filter($signs,static fn($sign)=>in_array($sign['kind'],['start','mile','finish'],true)));
+$chart=$cache->mapGates();
+expectSign(count($timing)===count($chart),'Every timed gantry, including the start and both finishes, has a map line.');
+foreach($timing as $i=>$sign) {
+	[$x,,$z]=$sign['position']; [$hx,$hz]=$sign['heading'];
+	expectSign($chart[$i]===['x'=>$x,'z'=>$z,'width'=>$sign['width'],'yaw'=>atan2($hx,$hz),
+		'role'=>$sign['kind'],'square'=>$sign['square'] ?? 0,'station'=>$sign['fraction'] ?? $sign['kind']],
+		'Each map line spans its physical gantry and identifies its journey clock station.');
+}
 for($i=0;$i<1000;$i++) if($cache->update($restored) && $cache->count===$total) break;
 expectSign($cache->count===$total,'Opening the same saved journey again rebuilds its markers at the same revision.');
 for($i=0;$i<1000;$i++) if($cache->update($restored,$routes->endpoints['A']) && $cache->count===count($opening)) break;
@@ -144,7 +151,7 @@ expectSign($cache->count===count($opening),'Changing just the route topology ref
 $restored->close();
 $land->undo(); $cache->update($land);
 expectSign($cache->count===0,'Undo clears obsolete signs from the renderer before the next draw.');
-expectSign($cache->mileMarkers()===[],'Changing roads clears old map dots with the old gantries.');
+expectSign($cache->mapGates()===[],'Changing roads clears old map dots with the old gantries.');
 $cache->close(); $land->close(); $visible->close();
 
 // The narrow arm is on the left. Both first records end while the asphalt still overlaps.

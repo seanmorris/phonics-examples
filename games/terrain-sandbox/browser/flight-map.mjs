@@ -1,5 +1,128 @@
 /** Transparent navigation symbols over the GPU-rendered terrain chart. */
-const headings = ['N','NE','E','SE','S','SW','W','NW'];
+const padding = 24;
+
+// The two exits share a stage. At a fork, favor the chosen arm (or the nearer gantry until then).
+
+function nextJourneyGate(gates, passed, state, position)
+{
+	if(!gates.length) return null;
+
+	const stages = [state?.journeySquare, ...(state?.journeyExits ?? [])];
+	const progress = new Map();
+
+	const order = station => station === 'start' ? 0 : station === 'finish' ? 4 : 4 * Number(station);
+
+	for(const key of Object.keys(passed))
+	{
+		const [stage, station] = key.split('/');
+
+		if(station === 'finish') return null;
+
+		progress.set(stage, Math.max(progress.get(stage) ?? -1, order(station)));
+	}
+
+	let next = null, bestOrder = Infinity, bestDistance = Infinity;
+
+	for(const gate of gates)
+	{
+		const stage = stages[gate.square] ?? gate.square;
+
+		if(gate.square && state?.journeyBranch && stage !== state.journeyBranch) continue;
+
+		const station = order(gate.station);
+
+		if(station <= (progress.get(String(stage)) ?? -1)) continue;
+
+		const rank = station + (gate.square ? 5 : 0);
+		const distance = (gate.x-position[0])**2 + (gate.z-position[1])**2;
+
+		if(rank < bestOrder || (rank === bestOrder && distance < bestDistance))
+		{
+			next = gate;
+			bestOrder = rank;
+			bestDistance = distance;
+		}
+	}
+
+	return next;
+}
+
+// A split compass-rose point attached to the rim. Keep the letter upright through a full turn.
+
+function drawNorth(ctx, x, y, angle)
+{
+	ctx.save();
+	ctx.translate(x, y);
+	ctx.rotate(angle);
+
+	ctx.beginPath();
+	ctx.moveTo(-15, 1);
+	ctx.lineTo(0, -21);
+	ctx.lineTo(15, 1);
+	ctx.lineTo(0, -2);
+	ctx.closePath();
+
+	ctx.lineJoin = 'round';
+	ctx.lineWidth = 3;
+	ctx.strokeStyle = '#15241e';
+	ctx.stroke();
+	ctx.fillStyle = '#fff4d8';
+	ctx.fill();
+
+	ctx.beginPath();
+	ctx.moveTo(0, -21);
+	ctx.lineTo(15, 1);
+	ctx.lineTo(0, -2);
+	ctx.closePath();
+	ctx.fillStyle = '#af8762';
+	ctx.fill();
+
+	ctx.translate(0, -8);
+	ctx.rotate(-angle);
+	ctx.font = 'bold 11px sans-serif';
+	ctx.textAlign = 'center';
+	ctx.textBaseline = 'middle';
+
+	ctx.strokeStyle = '#fff4d8';
+	ctx.lineWidth = 2;
+	ctx.strokeText('N', 0, 0);
+	ctx.fillStyle = '#15241e';
+	ctx.fillText('N', 0, 0);
+	ctx.restore();
+}
+
+function drawGate(ctx, x, y, angle, width, checked, next)
+{
+	const height = checked ? 6 : 4;
+
+	ctx.save();
+	ctx.translate(x, y);
+	ctx.rotate(angle);
+	ctx.strokeStyle = '#17251f';
+	ctx.lineWidth = next && checked ? 5 : 3;
+	ctx.strokeRect(-width/2, -height/2, width, height);
+	ctx.fillStyle = next && !checked ? '#ffdc35' : '#f5f1df';
+	ctx.fillRect(-width/2, -height/2, width, height);
+
+	if(checked)
+	{
+		const columns = 2*Math.max(2, Math.round(width/(2*height)));
+		const cell = width/columns;
+		ctx.fillStyle = '#18221f';
+
+		for(let i = 0; i < columns; i++)
+			ctx.fillRect(-width/2+i*cell, (i%2-1)*height/2, cell, height/2);
+
+		if(next)
+		{
+			ctx.lineWidth = 2;
+			ctx.strokeStyle = '#ffdc35';
+			ctx.strokeRect(-width/2-1, -height/2-1, width+2, height+2);
+		}
+	}
+
+	ctx.restore();
+}
 
 export function activate({module, canvas, session})
 {
@@ -12,6 +135,7 @@ export function activate({module, canvas, session})
 
 	canvas.parentElement.append(map);
 	const frame = map.closest('.terrain-sandbox'), ctx = map.getContext('2d');
+	frame.style.setProperty('--chart-padding', padding + 'px');
 
 	/** Stroke behind the ink so even the smallest dot keeps its full colored center. */
 	function paintMarker(color, ringWidth = 0)
@@ -42,7 +166,7 @@ export function activate({module, canvas, session})
 		if(map.hidden) return;
 
 		map.hidden = true;
-		frame.classList.remove('has-flight-map');
+		frame.classList.remove('has-flight-map', 'stack-map-hud');
 	}
 
 	module.drawTerrainMap = data => {
@@ -58,10 +182,15 @@ export function activate({module, canvas, session})
 		const {span, bearing, position, circular} = chart;
 		const size = chart.size ?? Math.round(Math.min(184, data.width*.235, data.height*.245));
 
-		if(map.hidden || map.width !== size)
+		frame.classList.toggle('stack-map-hud', Boolean(chart.stackHud));
+
+		const extent = size + 2*padding;
+
+		if(map.hidden || map.width !== extent)
 		{
 			map.hidden = false;
-			map.width = map.height = size;
+			map.width = map.height = extent;
+			ctx.setTransform(1, 0, 0, 1, padding, padding);
 			frame.style.setProperty('--flight-map-size', size + 'px');
 			frame.classList.add('has-flight-map');
 		}
@@ -80,21 +209,28 @@ export function activate({module, canvas, session})
 
 		const edgeDistance = (x, y) => circular ? Math.hypot(x, y) : Math.max(Math.abs(x), Math.abs(y));
 
-		ctx.clearRect(0, 0, size, size);
+		const edgeFit = (x, y) => mid / Math.max(mid, edgeDistance(x, y));
+		ctx.clearRect(-padding, -padding, extent, extent);
 
-		if(circular)
-		{
-			ctx.save();
-			ctx.beginPath();
-			ctx.arc(mid, mid, mid, 0, 2*Math.PI);
-			ctx.clip();
-		}
+		if(size < 16) return;
+
+		ctx.save();
+		ctx.beginPath();
+
+		if(circular) ctx.arc(mid, mid, mid, 0, 2*Math.PI);
+		else ctx.rect(0, 0, size, size);
+
+		ctx.clip();
 
 		const state = session.terrainSandbox?.state;
 		const circuit = state?.circuit;
 		const route = circuit?.preview ? circuit.activePoints : circuit?.active && circuit.points;
 
-		if(chart.journeyGeneration != null && module.journeyMap?.generation === chart.journeyGeneration)
+		const journey = chart.journeyGeneration != null && module.journeyMap?.generation === chart.journeyGeneration
+			? module.journeyMap
+			: null;
+
+		if(journey)
 		{
 			ctx.save();
 			ctx.translate(mid, mid);
@@ -106,26 +242,10 @@ export function activate({module, canvas, session})
 			{
 				ctx.strokeStyle = color;
 				ctx.lineWidth = width/scale;
-				ctx.stroke(module.journeyMap.path);
+				ctx.stroke(journey.path);
 			}
 
 			ctx.restore();
-
-			for(const [x, z] of module.journeyMap.viewpoints ?? [])
-			{
-				const [px, py] = offset(x, z);
-
-				if(edgeDistance(px, py) > mid-5) continue;
-
-				ctx.beginPath();
-				ctx.moveTo(mid+px, mid+py-4);
-				ctx.lineTo(mid+px+4, mid+py);
-				ctx.lineTo(mid+px, mid+py+4);
-				ctx.lineTo(mid+px-4, mid+py);
-				ctx.closePath();
-
-				paintMarker('#eff8e6');
-			}
 		}
 
 		if(route && chart.showRoute !== false)
@@ -150,31 +270,8 @@ export function activate({module, canvas, session})
 			ctx.strokeStyle = '#ffd272';
 			ctx.stroke();
 		}
-		else if(chart.showRoute && state?.course?.gates?.length > 1)
-		{
-			// A course made of gates has no surveyed road between them.
-			for(const gate of state.course.gates)
-			{
-				const [x, y] = offset(gate.x, gate.z);
 
-				if(edgeDistance(x, y) > mid-4) continue;
-
-				ctx.beginPath();
-				ctx.arc(mid+x, mid+y, 2.5, 0, 2*Math.PI);
-				paintMarker('#ffd272');
-			}
-		}
-
-		for(const [x, z] of chart.mileMarkers ?? [])
-		{
-			const [dx, dy] = offset(x, z);
-
-			if(edgeDistance(dx, dy) > mid-5) continue;
-
-			ctx.beginPath();
-			ctx.arc(mid+dx, mid+dy, 3.5, 0, 2*Math.PI);
-			paintMarker('#80edaf');
-		}
+		ctx.restore();
 
 		ctx.lineWidth = 1;
 		ctx.strokeStyle = '#bad5b5';
@@ -190,7 +287,6 @@ export function activate({module, canvas, session})
 			ctx.lineWidth = 1;
 			ctx.strokeStyle = '#bad5b5';
 			ctx.stroke();
-			ctx.restore();
 		}
 		else ctx.strokeRect(.5, .5, size-1, size-1);
 
@@ -198,22 +294,17 @@ export function activate({module, canvas, session})
 		const feet = [10560, 5280, 1320, 500, 100, 50, 10, 1].find(length => length*FOOT <= span/4) ?? 1;
 		const label = feet >= 1320 ? (feet/5280) + ' mi' : feet + ' ft';
 		const bar = feet*FOOT*scale;
-		// On the full circuit put the labels in the unused corners so a turn cannot take the road under them.
+		// Keep the scale in a spare corner on the full circuit.
 		const centeredLabels = circular && !chart.overview;
 		ctx.font = 'bold 10px monospace';
 		const scaleWidth = Math.max(bar, ctx.measureText(label).width)+10;
-		const headingX = centeredLabels ? mid : 11;
-		const headingTop = centeredLabels ? Math.round(size*.06) : 1;
 		const barCenter = centeredLabels ? mid : size-1-scaleWidth/2;
 		const barY = centeredLabels ? size-Math.ceil(size*.10) : size-5;
 		ctx.fillStyle = '#10201edc';
-		ctx.fillRect(headingX-10, headingTop, 20, 15);
 		ctx.fillRect(barCenter-scaleWidth/2, barY-14, scaleWidth, 18);
 
 		ctx.fillStyle = '#edf8db';
 		ctx.textAlign = 'center';
-		const octant = Math.round(bearing/(Math.PI/4)) + (data.westbound ? 4 : 0);
-		ctx.fillText(headings[(octant%8+8)%8], headingX, headingTop+11);
 		ctx.fillText(label, barCenter, barY-3);
 		ctx.fillRect(barCenter-bar/2, barY, bar, 1);
 		ctx.fillRect(barCenter-bar/2, barY-2, 1, 3);
@@ -221,35 +312,76 @@ export function activate({module, canvas, session})
 
 		ctx.lineJoin = 'round';
 
+		// Gates stay on their surveyed coordinates at both zooms. Clip them at the chart boundary.
+		ctx.save();
+		ctx.beginPath();
+
+		if(circular) ctx.arc(mid, mid, mid, 0, 2*Math.PI);
+		else ctx.rect(0, 0, size, size);
+
+		ctx.clip();
+		const journeyGates = chart.journeyGates ?? [];
+		const [vx, vz] = chart.vehiclePosition ?? position;
+		const nextJourney = nextJourneyGate(journeyGates, chart.journeyPassed ?? {}, state, [vx, vz]);
+		let next = null;
+
+		function gateSymbol(gate, active)
+		{
+			const [x, y] = offset(gate.x, gate.z);
+			const width = Math.min(44, Math.max(14, gate.width*scale));
+
+			if(edgeDistance(x, y) > mid+width/2+5) return;
+
+			drawGate(
+				ctx
+				, mid+x
+				, mid+y
+				, -gate.yaw-bearing
+				, width
+				, gate.role === 'start' || gate.role === 'finish'
+				, active
+			);
+		}
+
+		for(const gate of state?.course?.gates ?? [])
+		{
+			if(chart.nextCheckpoint && gate.x === chart.nextCheckpoint[0] && gate.z === chart.nextCheckpoint[1])
+			next = gate;
+			else gateSymbol(gate, false);
+		}
+
+		for(const gate of journeyGates)
+		{
+			if(gate !== nextJourney) gateSymbol(gate, false);
+		}
+
+		if(nextJourney) gateSymbol(nextJourney, true);
+
+		if(next) gateSymbol(next, true);
+
+		ctx.restore();
+
+		for(const [x, z] of journey?.viewpoints ?? [])
+		{
+			const [dx, dy] = offset(x, z);
+			const fit = edgeFit(dx, dy), px = dx*fit, py = dy*fit;
+
+			ctx.beginPath();
+			ctx.moveTo(mid+px, mid+py-4);
+			ctx.lineTo(mid+px+4, mid+py);
+			ctx.lineTo(mid+px, mid+py+4);
+			ctx.lineTo(mid+px-4, mid+py);
+			ctx.closePath();
+
+			paintMarker('#eff8e6');
+		}
+
 		for(const objective of chart.markers)
 		{
 			const [dx,dy] = offset(objective.x, objective.z);
-			const fit = Math.min(1, (mid-11)/Math.max(1, edgeDistance(dx, dy)));
+			const fit = edgeFit(dx, dy);
 			const x = mid+dx*fit, y = mid+dy*fit;
 			ctx.beginPath();
-
-			if(objective.offroad)
-			{
-				const [ex,ey] = offset(
-					objective.x+Math.cos(objective.yaw)*objective.halfWidth
-					, objective.z-Math.sin(objective.yaw)*objective.halfWidth
-				);
-
-				const size = Math.hypot(ex-dx, ey-dy) || 1, scale = Math.max(5, Math.min(13, size))/size;
-				const ax = (ex-dx)*scale, ay = (ey-dy)*scale;
-				ctx.moveTo(x-ax, y-ay);
-				ctx.lineTo(x+ax, y+ay);
-				paintMarker(objective.color, 2);
-
-				for(const side of [-1,1])
-				{
-					ctx.beginPath();
-					ctx.arc(x+side*ax, y+side*ay, 2, 0, 2*Math.PI);
-					paintMarker(objective.color);
-				}
-
-				continue;
-			}
 
 			if(objective.kind === 'pickup') ctx.rect(x-4, y-4, 8, 8);
 			else ctx.arc(x, y, objective.kind === 'drop' ? 7 : 4, 0, 2*Math.PI);
@@ -261,10 +393,10 @@ export function activate({module, canvas, session})
 		for(const [id,pos] of Object.entries(data.targets ?? {}))
 		{
 			const [x,y] = offset(pos[0], pos[2]);
-			const edge = (mid-8)/Math.max(1, edgeDistance(x, y));
+			const edge = edgeFit(x, y);
 
 			ctx.save();
-			ctx.translate(mid+x*Math.min(1, edge), mid+y*Math.min(1, edge));
+			ctx.translate(mid+x*edge, mid+y*edge);
 
 			ctx.beginPath();
 
@@ -292,7 +424,7 @@ export function activate({module, canvas, session})
 		}
 
 		const [vehicleX, vehicleY] = offset(...(chart.vehiclePosition ?? position));
-		const vehicleFit = Math.min(1, (mid-10)/Math.max(1, edgeDistance(vehicleX, vehicleY)));
+		const vehicleFit = edgeFit(vehicleX, vehicleY);
 		ctx.save();
 		ctx.translate(mid+vehicleX*vehicleFit, mid+vehicleY*vehicleFit);
 
@@ -316,7 +448,7 @@ export function activate({module, canvas, session})
 		for(const [kind, x, z, paint] of data.traffic ?? [])
 		{
 			const [dx, dy] = offset(x, z);
-			const fit = Math.min(1, (mid-10)/Math.max(1, edgeDistance(dx, dy)));
+			const fit = edgeFit(dx, dy);
 			const px = mid+dx*fit, py = mid+dy*fit;
 			ctx.beginPath();
 
@@ -340,6 +472,14 @@ export function activate({module, canvas, session})
 				ctx.arc(px, py, 2.6, 0, 2*Math.PI);
 				paintMarker('#ff9354');
 			}
+		}
+
+		if(size >= 32)
+		{
+			const angle = -bearing + (data.westbound ? Math.PI : 0);
+			const nx = Math.sin(angle), ny = -Math.cos(angle);
+			const radius = mid / edgeDistance(nx, ny);
+			drawNorth(ctx, mid+nx*radius, mid+ny*radius, angle);
 		}
 	};
 

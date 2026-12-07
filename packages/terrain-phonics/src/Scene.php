@@ -4351,6 +4351,7 @@ final class Scene
 		, ?float $localSpan = null
 		, bool $circular = false
 		, ?float $fixedSpan = null
+		, int $inset = 10
 	): ?float {
 		if(!$this->clipmap) return null;
 
@@ -4382,6 +4383,7 @@ final class Scene
 			, $fixedSpan
 			, origin:$materials[0][2]
 			, sharedPalette:$joined
+			, inset:$inset
 		);
 	}
 

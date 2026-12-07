@@ -2235,6 +2235,7 @@ final class Clipmap
 		, array $origin = [0.,0.,0.]
 		, ?string $seed = null
 		, bool $sharedPalette = false
+		, int $inset = 10
 	): ?float {
 		if(!$this->overview) return null;
 
@@ -2258,7 +2259,8 @@ final class Clipmap
 			glUniform4f($p->location('uMaterialOrigin'), $origin[0], $origin[1], $origin[2], empty($this->recipe['flipNorthSouth']) ? 1. : -1.);
 		}
 
-		$n = min($size ?? (int)round(min(184, $w * .235, $h * .245)), $w - 10, $h - 10);
+		$inset = max(0, $inset);
+		$n = min($size ?? (int)round(min(184, $w * .235, $h * .245)), $w - $inset, $h - $inset);
 
 		if($n <= 0) return null;
 
@@ -2311,7 +2313,7 @@ final class Clipmap
 		glUniform1f($p->location('uExtent'), $extent);
 		glUniform1f($p->location('uWaterLevel'), $water);
 		glUniform3f($p->location('uWaterColor'), ...$waterColor);
-		glUniform2f($p->location('uViewportOrigin'), 10, 10);
+		glUniform2f($p->location('uViewportOrigin'), $inset, $inset);
 		$names = ['uOverview','uMapInk','uFine','uFineInk'];
 
 		foreach([...$this->overview['textures'],...$level['textures']] as $i => $tex)
@@ -2321,7 +2323,7 @@ final class Clipmap
 			glUniform1i($p->location($names[$i]), $i);
 		}
 
-		glViewport(10, 10, $n, $n);
+		glViewport($inset, $inset, $n, $n);
 		glDisable(GL_SCISSOR_TEST);
 		glDisable(GL_DEPTH_TEST);
 

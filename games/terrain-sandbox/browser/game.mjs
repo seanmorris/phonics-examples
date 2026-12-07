@@ -4014,9 +4014,9 @@ function markup(journeyMarkup, grassMarkup, offroadMarkup)
 
 	return `<style>
 	.terrain-sandbox{container:terrain-view / size;--lab-inset:12px;--lab-width:clamp(380px,var(--lab-user-width,600px),calc(100cqw - 76px));--lab-slide:translateX(100%);position:relative;width:100%;height:100%;min-height:320px;overflow:hidden;background:#101f28;color:#edf4ee;font:14px/1.4 system-ui,sans-serif}
-	.terrain-sandbox:has(.terrain-instruments:not([hidden])){--radar-room:min(20cqh,18cqw)}.terrain-flight-map{position:absolute;left:10px;bottom:10px;pointer-events:none}.terrain-sandbox.has-flight-map .terrain-hud{bottom:calc(var(--flight-map-size) + 18px)}.terrain-road-preview{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}.terrain-road-preview path{stroke:#efc275;stroke-width:3;fill:none;filter:drop-shadow(0 1px 2px #000);vector-effect:non-scaling-stroke}.terrain-road-preview circle{fill:#102822;stroke:#efc275;stroke-width:2}.terrain-road-preview text{fill:#fff;font:700 12px system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
+	.terrain-sandbox:has(.terrain-instruments:not([hidden])){--radar-room:min(20cqh,18cqw)}.terrain-sandbox{--instrument-inset:32px}.terrain-flight-map{position:absolute;left:calc(var(--instrument-inset) - var(--chart-padding));bottom:calc(var(--instrument-inset) - var(--chart-padding));pointer-events:none}.terrain-sandbox.has-flight-map .terrain-hud{bottom:calc(var(--flight-map-size) + var(--instrument-inset) + var(--chart-padding) + 8px)}.terrain-road-preview{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}.terrain-road-preview path{stroke:#efc275;stroke-width:3;fill:none;filter:drop-shadow(0 1px 2px #000);vector-effect:non-scaling-stroke}.terrain-road-preview circle{fill:#102822;stroke:#efc275;stroke-width:2}.terrain-road-preview text{fill:#fff;font:700 12px system-ui,sans-serif;text-anchor:middle;dominant-baseline:central}
 	.terrain-sandbox:has(.terrain-speedometer:not([hidden])){--radar-room:var(--speedometer-size)}.terrain-instrument-space{position:absolute;inset:0 var(--lab-room,0px) 0 0;pointer-events:none;transition:right .22s cubic-bezier(.2,.7,.2,1)}
-	.terrain-speedometer{position:absolute;right:10px;bottom:10px;pointer-events:none}
+	.terrain-speedometer{position:absolute;right:var(--instrument-inset);bottom:var(--instrument-inset);pointer-events:none}
 	.in-cockpit:not(:has(.terrain-panel[open])) .terrain-hud{display:none}.in-cockpit:not(:has(.terrain-panel[open])) .terrain-hud:has([data-race]:not([hidden])){display:block;bottom:52px}.in-cockpit:not(:has(.terrain-panel[open])) .terrain-hud>:not([data-race]){display:none}.terrain-note a{color:inherit}/* The online lobby gives the element that holds the canvas an inline position. The stage must go on filling the frame, or the picture keeps the shape it started with and its lower edge leaves the view. */.terrain-stage{position:absolute!important;inset:0}
 	.terrain-sandbox button,.terrain-sandbox select,.terrain-sandbox input[type=number],.terrain-sandbox input[type=text]{box-sizing:border-box;background:#244437;color:#fff;border:1px solid #658271;border-radius:6px;min-height:34px;padding:5px 9px;font:inherit}
 	.terrain-sandbox button{cursor:pointer}.terrain-sandbox button:hover{background:#355e4b}.terrain-sandbox button:disabled{opacity:.45;cursor:default}.terrain-sandbox :focus-visible{outline:2px solid #efc275;outline-offset:2px}.terrain-sandbox input{accent-color:#e5bc75}.terrain-sandbox input[type=range]{min-width:0;width:100%}@media(pointer:coarse){.terrain-sandbox input[type=range]{min-height:32px}}
@@ -4133,10 +4133,10 @@ function markup(journeyMarkup, grassMarkup, offroadMarkup)
 		.terrain-tabs [role=tab]{min-height:30px}
 	}
 	.terrain-sandbox:has(.terrain-speedometer:not([hidden])){--map-room:0px}
-	.terrain-sandbox.has-flight-map:has(.terrain-speedometer:not([hidden])){--map-room:calc(var(--flight-map-size) + 8px)}
+	.terrain-sandbox.has-flight-map:has(.terrain-speedometer:not([hidden])){--map-room:calc(var(--flight-map-size) + var(--instrument-inset) + var(--chart-padding))}
 	.terrain-sandbox{--credit-left:12px}
-	.terrain-sandbox.has-flight-map{--credit-left:calc(10px + var(--flight-map-size) + 8px)}
-	.terrain-sandbox:has(.terrain-speedometer:not([hidden])){--credit-right:calc(var(--speedometer-size) + 16px)}
+	.terrain-sandbox.has-flight-map{--credit-left:calc(var(--instrument-inset) + var(--flight-map-size) + var(--chart-padding) + 8px)}
+	.terrain-sandbox:has(.terrain-speedometer:not([hidden])){--credit-right:calc(var(--speedometer-size) + var(--instrument-inset) + 8px)}
 	.terrain-credit-space{position:absolute;z-index:2;left:var(--credit-left);bottom:10px;width:min(580px,calc(100% - var(--credit-left) - var(--credit-right,12px) - var(--lab-room,0px)));container:music-credit / inline-size;pointer-events:none}
 	.terrain-music-credit{box-sizing:border-box;display:flex;align-items:center;width:max-content;max-width:100%;height:128px;gap:18px;padding:12px 20px 12px 14px;border-radius:14px;background:#102822ed;color:#edf4ee}
 	.terrain-music-credit img{width:96px;height:96px;object-fit:contain;flex:none}
@@ -4154,14 +4154,18 @@ function markup(journeyMarkup, grassMarkup, offroadMarkup)
 		.terrain-music-credit strong{font-size:18px}.terrain-music-credit span{font-size:16px}.terrain-music-credit small{font-size:14px}
 	}
 	@container music-credit (max-width:108px){
-		.terrain-music-credit{position:absolute;bottom:calc(var(--speedometer-size,0px) + 8px);flex-direction:row;height:96px;gap:8px;max-width:calc(100cqw + var(--credit-right,12px) - 12px)}
+		.terrain-music-credit{position:absolute;bottom:calc(var(--speedometer-size,0px) + var(--instrument-inset) + 8px);flex-direction:row;height:96px;gap:8px;max-width:calc(100cqw + var(--credit-right,12px) - 12px)}
 		.terrain-music-credit div{text-align:left}
 	}
 	.terrain-sandbox:has(.terrain-music-credit:not([hidden])) .terrain-hud{margin-bottom:134px}
-	.terrain-sandbox:has(.terrain-speedometer:not([hidden])) .terrain-hud{left:calc(16px + var(--map-room));bottom:16px;max-width:calc(100% - var(--map-room) - var(--speedometer-size) - 58px - var(--lab-room,0px))}
+	.terrain-sandbox:has(.terrain-speedometer:not([hidden])) .terrain-hud{left:calc(16px + var(--map-room));bottom:16px;max-width:calc(100% - var(--map-room) - var(--speedometer-size) - var(--instrument-inset) - 48px - var(--lab-room,0px))}
+	.terrain-sandbox.stack-map-hud:has(.terrain-speedometer:not([hidden])) .terrain-hud{
+		left:16px;right:auto;max-width:calc(100% - var(--lab-room,0px) - 32px);
+		bottom:calc(var(--instrument-inset) + max(var(--speedometer-size),var(--flight-map-size) + var(--chart-padding)) + 8px)
+	}
 	@container terrain-view (max-width:560px){
 		.terrain-sandbox.has-race-clock:has(.terrain-speedometer:not([hidden])) .terrain-hud{
-			left:10px;right:10px;bottom:calc(var(--speedometer-size) + 16px);max-width:none
+			left:10px;right:10px;bottom:calc(var(--speedometer-size) + var(--instrument-inset) + 8px);max-width:none
 		}
 	}
 	@container terrain-view (min-width:960px){

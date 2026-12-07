@@ -244,7 +244,8 @@ test('race a separate CPU car on a dry circuit, restart both cars and return to 
 			// The local car draws its square around the translated origin in its own paint color.
 			if(w === h && x === -w/2 && y === -h/2) {
 				const {e, f} = ctx.getTransform();
-				el.carMarkerOffset = Math.hypot(e - el.width/2, f - el.height/2) / el.width;
+				const diameter = parseFloat(getComputedStyle(el).getPropertyValue('--flight-map-size'));
+				el.carMarkerOffset = Math.hypot(e - el.width/2, f - el.height/2) / diameter;
 			}
 			return rect(x, y, w, h);
 		};
@@ -603,78 +604,95 @@ test('fly the F5, pause in a bank, and return to free flight', async({page}) => 
 	expect(errors).toEqual([]);
 });
 
-test('minimap markers keep their paint and white outlines in both map shapes', async({page}) => {
+test('minimap centers contacts on its rim, turns north and keeps gates at their stations', async({page}) => {
 	const path = new URL('../../games/terrain-sandbox/browser/flight-map.mjs', import.meta.url);
 	const source = 'data:text/javascript;base64,' + (await fs.readFile(path)).toString('base64');
 	await page.setContent('<div class="terrain-sandbox"><canvas></canvas></div>');
 
-	const maps = await page.evaluate(async url => {
+	const samples = await page.evaluate(async url => {
 		const {activate} = await import(url);
 		const module = {terrainUnits: {FOOT: .3048}};
-		const close = activate({module, canvas: document.querySelector('canvas'), session: {}});
+		const gates = [
+			{role: 'checkpoint', x: 32, z: -24, width: 18, yaw: Math.PI/2}
+			, {role: 'start', x: -32, z: -24, width: 24, yaw: 0}
+			, {role: 'checkpoint', x: 0, z: 800, width: 20, yaw: 0}
+		];
+		const state = {course: {gates}, journeySquare: 'A'};
+		const close = activate({module, canvas: document.querySelector('canvas'), session: {terrainSandbox: {state}}});
 		const ctx = document.querySelector('.terrain-flight-map').getContext('2d');
 		const result = [];
-
-		// The opening Lab can briefly squeeze a circular map to one pixel before the viewport settles.
-		module.drawTerrainMap({vehicle: 'car', map: {size: 1, span: 200, position: [0,0], bearing: 0, circular: true, markers: []}});
-
+		const north = [];
+		const fillText = ctx.fillText.bind(ctx);
+		ctx.fillText = (label, x, y) => {
+			if(label === 'N')
+			{
+				const p = ctx.getTransform().transformPoint({x,y});
+				north.push([p.x, p.y].map(Math.round));
+			}
+			fillText(label, x, y);
+		};
 		for(const circular of [true, false])
 		{
-			module.drawTerrainMap({
-				vehicle: 'car'
-				, paint: '#101010'
-				, range: {selected: 1}
-				, targets: {1: [-32,0,24]}
-
-				, map: {
-					size: 200
-					, span: 200
-					, position: [0,0]
-					, bearing: 0
-					, circular
-
-					, mileMarkers: [[-32,-24]]
-					, markers: [{kind: 'drop', x: 32, z: -24, color: '#cc2020'}]
-				}
-				, traffic: [['car',32,24,'#181818'],['missile',0,36]]
-			});
-
-			const pixel = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data);
-
-			const whiteRim = (x, y) => {
-				const pixels = ctx.getImageData(x-9, y-9, 19, 19).data;
+			const map = {size: 200, span: 200, position: [0,0], bearing: 0, circular, markers: [], nextCheckpoint: [32,-24]};
+			map.markers = [{kind:'drop', x: -32, z: 24, color:'#cc2020'}];
+			const frame = {vehicle: 'car', paint: '#101010', map, range: {selected:1}, targets:{1:[32,0,24]},
+				traffic: [['car',400,0,'#181818'],['car',-400,400,'#f01818']]};
+			module.drawTerrainMap({...frame, map: {...map, size: 1}});
+			module.drawTerrainMap(frame);
+			const pad = (ctx.canvas.width-map.size)/2;
+			const south = ctx.getImageData(pad+84, pad+180, 32, 24).data;
+			// A clamped checkpoint would leave its ivory rectangle inside the bottom rim.
+			const anchored = !south.some((red,i) => i%4 === 0 && red === 245 && south[i+1] === 241 && south[i+2] === 223);
+			const pixel = (x, y) => Array.from(ctx.getImageData(pad+x, pad+y, 1, 1).data).join(',');
+			const rim = (x,y) => {
+				const area = ctx.getImageData(pad+x-9,pad+y-9,19,19).data;
 				let white = 0;
-
-				for(let i = 0; i < pixels.length; i += 4)
-				{
-					if(Math.min(pixels[i], pixels[i+1], pixels[i+2], pixels[i+3]) >= 235) white++;
-				}
-
+				for(let i=0; i<area.length; i+=4)
+					if(Math.min(area[i],area[i+1],area[i+2],area[i+3]) >= 235) white++;
 				return white >= 4;
 			};
-
-			result.push({
-				player: pixel(100, 100)
-				, rival: pixel(132, 124)
-				, ringCenter: pixel(132, 76)[3]
-				, outlines: [[100,100],[132,124],[100,136],[68,124],[68,76],[132,76]].map(([x,y]) => whiteRim(x, y))
-			});
+			const outlines = [[100,100],[200,100],[132,124],[68,124]].map(([x,y]) => rim(x,y));
+			const dropCenter = pixel(68,124);
+			const corner = circular ? 71 : 100;
+			const local = [
+				pixel(100,100), pixel(202,100), pixel(204,100), pixel(100-corner,100+corner)
+				, pixel(132,82), pixel(136,76), pixel(58,74), pixel(58,77), pixel(68,81), pixel(100,202)
+			];
+			// A sector marker stays at its surveyed position with guidance off and on a full-course chart.
+			Object.assign(map, {nextCheckpoint: [-32,-24], overview: true, span: 400, showRoute: false});
+			module.drawTerrainMap(frame);
+			const overview = [pixel(78,87), pixel(78,90), pixel(84,92), pixel(116,90)];
+			delete map.nextCheckpoint;
+			map.span = 200;
+			map.journeyGates = [
+				{role:'mile', square:0, station:.25, x:-60,z:0,width:16,yaw:0}
+				, {role:'finish', square:0,station:'finish', x:-30,z:0,width:16,yaw:0}
+			];
+			module.drawTerrainMap(frame);
+			const before = pixel(40,100);
+			map.journeyPassed = {'A/0.25':true};
+			module.drawTerrainMap(frame);
+			const after = [pixel(40,100),pixel(70,104)];
+			map.bearing = Math.PI/2;
+			module.drawTerrainMap(frame);
+			module.drawTerrainMap({...frame, westbound:true});
+			result.push({local, overview, before, after, anchored, outlines, dropCenter, north: north.slice(-2), pad});
 		}
-
 		close();
-
 		return result;
-	}, source
-	);
+	}, source);
 
-	for(const map of maps)
+	const yellow = '255,220,53,255', ivory = '245,241,223,255', black = '24,34,31,255', clear = '0,0,0,0';
+	for(const {local,overview,before,after,anchored,outlines,dropCenter,north,pad} of samples)
 	{
-		expect(map).toEqual({
-			player: [16,16,16,255]
-			, rival: [24,24,24,255]
-			, ringCenter: 0
-			, outlines: Array(6).fill(true)
-		});
+		expect(local).toEqual(['16,16,16,255','24,24,24,255','255,255,255,255','240,24,24,255',
+			yellow,clear,black,ivory,clear,clear]);
+		expect(overview).toEqual([black,ivory,yellow,ivory]);
+		expect([before,...after]).toEqual([yellow,ivory,yellow]);
+		expect(anchored).toBe(true);
+		expect(outlines).toEqual([true,true,true,true]);
+		expect(dropCenter).toBe(clear);
+		expect(north).toEqual([[pad-8,pad+100],[pad+208,pad+100]]);
 	}
 });
 
@@ -2575,7 +2593,7 @@ test('drive the Testarossa from a dry clearing and switch vehicles', async({page
 		element.carDraws = 0;
 
 		gl.viewport = (x, y, w, h) => {
-			chartDraw = x === 10 && y === 10;
+			chartDraw = x === 32 && y === 32;
 
 			if(chartDraw) element.chartSize = [w,h];
 
@@ -2589,7 +2607,7 @@ test('drive the Testarossa from a dry clearing and switch vehicles', async({page
 
 			const pixels = () => {
 				const data = new Uint8Array(size*size*4);
-				gl.readPixels(10, 10, size, size, gl.RGBA, gl.UNSIGNED_BYTE, data);
+				gl.readPixels(32, 32, size, size, gl.RGBA, gl.UNSIGNED_BYTE, data);
 
 				return new Uint32Array(data.buffer);
 			};
@@ -2631,40 +2649,38 @@ test('drive the Testarossa from a dry clearing and switch vehicles', async({page
 	await expect(map).toBeVisible();
 	await expect(dial).toHaveAttribute('aria-label', 'Speedometer, 0 miles per hour, nitrous 100%');
 	await expect(page.locator('.terrain-instruments')).toBeHidden();
-	const viewport = await view.boundingBox(), mapBox = await map.boundingBox(), dialBox = await dial.boundingBox();
-	// The car's nitrous arc adds top/left padding outside the matching instrument faces.
-	expect(dialBox.width).toBe(mapBox.width + Math.ceil(mapBox.width*9/160));
+	const viewport = await page.locator('.terrain-instrument-space').boundingBox();
+	const mapBox = await map.boundingBox(), dialBox = await dial.boundingBox();
+	const face = await view.evaluate(element => element.chartSize[0]);
+	const pad = (mapBox.width-face)/2;
+	expect(pad).toBeGreaterThan(20);
+	expect(dialBox.width).toBe(face + Math.ceil(face*9/160));
 
 	const diameter = await dial.evaluate((el, size) => {
-		// Across the lower rim, the solid face fills the full diameter, including the lower-right tangent.
 		const pad = el.width-size, y = pad+Math.floor(size/2);
 		const rgba = el.getContext('2d').getImageData(pad, y, size, 1).data;
-
 		return rgba.filter((value, i) => i%4 === 3 && value > 100).length;
-	}, mapBox.width
-	);
-
-	expect(diameter).toBe(mapBox.width);
+	}, face);
+	expect(diameter).toBe(face);
 	expect(mapBox.width).toBe(mapBox.height);
 	expect(await view.evaluate(el => el.chartSamples)).toEqual([true,true,true,true,true,false,false,false,false]);
 
-	const outline = await map.evaluate(el => {
+	const outline = await map.evaluate((el, pad) => {
 		const ctx = el.getContext('2d'), mid = Math.floor(el.width/2);
-
-		return [[2,2],[el.width-3,el.height-3],[mid,1]].map(([x,y]) => ctx.getImageData(x, y, 1, 1).data[3]);
-	});
-
-	expect(outline.slice(0, 2)).toEqual([0,0]);
+		return [[2,2],[el.width-3,el.height-3],[mid,pad+1]].map(([x,y]) => ctx.getImageData(x, y, 1, 1).data[3]);
+	}, pad);
+	expect(outline.slice(0,2)).toEqual([0,0]);
 	expect(outline[2]).toBeGreaterThan(200);
-	await expect.poll(() => view.evaluate(element => element.chartSize)).toEqual([mapBox.width,mapBox.height]);
-	expect(mapBox.x-viewport.x).toBeCloseTo(10);
-	expect(viewport.x+viewport.width-dialBox.x-dialBox.width).toBeCloseTo(10);
+	const fromLeft = mapBox.x + mapBox.width/2 - viewport.x;
+	const fromRight = viewport.x + viewport.width - (dialBox.x + dialBox.width - face/2);
+	expect(fromLeft).toBeCloseTo(fromRight);
+	expect(fromLeft).toBeCloseTo(viewport.y + viewport.height - (mapBox.y + mapBox.height/2));
+	expect(fromRight).toBeCloseTo(viewport.y + viewport.height - (dialBox.y + dialBox.height - face/2));
 
-	for(const box of [mapBox,dialBox])
-		expect(viewport.y+viewport.height-box.y-box.height).toBeCloseTo(10);
 	const statusBox = await page.locator('.terrain-hud').boundingBox();
-	expect(statusBox.x).toBeGreaterThan(mapBox.x+mapBox.width);
-	expect(statusBox.x+statusBox.width).toBeLessThan(dialBox.x);
+	const fitsBetween = statusBox.x >= mapBox.x+mapBox.width && statusBox.x+statusBox.width <= dialBox.x;
+	const clearsAbove = statusBox.y+statusBox.height <= Math.min(mapBox.y,dialBox.y);
+	expect(fitsBetween || clearsAbove).toBe(true);
 
 	const needle = () => dial.evaluate(element => {
 		const size = element.width, ctx = element.getContext('2d');
