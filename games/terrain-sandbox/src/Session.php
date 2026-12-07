@@ -149,6 +149,8 @@ final class Session
 	private ?CircuitDriver $driver = null;
 	public JourneySigns $journeySigns;
 	public ?JourneyClock $journeyClock = null;
+	/** A journey launched from the game menu parks the car until the selection screen returns. */
+	public bool $parkForJourneyShow = false;
 	private ?JourneyDriver $journeyDriver = null;
 	public ?DeliveryRun $delivery = null;
 	private float $aspect = 16/9;
@@ -1120,7 +1122,7 @@ final class Session
 		{
 			$before = $this->car->state();
 			$patrol=$this->settings['airPatrolEnabled'] && !$this->network && !isset($this->landscape->recipe()['join']) ? $this->airPatrol : null;
-			$finishHold = !$racing && !$this->delivery && $this->journeyClock?->holdingControls($this->time);
+			$finishHold = !$racing && !$this->delivery && $this->holdingJourneyFinish();
 			$this->chase->look = $this->lookAngle();
 			if($finishHold) {
 				$this->car->finishBrake($seconds,$this->journeyClock->brakingTime($this->time));
@@ -2616,7 +2618,7 @@ final class Session
 				$restart=$type==='journey-restart';
 				if($restart && !$this->canRestartJourney()) break;
 				$fork=$type==='journey-fork'; $cpu=$type==='journey-cpu';
-				if($cpu && (!$this->canWatchJourney() || $this->journeyDriver || $this->journeyClock?->holdingControls($this->time))) break;
+				if($cpu && (!$this->canWatchJourney() || $this->journeyDriver || $this->holdingJourneyFinish())) break;
 				$checkpoint=$type==='journey-checkpoint' ? ($action['checkpoint'] ?? '') : null;
 				if($checkpoint!==null && (!is_string($checkpoint) || $checkpoint==='')) break;
 				$stage=$restart ? $this->network?->start : ($action['stage'] ?? $this->square);
@@ -2732,7 +2734,7 @@ final class Session
 			case 'offroad-drive': case 'offroad-watch':
 				$this->startOffroad($type==='offroad-watch'); break;
 			case 'recover-road':
-				if($this->mode !== 'car' || $this->paused || $this->journeyClock?->holdingControls($this->time)) break;
+				if($this->mode !== 'car' || $this->paused || $this->holdingJourneyFinish()) break;
 				$this->recoverCar(false);
 				break;
 			case 'race-reset':
@@ -3621,10 +3623,12 @@ final class Session
 		if($this->mode==='car' && $this->settings['airPatrolEnabled'] && !$this->manualLook())
 			$eye=$this->airPatrol->glanceView($eye,$this->paused ? 1. : $alpha);
 		// Keep the burst inside the finish shot on a steep skyline or after an angled crossing.
-		// Ease back to the driver's framing as control returns.
+		// In the Lab, ease back to the chase view when the driver pulls away after the stop.
 		if($this->mode==='car' && !$this->manualLook() && ($show=$this->weather->finale()) && $this->time >= $show[0]) {
 			$age=$this->time-$show[0];
-			$weight=min(1.,$age/.25,max(0.,(JourneyClock::HOLD_SECONDS+.35-$age)/.35));
+			$parked=1.-min(1.,abs($pose['speed'])/2.);
+			$hold=max($parked,(JourneyClock::HOLD_SECONDS+.35-$age)/.35);
+			$weight=max(0.,min(1.,$age/.25,$hold,(Fireworks::JOURNEY_LIFE-$age)/.35));
 			if($weight>0.) {
 				$eye=clone $eye;
 				$dx=$show[1]-$eye->position[0]; $dz=$show[3]-$eye->position[2];
@@ -4429,6 +4433,18 @@ final class Session
 		return ['time'=>$start === null ? 0. : max(0., $this->time-$start), 'lap'=>null, 'laps'=>null];
 	}
 
+	/** The finish of a live single-player journey whose selection screen owns the return. */
+	public function watchingJourneyFireworks(): bool
+	{
+		return $this->parkForJourneyShow && $this->demo->playhead === null && $this->mode === 'car'
+			&& !$this->delivery && !$this->course->count() && ($this->journeyClock?->split['label'] ?? null) === 'Journey finish';
+	}
+
+	private function holdingJourneyFinish(): bool
+	{
+		return $this->journeyClock?->holdingControls($this->time) || $this->watchingJourneyFireworks();
+	}
+
 	/**
 	 * Tell whether the race or journey being driven has ended and the lettering that says so has run its course.
 	 * @return bool False while racing, while that lettering shows, in another vehicle and during a replay.
@@ -4585,7 +4601,7 @@ final class Session
 		// A preset transition can change the visible aurora while keeping the author's departure value.
 		if($settings['aurora'] != $this->atmosphere->aurora()) $settings['aurora'] = $this->atmosphere->aurora();
 		return ['offroadBuilding'=>$this->offroadPlanner?->progress,'offroadError'=>$this->offroadError,'offroadActive'=>$this->offroad!==null,'offroadCPU'=>$this->offroad?->driving,
-			'circuitWeatherLocked'=>$this->trial !== null,'journeyBraking'=>$this->mode === 'car' && $this->journeyClock?->holdingControls($this->time),
+			'circuitWeatherLocked'=>$this->trial !== null,'journeyBraking'=>$this->mode === 'car' && $this->holdingJourneyFinish(),
 			'journeySignVersion'=>$this->journeySigns->version,'journeyCheckpoints'=>$this->journeySigns->checkpoints,
 			'journeySplit'=>$this->mode === 'car' && !$this->delivery && !$this->course->count() ? $this->journeyClock?->split : null,
 			'journeyBuildProgress'=>$this->journeyBuildProgress,'journeyBuildPhase'=>$this->journeyBuildPhase,'journeySurveying'=>$this->onwardWork ? $this->nextSquare : null,

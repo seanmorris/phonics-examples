@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace TerrainSandbox;
 
 use Phonics\Engine;
+use TerrainPhonics\Fireworks;
 
 /**
  * The front menu: the SEAN MORRIS card, the title, then Single Player, Multiplayer or the Landscape Lab. Single Player chooses a circuit
@@ -154,6 +155,7 @@ final class FrontMenu
 	public function open(Session $session, string $screen = 'logo'): void
 	{
 		$this->shown = true;
+		$session->parkForJourneyShow = false;
 		$this->raced = false;
 		$this->curtain = $this->risen = null;
 		$this->launch = null;
@@ -178,10 +180,21 @@ final class FrontMenu
 	 * @param float $elapsed Seconds since the last frame.
 	 * @param bool $over Whether the race has ended and its closing lettering has run. If that stops holding, as when
 	 * the race is started again, the picture comes back at once.
+	 * @param bool $confirmPressed A fresh confirm press during the journey fireworks.
 	 * @return bool Whether the picture changed.
 	 */
-	public function curtain(Session $session, float $elapsed, bool $over): bool
+	public function curtain(Session $session, float $elapsed, bool $over, bool $confirmPressed = false): bool
 	{
+		if(!$this->shown && $this->raced && !$session->menu && !$session->paused && $session->watchingJourneyFireworks())
+		{
+			if($confirmPressed) {
+				$this->returnToSelection($session);
+				return true;
+			}
+			$age = $session->time - $session->journeyClock->split['at'];
+			$over = $over && $age >= Fireworks::JOURNEY_LIFE - self::FADE;
+		}
+
 		if($this->shown || !$this->raced || !$over)
 		{
 			if($this->curtain === null) return false;
@@ -202,19 +215,24 @@ final class FrontMenu
 
 		if($this->clock - $this->curtain >= self::FADE)
 		{
-			$this->open($session, $this->event === 'delivery' ? 'delivery' : 'select');
-			// The track is the likely next choice.
-			$this->focus = max(0, (int)array_search('track', $this->rows(), true));
+			$this->returnToSelection($session);
 			$this->risen = $this->clock;
 		}
 
 		return true;
 	}
 
+	private function returnToSelection(Session $session): void
+	{
+		$this->open($session, $this->event === 'delivery' ? 'delivery' : 'select');
+		$this->focus = max(0, (int)array_search('track', $this->rows(), true));
+	}
+
 	/** Leave the menu for the sandbox as it stands, as when the menu cannot draw. */
 	public function close(Session $session): void
 	{
 		$this->stopDemo($session);
+		$session->parkForJourneyShow = false;
 		$this->launch = null;
 		$session->paused = false;
 		$this->hide();
@@ -445,7 +463,12 @@ final class FrontMenu
 			if($this->launch->done)
 			{
 				// The cars are placed. The screen lifts once the scene has drawn the land a few times.
-				if($this->settle <= 0) { $this->launch = null; $this->raced = true; $this->hide(); }
+				if($this->settle <= 0) {
+					$this->launch = null;
+					$this->raced = true;
+					$session->parkForJourneyShow = $this->event === 'journey';
+					$this->hide();
+				}
 			}
 			elseif($this->launch->error !== null)
 			{
@@ -895,15 +918,15 @@ final class FrontMenu
 	 * @param int $height Canvas height in pixels.
 	 * @param bool $reducedMotion Whether to hold the slides, pulses and turning models still.
 	 */
-	public function render(int $width, int $height, bool $reducedMotion = false): void
+	public function render(int $width, int $height, bool $reducedMotion = false, bool $fireworks = false): void
 	{
 		if(!$this->shown)
 		{
-			if($this->curtain === null) return;
-			// Over the world, as a finished race's last frames fade to black.
+			if($this->curtain === null && !$fireworks) return;
 			$this->art ??= new MenuArt;
 			$this->art->begin($width, $height, 0.);
-			$this->art->veil(($this->clock - $this->curtain) / self::FADE);
+			if($this->curtain !== null) $this->art->veil(($this->clock - $this->curtain) / self::FADE);
+			else $this->text('PRESS A OR ENTER FOR MENU', 640., 682., 14.);
 			$this->art->flush();
 
 			return;

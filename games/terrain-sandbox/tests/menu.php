@@ -317,4 +317,33 @@ check($front->shown && $world->paused && $said === ['front-menu:curtain', 'front
 check(!$front->curtain($world, .25, true) && count($said) === 2, 'The menu being up ends it');
 check(!$world->raceConcluded(), 'A world with no race run has none concluded');
 
+// Start from a terminal crossing. The finish lettering is still up when a fresh confirm can first skip the show.
+$world->mode = 'car';
+$world->journeyClock = new TerrainSandbox\JourneyClock;
+$world->journeyClock->split = ['label'=>'Journey finish','at'=>5.,'seconds'=>5.];
+foreach([true, false] as $skip) {
+	$front->close($world);
+	(new ReflectionProperty($front, 'raced'))->setValue($front, true);
+	(new ReflectionProperty($front, 'event'))->setValue($front, 'journey');
+	$world->parkForJourneyShow = true;
+	$world->time = 5.1;
+	$said = [];
+	if($skip) {
+		check($front->curtain($world, .01, false, true) && $front->shown && $world->paused
+			&& !$world->parkForJourneyShow && $said === ['front-menu:on'] && $field('risen') === null,
+			'A fresh confirm goes straight to route selection while the finish time is showing');
+		continue;
+	}
+	$world->time = 5. + TerrainPhonics\Fireworks::JOURNEY_LIFE - 1.01;
+	check(!$front->curtain($world, .1, $world->raceConcluded()) && $said === [] && !$front->shown,
+		'The show stays visible after the closing lettering clears');
+	$world->time += .02;
+	for($i = 0; $i < 5; $i++) {
+		$front->curtain($world, .25, $world->raceConcluded());
+		$world->time += .25;
+	}
+	check($front->shown && $world->paused && !$world->parkForJourneyShow && $said === ['front-menu:curtain','front-menu:on'],
+		'The last shells fade into route selection without input');
+}
+
 echo "$checks front menu checks passed.\n";

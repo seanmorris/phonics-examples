@@ -438,12 +438,17 @@ foreach([['B','journey-fork'],['G','journey-cpu'],['C','journey-drive']] as [$st
 		networkCheck($s->view(1.)[0]->pitch > $s->camera->pitch + .02,
 			'The finish camera still frames the fireworks just before driving controls return.');
 		$s->step(1/60);
-		networkCheck(!$s->status()['journeyBraking'],'The finish lock releases at four seconds.');
+		networkCheck(!$s->status()['journeyBraking'],'The Lab finish lock releases at four seconds.');
+		$s->input(['keys'=>[]],0.,1.);
+		for($j=0;$j<100;$j++) $s->step(1/60);
+		networkCheck($s->view(1.)[0]->pitch > $s->camera->pitch + .02,'The parked Lab driver can keep watching the show.');
+		$s->input(['keys'=>['KeyW'=>true,'ShiftLeft'=>true]],0.,1.);
 		for($j=0;$j<40;$j++) $s->step(1/60);
 		networkCheck($s->car->state()['speed']>1. && abs($s->view(1.)[0]->pitch-$s->camera->pitch)<1e-6,
 			'The held throttle accelerates again and the fireworks camera eases back to the chase pitch.');
 		networkCheck($s->landscape->material($east-1.,$gz)==='road','The unobstructed terminal pavement reaches the world boundary.');
-		// A fast manual finish uses the same braking distance budget as the CPU one.
+		// A fast finish in a menu journey uses the same braking distance and stays parked for the show.
+		$s->parkForJourneyShow=true;
 		$s->journeyClock=null;
 		$s->car->spawn($site,$s->landscape,$s->water->level());
 		$car=$s->car->state();
@@ -481,6 +486,11 @@ foreach([['B','journey-fork'],['G','journey-cpu'],['C','journey-drive']] as [$st
 		}
 		networkCheck(count($fresh)>=3,'Returning to the visible arc resumes the volley.');
 		networkCheck(max(array_column($fresh,3))-min(array_column($fresh,3))>90.,'Launches spread across the visible arc.');
+		$s->input(['keys'=>['KeyW'=>true,'ShiftLeft'=>true],'pad'=>[]],0.,1.);
+		while($s->time < $high[0]+12.) $s->step(1/60);
+		networkCheck($s->watchingJourneyFireworks() && $s->car->state()['speed']===0. && $s->view(1.)[0]->pitch > $s->camera->pitch + .02,
+			'The menu journey keeps the car parked and the fireworks in frame past the results, even with the throttle held.');
+		$s->parkForJourneyShow=false;
 
 		$s->load($s->save());
 		networkCheck($s->atmosphere->reverseNorth, 'Reopening a terminal stage keeps its geographic sky.');

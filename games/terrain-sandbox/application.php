@@ -383,6 +383,9 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	$pauseMenu->request($played['page']);
 	// The page sends the pause menu's pad buttons only when they change.
 	if(isset($input['reducedMotion'])) $reducedMotion = (bool)$input['reducedMotion'];
+	$taps = $input['raw']['taps'] ?? [];
+	$confirmPressed = (!empty($input['menuPad'][4]) && empty($menuPad[4]))
+		|| in_array('Enter', $taps, true) || in_array('NumpadEnter', $taps, true);
 	if(isset($input['menuPad']) && is_array($input['menuPad'])) $menuPad = $input['menuPad'];
 	// Selecting a Lab control hands that edit to the session with the simulation still paused.
 	if(!empty($input['editLab']) && $pauseMenu->menu->isOpen && !$pauseMenu->screenshotView()) {
@@ -433,7 +436,8 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	// The front menu reads the same keys and pad. The steps that start its race reach the session as inputs.
 	if($frontOpen && $frontMenu->update($engine, $session, $frameSeconds, $menuPad)) $dirty = true;
 	// A race started from the menu fades to black once its closing lettering has run, and the menu comes back.
-	if(!$frontOpen && $frontMenu->curtain($session, $frameSeconds, !$menuOpen && $session->raceConcluded())) $dirty = true;
+	$playing = !$menuOpen && !$menuShown;
+	if(!$frontOpen && $frontMenu->curtain($session, $frameSeconds, $playing && $session->raceConcluded(), $playing && $confirmPressed)) $dirty = true;
 	// The loading screen has little else to do, so the circuit survey gets most of each frame.
 	if($frontMenu->launching() && $session->findingCircuit()) $session->advanceCircuit(12.);
 	foreach($frontMenu->takePending() as $step)
@@ -915,7 +919,7 @@ $engine->start(
 			}
 			// The pause menu draws last, over the frozen frame and its charts.
 			$pauseMenu->render($width, $height, $session->inputTheme);
-			$frontMenu->render($width, $height, $reducedMotion);
+			$frontMenu->render($width, $height, $reducedMotion, !$liveSession->menu && $liveSession->watchingJourneyFireworks());
 			$engine->device->present();
 			if($sample && !$playback->ready) $playback->ready = $scene->stats()['visible'] > 0;
 			if($jet)
