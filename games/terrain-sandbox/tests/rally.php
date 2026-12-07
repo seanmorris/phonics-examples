@@ -13,9 +13,9 @@ function tile(int $col,int $row,string $preset): array
 {
 	return ['col'=>$col,'row'=>$row,'preset'=>$preset,'seed'=>'first-light','flip'=>false];
 }
-function generate(Session $game,array $layout,array $pins): void
+function generate(Session $game,array $layout,array $pins,array $road=[]): void
 {
-	$game->input(['actions'=>[['type'=>'rally-build','layout'=>$layout,'pins'=>$pins]]],0.,1.6);
+	$game->input(['actions'=>[['type'=>'rally-build','layout'=>$layout,'pins'=>$pins,'road'=>$road]]],0.,1.6);
 	for($i=0;$game->findingCircuit() && $i<50000;$i++) $game->advanceCircuit(4.);
 	check(!$game->findingCircuit(),'The stage survey did not complete.');
 }
@@ -137,6 +137,46 @@ foreach(array_slice($stage['gates'],1) as $index) {
 	$previous=$stations[$index];
 }
 check(end($stage['gates'])===array_key_last($stage['line']),'The split limit truncated the route.');
+// A single recipe must control every paved chunk, the fitted bends, and every timed gate.
+$road=['width'=>26.,'shoulder'=>12.,'crown'=>.25,'turnRadius'=>25.,'gradePreference'=>8.];
+generate($copy,$layout,$pins,$road);
+$custom=$copy->offroad;
+check($custom->data['road']==$road && $custom->data['line']!==$run->data['line'],'Expected a wider, rounded stage.');
+$originalWidth=$run->course->start()['width'];
+foreach($custom->course->gates(false) as $gate)
+	check(abs($gate['width']-$originalWidth-8.)<.001,'A rally gate missed the new pavement width.');
+$samples=[];
+foreach($copy->landscape->roads() as $section) {
+	foreach(['width','shoulder','crown'] as $key) check($section[$key]===$road[$key],"Road chunk ignored $key.");
+	foreach($section['_road']['samples'] as [$x,,$z]) {
+		if($samples && hypot($x-$samples[count($samples)-1][0],$z-$samples[count($samples)-1][1])<1e-6) continue;
+		$samples[]=[$x,$z];
+	}
+}
+for($n=2;$n<count($samples);$n++) {
+	[$ax,$az]=$samples[$n-2]; [$bx,$bz]=$samples[$n-1]; [$cx,$cz]=$samples[$n];
+	$cross=abs(($bx-$ax)*($cz-$bz)-($bz-$az)*($cx-$bx));
+	check(hypot($bx-$ax,$bz-$az)*hypot($cx-$bx,$cz-$bz)*hypot($cx-$ax,$cz-$az)>=2.*25.*$cross,
+		'A painted bend is tighter than the requested radius.');
+}
+foreach($points as [$x,$z]) {
+	$nearest=INF;
+	foreach($samples as [$sx,$sz]) $nearest=min($nearest,hypot($x-$sx,$z-$sz));
+	check($nearest<.01,'Rounding moved an authored pin.');
+}
+$copy->load($copy->save());
+check($copy->offroad->data==$custom->data && $copy->course->export()==$custom->course->export(),'Custom geometry changed on reload.');
+$legacy=json_decode($game->save(),true);
+unset($legacy['offroad']['road']);
+$copy->load(json_encode($legacy,JSON_THROW_ON_ERROR));
+check($copy->offroad->data==$run->data && $copy->course->export()==$run->course->export(),'Old rally file lost its geometry.');
+generate($copy,$layout,$pins,['gradePreference'=>100.]);
+check($copy->offroad->data['line']!==$run->data['line'],'Grade preference did not influence the survey.');
+$playable=$copy->offroad;
+generate($copy,$layout,$pins,['width'=>-1.]);
+check($playable===$copy->offroad && str_contains($copy->status()['offroadError'],'width'),'An invalid road replaced the stage.');
+generate($copy,$layout,$pins,['turnRadius'=>9000.]);
+check($playable===$copy->offroad && $copy->status()['offroadError']!==null,'An impossible turn radius replaced the stage.');
 generate($game,$layout,[[-.32,0],[0,-1]]);
 check($game->offroad===$run && $game->status()['offroadError']!==null,'An invalid point replaced the playable stage.');
 $game->input(['actions'=>[['type'=>'rally-build','layout'=>$layout,'pins'=>$pins],'offroad-cancel']],0.,1.6);

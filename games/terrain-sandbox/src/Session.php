@@ -2862,7 +2862,7 @@ final class Session
 				try {
 					$planner=new OffroadRace($action['layout'] ?? []);
 					$this->offroadWork=$type==='rally-build'
-						? (new RallyStage($planner))->build($action['pins'] ?? [])
+						? (new RallyStage($planner))->build($action['pins'] ?? [],$action['road'] ?? [])
 						: $planner->build($action['pins'] ?? null);
 					$this->offroadPlanner=$planner;
 				} catch(\InvalidArgumentException|\TypeError $error) {

@@ -575,15 +575,23 @@ final class CircuitFinder
 	private function roundEnough(array $points): bool
 	{
 		$count = count($points);
-		foreach($points as $i => [$x,$z])
+		foreach($points as $i => $point)
 		{
-			[$px,$pz] = $points[($i+$count-1)%$count];
-			[$nx,$nz] = $points[($i+1)%$count];
-			$cross = abs(($x-$px)*($nz-$z)-($z-$pz)*($nx-$x));
-			if(hypot($x-$px,$z-$pz)*hypot($nx-$x,$nz-$z)*hypot($nx-$px,$nz-$pz)
-				< 2*$this->controls['circuitTurnRadius']*$cross) return false;
+			if(!self::fitsTurn($points[($i+$count-1)%$count],$point,$points[($i+1)%$count],
+				$this->controls['circuitTurnRadius'])) return false;
 		}
 		return true;
+	}
+
+	/** Compare the circumradius of three consecutive road stations with the requested radius. */
+	public static function fitsTurn(array $a, array $b, array $c, float $radius): bool
+	{
+		$dx=$b[0]-$a[0]; $dz=$b[1]-$a[1];
+		$ex=$c[0]-$b[0]; $ez=$c[1]-$b[1];
+		$cross=abs($dx*$ez-$dz*$ex);
+		$scale=hypot($dx,$dz)*hypot($ex,$ez);
+		if($dx*$ex+$dz*$ez<0. && $cross<=1e-12*$scale) return false;
+		return $scale*hypot($c[0]-$a[0],$c[1]-$a[1]) >= 2.*$radius*$cross;
 	}
 
 	/** Check elevation along three lines across the lane and return their height range. */

@@ -8,8 +8,29 @@ use TerrainPhonics\{Edits,TerrainGrid};
 final class RallyStage
 {
 	public const WIDTH = 18.;
+	public const DEFAULT_ROAD = [
+		'width'=>self::WIDTH, 'shoulder'=>8., 'crown'=>0.,
+		'gradePreference'=>CircuitFinder::DEFAULTS['circuitGradePreference'],
+		'turnRadius'=>CircuitFinder::DEFAULTS['circuitTurnRadius'],
+	];
+
 	private array $tiles, $centers;
 	private int $span;
+
+	/** Old stages omitted road settings and used these dimensions and survey costs. */
+	public static function roadSettings(array $values): array
+	{
+		$settings=self::DEFAULT_ROAD;
+		foreach(['width'=>[.5,1024.], 'shoulder'=>[.01,1024.], 'crown'=>[-1024.,1024.],
+			'gradePreference'=>[0.,100.], 'turnRadius'=>[1.,INF]] as $key=>[$min,$max]) {
+			if(!array_key_exists($key,$values)) continue;
+			$n=$values[$key];
+			if((!is_int($n) && !is_float($n)) || !is_finite($n) || $n<$min || $n>$max)
+				throw new \InvalidArgumentException("Invalid rally road setting: $key.");
+			$settings[$key]=(float)$n;
+		}
+		return $settings;
+	}
 
 	public function __construct(private OffroadRace $grid)
 	{
@@ -71,13 +92,74 @@ final class RallyStage
 		return [min($ax,$bx)-$half,min($az,$bz)-$half,max($ax,$bx)+$half,max($az,$bz)+$half];
 	}
 
-	public function build(array $pins): \Generator
+	/** Smooth in distance along the surveyed polyline so short stations at a via do not pinch the bend.
+	 * Restore the displacement at each authored pin with a smooth interpolation across its two legs. */
+	private static function roundBends(array $path, array $fixed, float $radius): \Generator
 	{
+		$last=array_key_last($path);
+		$distance=[0.];
+		$tight=false;
+		for($i=1;$i<=$last;$i++) {
+			if(($i & 127)===0) yield;
+			$distance[]=$distance[$i-1]+hypot($path[$i][0]-$path[$i-1][0],$path[$i][1]-$path[$i-1][1]);
+			if($i>=2 && !CircuitFinder::fitsTurn($path[$i-2],$path[$i-1],$path[$i],2.5*$radius)) $tight=true;
+		}
+		if(!$tight && $radius<=self::DEFAULT_ROAD['turnRadius']) return $path;
+		// Two box filters form a triangular kernel. Integrate the straight segments exactly so a
+		// long bend looks the same whether the survey put two stations or twenty along its arms.
+		$window=min($distance[$last],3.*$radius);
+		$rounded=$path;
+		for($pass=0;$pass<2;$pass++) {
+			$area=[[0.,0.]];
+			for($i=1;$i<=$last;$i++) {
+				if(($i & 127)===0) yield;
+				$halfStep=.5*($distance[$i]-$distance[$i-1]);
+				foreach([0,1] as $axis)
+					$area[$i][$axis]=$area[$i-1][$axis]+$halfStep*($rounded[$i-1][$axis]+$rounded[$i][$axis]);
+			}
+			$integral=static function(float $d,int &$i) use ($rounded,$distance,$area,$last): array {
+				while($i<$last && $distance[$i]<$d) $i++;
+				$run=$d-$distance[$i-1];
+				$t=.5*$run/($distance[$i]-$distance[$i-1]);
+				$result=[];
+				foreach([0,1] as $axis) {
+					$start=$rounded[$i-1][$axis];
+					$result[]=$area[$i-1][$axis]+$run*($start+$t*($rounded[$i][$axis]-$start));
+				}
+				return $result;
+			};
+			$lo=$hi=1;
+			$filtered=[];
+			foreach($distance as $i=>$d) {
+				if(($i & 127)===0) yield;
+				$a=$integral($d-$window,$lo); $b=$integral($d+$window,$hi);
+				$filtered[]=[($b[0]-$a[0])/(2.*$window),($b[1]-$a[1])/(2.*$window)];
+			}
+			$rounded=$filtered;
+		}
+		$offset=[];
+		foreach($fixed as $i) $offset[$i]=[$path[$i][0]-$rounded[$i][0],$path[$i][1]-$rounded[$i][1]];
+		for($leg=1;$leg<count($fixed);$leg++) {
+			$a=$fixed[$leg-1]; $b=$fixed[$leg];
+			for($i=$a+1;$i<$b;$i++) {
+				$t=($distance[$i]-$distance[$a])/($distance[$b]-$distance[$a]);
+				$t=$t*$t*(3.-2.*$t);
+				foreach([0,1] as $axis) $rounded[$i][$axis]+=(1.-$t)*$offset[$a][$axis]+$t*$offset[$b][$axis];
+			}
+			$rounded[$a]=$path[$a]; $rounded[$b]=$path[$b];
+		}
+		return $rounded;
+	}
+
+	public function build(array $pins, array $road = []): \Generator
+	{
+		$settings=self::roadSettings($road);
 		$anchors=$this->points($pins);
 		$land=$this->grid->land;
 		$survey=new JourneySurvey($land);
 		$from=$anchors[0];
 		$path=[array_slice($from,0,2)];
+		$fixed=[0];
 		foreach(array_slice($anchors,1) as $i=>$to) {
 			$this->grid->progress='Surveying rally leg '.($i+1).' of '.(count($anchors)-1).'…';
 			$destinations=[];
@@ -87,11 +169,13 @@ final class RallyStage
 			foreach($destinations as $next) {
 				if(hypot($next[0]-$from[0],$next[1]-$from[1])<40.)
 					throw new \InvalidArgumentException('Leave at least 132 feet between route points.');
-				$leg=yield from $survey->rallyLeg(array_slice($from,0,2),array_slice($next,0,2),$this->corridor($from,$next));
+				$leg=yield from $survey->rallyLeg(array_slice($from,0,2),array_slice($next,0,2),$this->corridor($from,$next),$settings);
 				array_push($path,...array_slice($leg,1));
 				$from=$next;
 			}
+			$fixed[]=array_key_last($path);
 		}
+		$path=yield from self::roundBends($path,$fixed,$settings['turnRadius']);
 
 		// Continue the pavement behind the grid and beyond the finish. Both gates are inside the graded road.
 		$last=array_key_last($path);
@@ -122,7 +206,7 @@ final class RallyStage
 		// Cut one fitted spline into editable road records, preserving tangents at the shared knots.
 		for($i=0;$i<count($points)-1;$i+=96) {
 			yield from $land->queueSteps(['type'=>'road','material'=>'road','points'=>array_slice($points,$i,97),
-				'handles'=>array_slice($handles,$i,97),'width'=>self::WIDTH,'shoulder'=>8.,'crown'=>0.,'stationSpacing'=>4.]);
+				'handles'=>array_slice($handles,$i,97),'width'=>$settings['width'],'shoulder'=>$settings['shoulder'],'crown'=>$settings['crown'],'stationSpacing'=>4.]);
 		}
 		$land->commit();
 
@@ -140,6 +224,13 @@ final class RallyStage
 			foreach($road['_road']['samples'] as $i=>[$x,,$z]) {
 				if(!$started && hypot($x-$path[1][0],$z-$path[1][1])<.01) $started=true;
 				if(!$started) continue;
+				if(($i & 127)===0) yield;
+				$station=[$x,$z];
+				if(isset($previous) && hypot($x-$previous[0],$z-$previous[1])<1e-6) continue;
+				if(isset($before) && !CircuitFinder::fitsTurn($before,$previous,$station,$settings['turnRadius']))
+					throw new \InvalidArgumentException('A bend is tighter than the minimum turn radius. Spread the route points or reduce the radius.');
+				$before=$previous ?? null;
+				$previous=$station;
 				$finish=$r===array_key_last($roads) && $i===$end;
 				if($this->grid->cell($x,$z)===null)
 					throw new \InvalidArgumentException('A curve leaves the tile layout. Move a route point inside the bend.');
@@ -166,6 +257,6 @@ final class RallyStage
 			$gates[]=$i;
 		}
 		$gates[]=array_key_last($line);
-		return ['format'=>'phonics-rally','layout'=>$this->grid->layout,'line'=>$line,'gates'=>$gates,'pins'=>$pins];
+		return ['format'=>'phonics-rally','layout'=>$this->grid->layout,'line'=>$line,'gates'=>$gates,'pins'=>$pins,'road'=>$settings];
 	}
 }

@@ -385,7 +385,7 @@ export function activate({module, canvas, session, services})
 	const push = action => { actions.push(typeof action === 'string' ? {type: action} : action); };
 
 	const offroad = module.terrainOffroadEditor.mount(frame, push, signal);
-	const rally = module.terrainOffroadEditor.mount(frame, push, signal, 'rally');
+	const rally = module.terrainOffroadEditor.mount(frame, push, signal, 'rally', terrainUnits);
 
 	shell.bridge('terrainOffroad', raw => {
 		const doc = JSON.parse(raw);

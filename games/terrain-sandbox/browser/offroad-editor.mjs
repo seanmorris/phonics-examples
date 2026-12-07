@@ -1,3 +1,25 @@
+const roadFields = [
+	{key: 'width', label: 'Pavement width', unit: 'ft', initial: 18, min: .5, max: 1024}
+	, {key: 'shoulder', label: 'Shoulder width', unit: 'ft', initial: 8, min: .01, max: 1024}
+	, {key: 'crown', label: 'Crown height', unit: 'ft', initial: 0, min: -1024, max: 1024}
+	, {key: 'gradePreference', label: 'Grade preference', unit: 'gradeCostAt20', initial: 8, min: 0, max: 100}
+	, {key: 'turnRadius', label: 'Minimum turn radius', unit: 'ft', initial: 6, min: 1}
+];
+
+const roadDefaults = Object.fromEntries(roadFields.map(f => [f.key, f.initial]));
+
+function roadGeometry()
+{
+	const fields = roadFields.map(({key, label, unit, initial, min, max}) =>
+		`<label>${label} · ${unit === 'ft' ? 'ft' : '%'}<input data-or="${key}" type="number" required
+			data-unit="${unit}" data-circuit-initial="${initial}" value="${initial}" min="${min}" ${max === undefined ? '' : `max="${max}"`} step="any"></label>`
+	).join('');
+
+	return `<h3>Road geometry</h3><div class="offroad-fields">${fields}</div>
+	<p class="terrain-note">Shoulder width applies on each side. Crown height raises or lowers the center of the pavement.
+	Grade preference sets the extra travel cost on a 20% slope. Increase the minimum turn radius for wider bends.</p>`;
+}
+
 /** The Lab edits tiles and checkpoint positions. PHP surveys the terrain and resolves the course. */
 function markup(options, mode = 'offroad')
 {
@@ -38,6 +60,7 @@ function markup(options, mode = 'offroad')
 	<label>${rally
 		? 'Split spacing'
 		: 'Gate spacing'} (mi)<input data-or="spacing" type="number" min=".1" max="10" step=".1"></label></div>
+	${rally ? roadGeometry() : ''}
 	<div class="offroad-tools"><button type="button" data-or="build">${rally ? 'Generate road' : 'Generate race'}</button><button type="button" data-or="cancel" hidden>Cancel</button>
 	<button type="button" data-or="drive">Drive from start</button><button type="button" data-or="watch">Watch CPU</button></div>
 	<div class="offroad-tools"><button type="button" data-or="open">Load ${rally
@@ -48,7 +71,7 @@ function markup(options, mode = 'offroad')
 	return rally ? html.replaceAll('data-or=', 'data-rally=') : html;
 }
 
-function mount(frame, push, signal, mode = 'offroad')
+function mount(frame, push, signal, mode = 'offroad', units)
 {
 	const rally = mode === 'rally';
 	const attr = rally ? 'data-rally' : 'data-or';
@@ -60,6 +83,7 @@ function mount(frame, push, signal, mode = 'offroad')
 
 	const tile = (col, row) => ({col,row,preset: 'rolling-prairie',seed: 'first-light',flip: false});
 	let layout = {tiles: [tile(0, 0)],span: 2048,miles: 3,spacing: .5,loop: !rally}, selected = 0, zoom = 1;
+	let road = {...roadDefaults};
 	let pins = null, selectedPin = -1;
 	let plan = null, working = false, note = '', drag = null, active = false, pending = null, serial = rally ? -1 : 0;
 	const images = new Map();
@@ -282,7 +306,12 @@ function mount(frame, push, signal, mode = 'offroad')
 		for(const k of ['drive','watch']) field(k).disabled = working || !plan || !active;
 		field('save').disabled = working || (rally ? !joined : !plan || !active);
 
-		if(rally) field('example').disabled = working;
+		if(rally)
+		{
+			field('example').disabled = working;
+
+			for(const {key} of roadFields) units.setFieldValue(field(key), road[key]);
+		}
 
 		if(rally) field('unpin').disabled = working || selectedPin<=0 || selectedPin>=routePoints().length-1;
 
@@ -311,10 +340,23 @@ function mount(frame, push, signal, mode = 'offroad')
 			{
 				type: mode + '-build'
 				, layout: structuredClone(layout)
-				, ...(rally ? {pins: routePoints()} : pins ? {pins} : {})
+				, ...(rally ? {pins: routePoints(), road: {...road}} : pins ? {pins} : {})
 			}
 		);
 	}
+
+	if(rally)
+	for(const {key} of roadFields)
+	field(key).addEventListener('change', () => {
+		const el = field(key);
+
+		if(el.reportValidity())
+		{
+			road[key] = units.metricValue(el);
+			change();
+		}
+		else update();
+	}, {signal});
 
 	for(const k of ['preset','seed','flip','span','loop','spacing','miles'])
 	field(k)?.addEventListener('change', () => {
@@ -349,6 +391,7 @@ function mount(frame, push, signal, mode = 'offroad')
 				, loop: false
 			};
 
+			road = {...roadDefaults};
 			pins = [[-.32, 0], [.85, .05], [1, -1.25]];
 			selected = 0;
 			selectedPin = -1;
@@ -398,7 +441,7 @@ function mount(frame, push, signal, mode = 'offroad')
 		if(action==='save' && (plan || rally))
 		{
 			const url = URL.createObjectURL(new Blob([JSON.stringify(
-				rally ? {format: 'phonics-rally',version: 1,layout,pins: routePoints()} : plan
+				rally ? {format: 'phonics-rally',version: 1,layout,pins: routePoints(),road} : plan
 			)], {type: 'application/json'}
 			));
 
@@ -424,7 +467,12 @@ function mount(frame, push, signal, mode = 'offroad')
 			if(doc?.format!==(rally ? 'phonics-rally' : 'phonics-offroad') || doc.version!==1)
 				throw Error(rally ? 'Choose a saved rally stage.' : 'Choose a saved off-road race.');
 
-			push(rally ? {type: 'rally-build',layout: doc.layout,pins: doc.pins} : {type: 'offroad-open',plan: doc});
+			push(
+				rally
+					? {type: 'rally-build',layout: doc.layout,pins: doc.pins,road: doc.road}
+					: {type: 'offroad-open',plan: doc}
+			);
+
 			working = true;
 			note = 'Loading race…';
 		}
@@ -579,6 +627,7 @@ function mount(frame, push, signal, mode = 'offroad')
 				if(rally)
 				{
 					pins = structuredClone(doc.pins);
+					road = {...roadDefaults, ...doc.road};
 					selectedPin = -1;
 				}
 

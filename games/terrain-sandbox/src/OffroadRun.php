@@ -48,6 +48,7 @@ final class OffroadRun
 			if($planner->layout['loop'] || !is_array($plan['pins'] ?? null))
 				throw new \InvalidArgumentException('A rally needs an open route and its authoring points.');
 			(new RallyStage($planner))->points($plan['pins']);
+			$road=RallyStage::roadSettings($plan['road'] ?? []);
 		}
 		$land = ($this->rally ? $groundLand : null) ?? $planner->land;
 		$limit = $land->recipe()['worldSize'] / 2 - 4;
@@ -97,9 +98,10 @@ final class OffroadRun
 				, $z
 				, $yaw
 				, 1
-				, $this->rally ? RallyStage::WIDTH + 2. : OffroadRace::WIDTH
+				, $this->rally ? $road['width'] + 2. : OffroadRace::WIDTH
 				, $this->rally ? null : OffroadRace::HEIGHT
 				, $ground
+				, $this->rally
 			);
 
 			if(!isset($row['gate']) || !empty($row['merged']))
@@ -127,7 +129,7 @@ final class OffroadRun
 			, 'line' => $line
 			, 'gates' => $indices
 			, 'length' => $length
-		] + ($this->rally ? ['pins'=>$plan['pins']] : []);
+		] + ($this->rally ? ['pins'=>$plan['pins'],'road'=>$road] : []);
 	}
 
 	public function reset(): void

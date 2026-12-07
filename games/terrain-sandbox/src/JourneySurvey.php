@@ -71,10 +71,10 @@ final class JourneySurvey
 	}
 
 	/** Keep the survey inside the selected pair of landscape tiles. */
-	public function rallyLeg(array $start, array $end, array $bounds): \Generator
+	public function rallyLeg(array $start, array $end, array $bounds, array $road = RallyStage::DEFAULT_ROAD): \Generator
 	{
 		[$left,$top,$right,$bottom]=$bounds;
-		$path=yield from $this->contourCrossing($start,$end,12,$left,$right,null,1,null,[$top,$bottom]);
+		$path=yield from $this->contourCrossing($start,$end,12,$left,$right,null,1,null,[$top,$bottom],$road);
 		if(!$path) throw new \RuntimeException('No road corridor here. Move a route point farther inside its tile.');
 		return $path;
 	}
@@ -83,9 +83,19 @@ final class JourneySurvey
 	 * allow long traverses with a gradual climb. Sample the grade halfway along each edge
 	 * and the ground under both verges before choosing a lane. */
 	private function contourCrossing(array $start,array $end,int $radius,
-		float $minX,float $maxX,?float $divider,int $side,?array $access=null,?array $zBounds=null): \Generator
+		float $minX,float $maxX,?float $divider,int $side,?array $access=null,?array $zBounds=null,?array $road=null): \Generator
 	{
 		$freeEnds=$access!==null;
+		$verge=self::VERGE;
+		$bendCost=240.;
+		$gradeAdjustment=0.;
+		if($road!==null) {
+			$defaults=RallyStage::DEFAULT_ROAD;
+			$verge+=.5*($road['width']-$defaults['width']);
+			$bendCost*=sqrt($road['turnRadius']/$defaults['turnRadius']);
+			// The original survey already penalizes climbs. Adjust the quadratic grade cost around that baseline.
+			$gradeAdjustment=$road['gradePreference']-$defaults['gradePreference'];
+		}
 		[$x0,$z0]=$start;
 		$dx=$end[0]-$x0; $dz=$end[1]-$z0;
 		$length=hypot($dx,$dz); $ux=$dx/$length; $uz=$dz/$length;
@@ -108,8 +118,8 @@ final class JourneySurvey
 					$next[$k]=$freeEnds ? $this->approachCost($x,$z,-1)+.15*abs($k)*$lateral+self::accessCost($access,$z) : 0.;
 					continue;
 				}
-				$bank=max(abs($this->height($x-self::VERGE*$uz,$z+self::VERGE*$ux)-$h),
-					abs($this->height($x+self::VERGE*$uz,$z-self::VERGE*$ux)-$h));
+				$bank=max(abs($this->height($x-$verge*$uz,$z+$verge*$ux)-$h),
+					abs($this->height($x+$verge*$uz,$z-$verge*$ux)-$h));
 				$reach=$freeEnds && ($i===1 || $i===$rows) ? 0 : 4;
 				for($j=$k-$reach;$j<=$k+$reach;$j++) {
 					if(!isset($cost[$j])) continue;
@@ -119,8 +129,9 @@ final class JourneySurvey
 					$bend=$i<2 ? 0. : atan2(($k-$j)*$lateral,$step)
 						-atan2(($j-$parents[$i-1][$j])*$lateral,$step);
 					$score=$cost[$j]+$run*(1.+.002*max(0.,$h-$this->sea)+.035*max(0.,$bank-2.)**2
-						+.25*max(0.,$this->sea+5.-min($h,$old,$m)))+240.*$bend*$bend
+						+.25*max(0.,$this->sea+5.-min($h,$old,$m)))+$bendCost*$bend*$bend
 						+self::climb($h-$m,.5*$run)+self::climb($m-$old,.5*$run);
+					if($gradeAdjustment!=0.) $score+=$gradeAdjustment*(($h-$m)**2+($m-$old)**2)/(.5*$run);
 					if($score<($next[$k]??INF)) { $next[$k]=$score; $parents[$i][$k]=$j; }
 				}
 			}

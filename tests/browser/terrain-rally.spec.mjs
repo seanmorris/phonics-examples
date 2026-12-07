@@ -11,6 +11,13 @@ test('Rally Lab edits route points, builds a paved stage and reloads its draft',
 	const status = () => page.locator('canvas[data-terrain-sandbox]').evaluate(el => JSON.parse(el.dataset.terrainSandbox));
 	await expect(panel).toBeVisible({timeout: slow(60_000)});
 	await expect(control('drive')).toBeDisabled();
+	await expect(control('gradePreference')).toHaveValue('32');
+	await expect(control('turnRadius')).toHaveValue('19.69');
+	for(const [key, value] of Object.entries({width:'80', shoulder:'24', crown:'1', gradePreference:'48', turnRadius:'28'}))
+	{
+		await control(key).fill(value);
+		await control(key).press('Tab');
+	}
 	await control('tool').selectOption('via');
 	const map = panel.locator('canvas');
 	await map.click({position: await map.evaluate(el => ({x: el.clientWidth*.5, y: el.clientHeight*.45}))});
@@ -22,6 +29,7 @@ test('Rally Lab edits route points, builds a paved stage and reloads its draft',
 	const doc = JSON.parse(await fs.readFile(await file.path(), 'utf8'));
 	expect(doc.format).toBe('phonics-rally');
 	expect(doc.pins).toHaveLength(3);
+	expect(doc.road).toEqual({width:24.384, shoulder:7.3152, crown:.3048, gradePreference:12, turnRadius:8.5344});
 
 	await control('unpin').click();
 	await control('build').click();
@@ -40,6 +48,8 @@ test('Rally Lab edits route points, builds a paved stage and reloads its draft',
 	const again = page.waitForEvent('download');
 	await control('save').click();
 	const reopened = JSON.parse(await fs.readFile(await (await again).path(), 'utf8'));
+	await expect(control('width')).toHaveValue('80');
+	expect(reopened.road).toEqual(doc.road);
 	expect(reopened.pins).toEqual(doc.pins);
 	expect(reopened.layout.tiles).toEqual(doc.layout.tiles);
 });
