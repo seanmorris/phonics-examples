@@ -71,12 +71,192 @@ final class JourneySurvey
 	}
 
 	/** Keep the survey inside the selected pair of landscape tiles. */
-	public function rallyLeg(array $start, array $end, array $bounds, array $road = RallyStage::DEFAULT_ROAD): \Generator
+	public function rallyLeg(array $start, array $end, array $bounds, array $road = RallyStage::DEFAULT_ROAD, bool $allowPass=true, bool &$usedPass=false): \Generator
 	{
 		[$left,$top,$right,$bottom]=$bounds;
 		$path=yield from $this->contourCrossing($start,$end,12,$left,$right,null,1,null,[$top,$bottom],$road);
 		if(!$path) throw new \RuntimeException('No road corridor here. Move a route point farther inside its tile.');
-		return $path;
+		// A shared edge between two occupied tiles can connect terrain at very different elevations.
+		$dx=$right-$left; $dz=$bottom-$top;
+		if(!$allowPass || $dx===$dz) return $path;
+		$axis=$dx>$dz ? 0 : 1;
+		$span=min($dx,$dz);
+		$border=$axis===0 ? .5*($left+$right) : .5*($top+$bottom);
+		$candidate=yield from $this->borderPass($path,$axis,$border,$span,$bounds,$road);
+		if($candidate===$path) return $path;
+		$usedPass=true;
+		// Fillet the survey corners before fitting the spline, including both splices into the pass.
+		for($pass=0;$pass<2;$pass++) {
+			$rounded=[$candidate[0]];
+			for($i=1;$i<count($candidate)-1;$i++) {
+				[$x,$z]=$candidate[$i];
+				foreach([$candidate[$i-1],$candidate[$i+1]] as [$u,$v]) $rounded[]=[$x+.30*($u-$x),$z+.30*($v-$z)];
+				if(($i&63)===0) yield;
+			}
+			$rounded[]=end($candidate); $candidate=$rounded;
+		}
+		return yield from self::evenKnots($candidate,max(8.,min(18.,$road['turnRadius'])));
+	}
+
+	/** A departure can start across or away from the finish to get around the back of a dune.
+	 * Search bearings across the dry approach instead of requiring progress on every step. */
+	private function gateApproach(array $start,array $end,array $bounds,float $gradePreference): \Generator
+	{
+		$cols=max(4,min(70,(int)ceil(($bounds[2]-$bounds[0])/42.)));
+		$rows=max(4,min(70,(int)ceil(($bounds[3]-$bounds[1])/42.)));
+		$stepX=($bounds[2]-$bounds[0])/$cols; $stepZ=($bounds[3]-$bounds[1])/$rows;
+		if($stepX<=0. || $stepZ<=0.) return [];
+		$cell=static fn($p)=>(int)round(($p[0]-$bounds[0])/$stepX)*($rows+1)+(int)round(($p[1]-$bounds[1])/$stepZ);
+		$from=$cell($start); $to=$cell($end);
+		if($from===$to) return [];
+		$neighbors=[[1,0],[0,1],[-1,0],[0,-1]];
+		foreach([-1,1] as $x) foreach([-1,1] as $z) array_push($neighbors,[$x,$z],[$x,2*$z],[2*$x,$z]);
+		$sites=[$from=>[...$start,$this->height(...$start)],$to=>[...$end,$this->height(...$end)]];
+		$queue=new \SplPriorityQueue; $queue->insert($from,0.);
+		$cost=[$from=>0.]; $parent=$closed=[];
+		$gradeAdjustment=$gradePreference-RallyStage::DEFAULT_ROAD['gradePreference'];
+		while(!$queue->isEmpty()) {
+			$k=$queue->extract();
+			if($k===$to) break;
+			if(isset($closed[$k])) continue;
+			$closed[$k]=true; $i=intdiv($k,$rows+1); $j=$k%($rows+1); [$x,$z,$h]=$sites[$k];
+			foreach($neighbors as [$dx,$dz]) {
+				$a=$i+$dx; $b=$j+$dz;
+				if($a<0 || $a>$cols || $b<0 || $b>$rows) continue;
+				$n=$a*($rows+1)+$b;
+				if(isset($closed[$n])) continue;
+				if(!isset($sites[$n])) {
+					$u=$bounds[0]+$a*$stepX; $v=$bounds[1]+$b*$stepZ; $sites[$n]=[$u,$v,$this->height($u,$v)];
+				}
+				[$u,$v,$y]=$sites[$n];
+				$run=hypot($u-$x,$v-$z); $m=$this->height(.5*($x+$u),.5*($z+$v));
+				$value=$cost[$k]+$run+self::climb($m-$h,.5*$run)+self::climb($y-$m,.5*$run)
+					+$run*max(0.,$this->sea+2.-min($m,$y))+$gradeAdjustment*(($m-$h)**2+($y-$m)**2)/(.5*$run);
+				if($k===$from) {
+					$rx=$x+60.*($x-$u)/$run; $rz=$z+60.*($z-$v)/$run;
+					if($rx<$bounds[0] || $rx>$bounds[2] || $rz<$bounds[1] || $rz>$bounds[3]) continue;
+					$value+=12.*($this->height($rx,$rz)-$h)**2;
+				}
+				if($value>=($cost[$n]??INF)) continue;
+				$cost[$n]=$value; $parent[$n]=$k;
+				$queue->insert($n,-($value+hypot($u-$end[0],$v-$end[1])+3.*abs($y-$sites[$to][2])));
+			}
+			yield;
+		}
+		if(!isset($parent[$to])) return [];
+		$path=[];
+		for($i=$to;;$i=$parent[$i]) {
+			$path[]=array_slice($sites[$i],0,2);
+			if($i===$from) break;
+		}
+		return array_reverse($path);
+	}
+
+	/** Lay out long traverses with a semicircular turn between the opposing arms. Each
+	 * station gives a lateral position, offset across the slope, and distance from the start. */
+	private static function traverseStations(float $startAt,float $endAt,float $lo,float $hi,float $radius,
+		float $requiredRun,bool $towardHigh): array
+	{
+		$points=[$startAt];
+		$run=0.;
+		for($i=0;$i<8;$i++) {
+			$next=$towardHigh ? $hi : $lo;
+			$run+=abs($next-end($points)); $points[]=$next; $towardHigh=!$towardHigh;
+			if($run+abs($endAt-$next)>=$requiredRun) break;
+		}
+		$points[]=$endAt;
+		// Plan the turns in road distance. A half-circle separates the incoming and returning arms.
+		$guide=[[$startAt,0.,0.]]; $station=0.;
+		for($i=1;$i<count($points);$i++) {
+			$start=$points[$i-1]; $finish=$points[$i]; $leg=abs($finish-$start);
+			$steps=max(1,(int)ceil($leg/22.)); $sign=$finish>$start ? 1. : -1.;
+			for($j=1;$j<=$steps;$j++) {
+				$d=$leg*$j/$steps;
+				$lead=$i>1 ? max(0.,1.-$d/(6.*$radius)) : 0.;
+				$tail=$i<count($points)-1 ? max(0.,1.-($leg-$d)/(6.*$radius)) : 0.;
+				$guide[]=[$start+$sign*$d,$radius*($lead*$lead-$tail*$tail),$station+$d];
+			}
+			$station+=$leg;
+			if($i===count($points)-1) break;
+			for($j=1;$j<=8;$j++) {
+				$t=M_PI*$j/8.;
+				$guide[]=[$finish+$sign*$radius*sin($t),-$radius*cos($t),$station+$radius*$t];
+			}
+			$station+=$radius*M_PI;
+		}
+		return $guide;
+	}
+
+	/** Try sustained traverses on either side of a large step in sea-relative terrain height.
+	 * Follow successive terrain contours during the descent and keep every authored endpoint. */
+	private function borderPass(array $path,int $axis,float $border,float $span,array $bounds,array $road): \Generator
+	{
+		$end=array_key_last($path); $direction=$path[$end][$axis]>$path[0][$axis] ? 1. : -1.;
+		if($direction*($border-$path[0][$axis])<=0. || $direction*($path[$end][$axis]-$border)<=0.) return $path;
+		$a=0; $b=$end; $margin=.10*$span;
+		while($a+1<$b && ($border-$path[$a+1][$axis])*$direction>$margin) $a++;
+		while($b-1>$a && ($path[$b-1][$axis]-$border)*$direction>$margin) $b--;
+		$from=$path[$a]; $to=$path[$b];
+		$h0=$this->height(...$from); $h1=$this->height(...$to);
+		$rise=abs($h1-$h0);
+		if($rise<max(45.,.30*abs($to[$axis]-$from[$axis]))) return $path;
+		$old=array_slice($path,$a,$b-$a+1);
+		[, $bestCost,$bestPeak]=yield from $this->earthworks($old,.5*$road['width']);
+		if($bestPeak<self::DETOUR_ERROR) return $path;
+		$best=$old; $radius=max(.70*$road['width'],2.5*$road['turnRadius']);
+		$cross=1-$axis;
+		$lo=$bounds[$cross]+.09*$span+$radius; $hi=$bounds[$cross+2]-.09*$span-$radius;
+		if($hi-$lo<6.*$radius || min($from[$cross],$to[$cross])<=$lo || max($from[$cross],$to[$cross])>=$hi) return $path;
+		foreach([true,false] as $towardHigh) {
+			$guide=self::traverseStations($from[$cross],$to[$cross],$lo,$hi,$radius,$rise/.085,$towardHigh);
+			$station=end($guide)[2];
+			$proposed=[$from]; $previous=$from[$axis];
+			$width=$to[$axis]-$from[$axis];
+			foreach(array_slice($guide,1,-1) as [$z,$offset,$d]) {
+				$t=$d/$station; $target=$h0+($h1-$h0)*$t;
+				$hint=$from[$axis]+$width*$t;
+				$cost=INF; $bestX=$hint; $lastX=$from[$axis]; $lastHeight=null;
+				// Look for the requested contour across the slope, favoring the branch we arrived on.
+				for($j=0;$j<=48;$j++) {
+					$x=$from[$axis]+$width*$j/48.;
+					$h=$axis===0 ? $this->height($x,$z) : $this->height($z,$x);
+					$pick=$x; $err=abs($h-$target);
+					if($lastHeight!==null && ($h-$target)*($lastHeight-$target)<=0. && $lastHeight!=$h) {
+						$pick=$lastX+($x-$lastX)*($target-$lastHeight)/($h-$lastHeight);
+						$err=0.;
+					}
+					$v=$err+.06*abs($previous-$pick)+.015*abs($hint-$pick);
+					if($v<$cost) { $cost=$v; $bestX=$pick; }
+					$lastX=$x; $lastHeight=$h;
+				}
+				$previous=$bestX;
+				$x=$bestX+$direction*$offset;
+				$proposed[]=$axis===0 ? [$x,$z] : [$z,$x];
+				yield;
+			}
+			$proposed[]=$to;
+			for($pass=0;$pass<2;$pass++) {
+				$smooth=$proposed;
+				for($i=1;$i<count($proposed)-1;$i++)
+					$smooth[$i][$axis]=.25*($proposed[$i-1][$axis]+2.*$proposed[$i][$axis]+$proposed[$i+1][$axis]);
+				$proposed=$smooth;
+			}
+			[, $cost,$peak]=yield from $this->earthworks($proposed,.5*$road['width']);
+			if($cost<$bestCost && $peak<$bestPeak) {
+				$best=$proposed; $bestCost=$cost; $bestPeak=$peak;
+			}
+		}
+		if($best===$old) return $path;
+		$before=array_slice($path,0,$a+1); $after=array_reverse(array_slice($path,$b));
+		foreach([&$before,&$after] as &$entry) {
+			if(count($entry)<3) continue;
+			$box=$bounds;
+			if($entry[0][$axis]<$border) $box[$axis+2]=end($entry)[$axis]; else $box[$axis]=end($entry)[$axis];
+			$plan=yield from $this->gateApproach($entry[0],end($entry),$box,$road['gradePreference']);
+			if($plan) $entry=yield from self::roundPass($plan);
+		}
+		unset($entry);
+		return [...$before,...array_slice($best,1,-1),...array_reverse($after)];
 	}
 
 	/** Search across the slope as well as along the highway. Multiple lanes per forward step
@@ -568,14 +748,14 @@ final class JourneySurvey
 
 	/** Bound a driveable elevation from both ends of the proposed road. Measure the
 	 * resulting cut or fill over the pavement width, including between survey stations. */
-	private function earthworks(array $path): \Generator
+	private function earthworks(array $path,float $verge=self::VERGE): \Generator
 	{
 		$rows=$low=$high=[]; $risk=[]; $score=$peak=0.;
 		for($i=1;$i<count($path);$i++) {
 			[$a,$b]=$path[$i-1]; [$x,$z]=$path[$i];
 			$dx=$x-$a; $dz=$z-$b; $run=hypot($dx,$dz);
 			$n=max(1,(int)ceil($run/36.)); $ds=$run/$n;
-			$nx=-self::VERGE*$dz/max(.01,$run); $nz=self::VERGE*$dx/max(.01,$run);
+			$nx=-$verge*$dz/max(.01,$run); $nz=$verge*$dx/max(.01,$run);
 			for($j=$i===1 ? 0 : 1;$j<=$n;$j++) {
 				$px=$a+$dx*$j/$n; $pz=$b+$dz*$j/$n;
 				$h=$this->height($px,$pz);
@@ -686,6 +866,11 @@ final class JourneySurvey
 			if($fold!==null) array_splice($path,$i+1,$fold-$i-1);
 			if(($i&31)===0) yield;
 		}
+		return yield from self::evenKnots($path,$width);
+	}
+
+	private static function evenKnots(array $path,float $width): \Generator
+	{
 		// Fit at even distances. A spline through alternating long and short survey steps
 		// overshoots on the short side of a bend, sometimes folding back into a tire track.
 		$stations=[0.];

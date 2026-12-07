@@ -43,7 +43,7 @@ Choose **World size** in the **Landscape** tab before selecting **Generate**. St
 
 ## Build a rally stage
 
-Open **Landscape Lab → Play → Rally**. For a short first drive, select **Generate road** on the prairie tile. For a longer stage, select **Try Prairie → Canyon → Mountain Ridges**, then **Generate road**. The survey follows the terrain through the marked points and grades a paved road across the tile boundaries.
+Open **Landscape Lab → Play → Rally**. For a short first drive, select **Generate road** on the prairie tile. For a longer stage, select **Try Prairie → Canyon → Mountain Ridges**, then **Generate road**. The survey follows the terrain through the marked points and grades a paved road across the tile boundaries. At a steep border, it surveys both directions along the hillside for switchbacks. A pass can make the stage longer. The start and finish follow the natural ground when the available road length can connect both elevations at the allowed grade.
 
 Click an empty square to add a landscape, or select a tile to change its landscape, seed, or orientation. Tiles must share an edge. Drag **S** and **F** to place the start and finish. Choose **Add via point** and click a pass, valley, or other place you want the road to visit. **Split spacing** sets the preferred distance between timed gates. If that would require more than 32 intermediate checkpoints, the Lab spaces them evenly along the full road and shows their average spacing.
 

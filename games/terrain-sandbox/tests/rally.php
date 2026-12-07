@@ -186,4 +186,33 @@ generate($game,$layout,[[-.32,0],[0,-1]]);
 check($game->offroad===$run && $game->status()['offroadError']!==null,'An invalid point replaced the playable stage.');
 $game->input(['actions'=>[['type'=>'rally-build','layout'=>$layout,'pins'=>$pins],'offroad-cancel']],0.,1.6);
 check($game->offroad===$run && !$game->findingCircuit(),'Cancelling generation replaced the playable stage.');
+// These neighboring tiles lose roughly 500 m at the seam. A forward-only survey used to
+// leave the start 60 m underground and the border on a 226 m embankment.
+$dunes=['span'=>2048,'spacing'=>.5,'loop'=>false,'tiles'=>[tile(0,0,'amber-dunes'),tile(1,0,'painted-badlands')]];
+$grid=new OffroadRace($dunes);
+$natural=$grid->land->fork();
+$stage=new RallyStage($grid);
+$pins=[[-.32,0],[1.32,0]];
+$build=$stage->build($pins,['turnRadius'=>3.048]);
+foreach($build as $_) {}
+$route=$build->getReturn();
+check(count($route['gates'])>2,'The desert pass must have timed splits.');
+foreach([$route['line'][0],end($route['line'])] as [$x,$z])
+	check(abs($grid->land->height($x,$z)-$natural->height($x,$z))<.5,'A rally gate was lifted or sunk away from the natural ground.');
+$previous=null; $distance=$borderSamples=$approachSamples=0;
+foreach($grid->land->roads() as $road) foreach($road['_road']['samples'] as [$x,$y,$z]) {
+	if($previous) $distance+=hypot($x-$previous[0],$z-$previous[1]);
+	$previous=[$x,$z]; $error=abs($y-$natural->height($x,$z));
+	if($distance<260.) {
+		check($error<8.,'The starting grid or first dune is deeply excavated or raised.');
+		$approachSamples++;
+	}
+	if(abs($x)<220.) {
+		check($error<30.,'The pavement crosses the tile border on an artificial shelf.');
+		$borderSamples++;
+	}
+}
+check($approachSamples>30 && $borderSamples>100,'Expected measurements on the actual grid and border pavement.');
+$natural->close();
+
 echo "Single-tile CPU finish, three-tile rally pavement, splits, restore and cancellation passed.\n";

@@ -12,6 +12,7 @@ uniform float uHaze;
 uniform float uExposure;
 uniform vec3 uNightAmbient;
 uniform float uPlanetRadius;
+uniform float uSkyWaterLevel;
 uniform float uAtmosphereHeight;
 uniform float uRayleighHeight;
 uniform float uMieHeight;
@@ -50,15 +51,20 @@ float terrainAtmosphereExit(float altitude, float mu)
 	return mu >= 0.0 ? delta / max(1e-6, root + radius * mu) : root - radius * mu;
 }
 
-float terrainAtmosphereBoundary(float altitude, float mu, out bool ground)
+float terrainAtmosphereBoundary(float altitude, float mu, float surfaceHeight, out bool ground)
 {
 	float radius = uPlanetRadius + altitude;
-	if(altitude <= 0. && mu < 0.) { ground = true; return 0.; }
-	float groundDelta = altitude * (2.0 * uPlanetRadius + altitude);
+	if(altitude <= surfaceHeight && mu < 0.) { ground = true; return 0.; }
+	float groundDelta = (altitude - surfaceHeight) * (2.0 * uPlanetRadius + altitude + surfaceHeight);
 	float groundRoot = radius * radius * mu * mu - groundDelta;
 	ground = mu < 0.0 && groundRoot >= 0.0;
 	if(ground) return groundDelta / max(1e-6, -radius * mu + sqrt(groundRoot));
 	return terrainAtmosphereExit(altitude, mu);
+}
+
+float terrainAtmosphereBoundary(float altitude, float mu, out bool ground)
+{
+	return terrainAtmosphereBoundary(altitude,mu,0.,ground);
 }
 
 vec4 terrainOpticalLookup(float altitude, float mu)
@@ -165,7 +171,7 @@ void terrainIntegrateAtmosphere(vec3 direction, float eyeAltitude, float distanc
 	bool ground;
 	// The depth-tested terrain or water is the endpoint of a visible scene ray, including inside canyons.
 	float distanceToBoundary = visibleSurface ? terrainAtmosphereExit(altitude, ray.y)
-		: terrainAtmosphereBoundary(altitude, ray.y, ground);
+		: terrainAtmosphereBoundary(eyeAltitude, ray.y, uSkyWaterLevel, ground);
 	float distanceToEnd = min(max(0.0, distanceMeters), distanceToBoundary);
 	float stepSize = distanceToEnd / 12.0;
 	float radius = uPlanetRadius + altitude;

@@ -154,6 +154,23 @@ final class RallyStage
 	public function build(array $pins, array $road = []): \Generator
 	{
 		$settings=self::roadSettings($road);
+		$usedPass=false;
+		$land=$this->grid->land;
+		$initial=$land->revision();
+		try {
+			return yield from $this->buildRoad($pins,$settings,true,$usedPass);
+		} catch(\InvalidArgumentException|\OutOfBoundsException $error) {
+			if(!$usedPass) throw $error;
+			// A fitted pass must still leave room for the grid and meet the requested bend
+			// radius at every painted station. Retry the original survey on clean terrain.
+			$land->discard();
+			if($land->revision()!==$initial) $land->undo();
+			return yield from $this->buildRoad($pins,$settings,false,$usedPass);
+		}
+	}
+
+	private function buildRoad(array $pins,array $settings,bool $allowPass,bool &$usedPass): \Generator
+	{
 		$anchors=$this->points($pins);
 		$land=$this->grid->land;
 		$survey=new JourneySurvey($land);
@@ -169,7 +186,7 @@ final class RallyStage
 			foreach($destinations as $next) {
 				if(hypot($next[0]-$from[0],$next[1]-$from[1])<40.)
 					throw new \InvalidArgumentException('Leave at least 132 feet between route points.');
-				$leg=yield from $survey->rallyLeg(array_slice($from,0,2),array_slice($next,0,2),$this->corridor($from,$next),$settings);
+				$leg=yield from $survey->rallyLeg(array_slice($from,0,2),array_slice($next,0,2),$this->corridor($from,$next),$settings,$allowPass,$usedPass);
 				array_push($path,...array_slice($leg,1));
 				$from=$next;
 			}
@@ -198,11 +215,19 @@ final class RallyStage
 			$heights[]=max($floor,$land->height($x,$z));
 			yield;
 		}
-		$heights=JourneyRoad::landingProfile($path,$heights);
+		$heights=JourneyRoad::landingProfile($path,$heights,true);
 		$points=[];
 		foreach($path as $i=>[$x,$z]) $points[]=[$x,$heights[$i],$z];
 		$handles=[];
 		foreach($points as $i=>$_) $handles[]=Edits::roadHandles($points,[],$i);
+		// The grid and runout are 60 m long. A uniform spline tangent from that long
+		// segment can overshoot the first short survey interval and reverse the pavement.
+		foreach([1,count($points)-2] as $i) {
+			foreach(['in'=>-1,'out'=>1] as $side=>$step) {
+				$p=$points[$i+$step]; $at=$points[$i];
+				$handles[$i][$side]=[($p[0]-$at[0])/3.,0.,($p[2]-$at[2])/3.];
+			}
+		}
 		// Cut one fitted spline into editable road records, preserving tangents at the shared knots.
 		for($i=0;$i<count($points)-1;$i+=96) {
 			yield from $land->queueSteps(['type'=>'road','material'=>'road','points'=>array_slice($points,$i,97),

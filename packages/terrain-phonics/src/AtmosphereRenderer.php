@@ -146,16 +146,18 @@ final class AtmosphereRenderer
 		$signature = json_encode($physical, JSON_THROW_ON_ERROR);
 		$changed = false;
 
+		$waterAltitude = round($waterAltitude * 2) / 2;
 		foreach([$eyeAltitude,$waterAltitude] as $slot => $altitude)
 		{
-			$altitude = round($this->atmosphere->samplingAltitude($altitude) * 2) / 2;
-			$key = $signature . ':' . $altitude;
+			$viewAltitude = round($altitude * 2) / 2;
+			$key = $signature . ':' . $viewAltitude . ':' . $waterAltitude;
 
 			if($this->keys[$slot] === $key) continue;
 
 			if(!$changed)
 			{
 				$this->prepare($this->program, $parameters, $transmittanceTexture);
+				glUniform1f($this->program->location('uSkyWaterLevel'), $waterAltitude);
 				glUniform2f($this->program->location('uSkyCacheSize'), $this->width, $this->height);
 			}
 
@@ -163,7 +165,7 @@ final class AtmosphereRenderer
 
 			try
 			{
-				glUniform1f($this->program->location('uSkyCacheAltitude'), $altitude);
+				glUniform1f($this->program->location('uSkyCacheAltitude'), $viewAltitude);
 				glDrawArrays(GL_TRIANGLES, 0, 3);
 			}
 			finally
@@ -172,12 +174,13 @@ final class AtmosphereRenderer
 			}
 
 			$this->keys[$slot] = $key;
-			$this->altitudes[$slot] = $altitude;
+			$this->altitudes[$slot] = $viewAltitude;
 			$this->generations[$slot]++;
 			$changed = true;
 		}
 
-		$aerialKey = $signature . ':' . $this->altitudes[0];
+		$aerialAltitude = $this->atmosphere->samplingAltitude($this->altitudes[0]);
+		$aerialKey = $signature . ':' . $aerialAltitude;
 
 		if($this->aerialKey !== $aerialKey)
 		{
@@ -185,7 +188,7 @@ final class AtmosphereRenderer
 			$this->prepare($this->aerialProgram, $parameters, $transmittanceTexture);
 			glUniform3f($this->aerialProgram->location('uAerialCacheGrid'), ...self::AERIAL_GRID);
 			glUniform1f($this->aerialProgram->location('uAerialCacheMaxDistance'), self::AERIAL_DISTANCE);
-			glUniform1f($this->aerialProgram->location('uAerialCacheAltitude'), $this->altitudes[0]);
+			glUniform1f($this->aerialProgram->location('uAerialCacheAltitude'), $aerialAltitude);
 
 			$this->targets[2]->bind();
 
@@ -202,7 +205,7 @@ final class AtmosphereRenderer
 			}
 
 			$this->aerialKey = $aerialKey;
-			$this->aerialAltitude = $this->altitudes[0];
+			$this->aerialAltitude = $aerialAltitude;
 			$this->aerialGeneration++;
 			$changed = true;
 		}
@@ -260,6 +263,7 @@ final class AtmosphereRenderer
 		}
 
 		glUniform2f($program->location('uSkyCacheSize'), $this->width, $this->height);
+		glUniform1f($program->location('uSkyWaterLevel'), $this->altitudes[1]);
 		glUniform2f($program->location('uSkyCacheAltitudes'), ...$this->altitudes);
 		glUniform1i($program->location('uSkyCacheReady'), $this->keys[0] !== '' && $this->keys[1] !== '' ? 1 : 0);
 		glUniform3f($program->location('uAerialCacheGrid'), ...self::AERIAL_GRID);

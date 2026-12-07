@@ -642,4 +642,4 @@ Surface layers can select `fall-line` for downhill pigment or `rib-tilt` for a l
 
 ## Credits
 
-`textures/moon.rg8` is based on "FullMoon2010" (https://commons.wikimedia.org/wiki/File:FullMoon2010.jpg) by Gregory H. Revera, licensed under CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Its background is removed and it is scaled to 256 by 256 pixels and stored as luminance and alpha. The adapted texture is licensed under CC BY-SA 3.0; see `textures/moon-license.txt`.
+`textures/moon.rg8` is based on [FullMoon2010](https://commons.wikimedia.org/wiki/File:FullMoon2010.jpg) by Gregory H. Revera, licensed under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Its background is removed and it is scaled to 256 by 256 pixels and stored as luminance and alpha. The adapted texture is licensed under CC BY-SA 3.0; see `textures/moon-license.txt`.
