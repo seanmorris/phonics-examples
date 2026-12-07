@@ -31,10 +31,15 @@ final class DeliveryDriver
 		return $this->goal!==null && $this->survey===null && !$this->line && !$this->runout;
 	}
 
-	/** Bound cooperative survey work per simulation tick as well as by wall time. */
-	public function __construct(private readonly int $surveyStepsPerTick=96, private readonly bool $competitive=false)
+	/** A null wall-clock budget advances the survey by its step count alone. */
+	public function __construct(
+		private readonly int $surveyStepsPerTick=96,
+		private readonly bool $competitive=false,
+		private readonly ?int $surveyBudgetNs=800_000
+	)
 	{
 		if($surveyStepsPerTick<1) throw new \InvalidArgumentException('A survey needs at least one step per tick.');
+		if($surveyBudgetNs!==null && $surveyBudgetNs<1) throw new \InvalidArgumentException('The survey time budget must be positive.');
 	}
 
 	/** Publish speed-profiled ground as the route search yields each verified span. */
@@ -270,7 +275,7 @@ final class DeliveryDriver
 			$speed=abs($car['speed']);
 			$frontier=$this->line ? $this->line[array_key_last($this->line)][3]-$this->line[$this->at][3] : 0.;
 			$this->needsGround=$frontier<max(48.,$speed*$speed/(2.*self::BRAKING)+1.3*$speed+12.);
-			$deadline=hrtime(true)+800000;
+			$deadline=$this->surveyBudgetNs===null ? INF : hrtime(true)+$this->surveyBudgetNs;
 			for($n=0;$n<$this->surveyStepsPerTick && $this->survey->valid() && hrtime(true)<$deadline;$n++) $this->survey->next();
 			if($this->routeFound && !$this->needsGround)
 				$this->status=$target['kind']==='drop' ? 'Returning to depot' : 'Driving to pickup';

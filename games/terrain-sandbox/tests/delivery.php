@@ -94,8 +94,10 @@ $third = $next('pickup');
 $beacons = $s->delivery->beacons($s->time);
 check(count($beacons) === 4 && $beacons[2]['x'] === $pickup['x'] && $beacons[3]['x'] === $second['x'],
 	'Rapid deliveries leave independent airborne columns beside the new live sites');
-check($s->delivery->beacons($collectedAt+4.5)[2]['puffs'] === 18, 'Halfway through the rise only the upper eighteen puffs remain');
-check($s->delivery->beacons($s->time+9.) === [$depot,$third], 'Each plume expires after its last puff leaves the top');
+// Sample inside an emission cycle. A 1/60-second tick can round to either side of its boundary after adding a delay.
+$midCycle = static fn(float $time): float => (floor($time * DeliveryRun::PUFFS_PER_SECOND) + .5) / DeliveryRun::PUFFS_PER_SECOND;
+check($s->delivery->beacons($midCycle($collectedAt)+4.5)[2]['puffs'] === 18, 'Halfway through the rise only the upper eighteen puffs remain');
+check($s->delivery->beacons($midCycle($s->time)+9.) === [$depot,$third], 'Each plume expires after its last puff leaves the top');
 $s->input(['values'=>['waterLevel'=>2]],1/60,16/9);
 check($s->navigationTarget() === null, 'Rising water retires the submerged box immediately');
 check($s->delivery->sites() === [$depot], 'Flooding preserves the permanent depot marker');
@@ -587,7 +589,8 @@ $coast=new Session;
 $coast->input(['actions'=>[['type'=>'generate','preset'=>'coast','seed'=>'first-light'],'delivery-cpu']],1/60,16/9);
 while($coast->findingCarSite()) $coast->input([],1/60,16/9);
 $run=$coast->delivery;
-$run->driver=new DeliveryDriver(4);
+// Measure progress at four survey steps per tick, independent of CPU scheduling on the test runner.
+$run->driver=new DeliveryDriver(4, surveyBudgetNs:null);
 (new ReflectionProperty(DeliveryRun::class,'phase'))->setValue($run,3.8);
 $travel=0.; $departure=$ready=$initialRange=null; $firstGain=null;
 $collected=null; $pickupYaw=0.; $pickupRange=0.; $turned=null; $overshoot=0.;
@@ -612,8 +615,9 @@ for($tick=0;$tick<18000 && !$run->delivered;$tick++) {
 	$travel+=hypot($after['x']-$before['x'],$after['z']-$before['z']);
 	if($travel>=200. && $firstGain===null) $firstGain=$initialRange-hypot($target['x']-$after['x'],$target['z']-$after['z']);
 }
-check($ready!==null && $ready-$departure<120 && $firstGain>180. && $run->delivered===1,
-	'The connected Coast route is ready within two seconds and starts directly toward the package.');
+check($ready!==null && $ready-$departure<120, 'The connected Coast route is ready within two simulated seconds.');
+check($firstGain>180., 'The Coast courier closes more than 180 meters in its first 200 meters of travel.');
+check($run->delivered===1, 'The Coast courier completes the delivery.');
 check($turned!==null && $turned-$collected<90 && $overshoot<100.,
 	'The courier begins turning at collection while the homeward survey is still running.');
 $coast->close();
