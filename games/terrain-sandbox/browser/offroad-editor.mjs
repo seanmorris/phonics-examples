@@ -60,7 +60,11 @@ function markup(options, mode = 'offroad')
 	<label>${rally
 		? 'Split spacing'
 		: 'Gate spacing'} (mi)<input data-or="spacing" type="number" min=".1" max="10" step=".1"></label></div>
-	${rally ? roadGeometry() : ''}
+	${rally ? `<h3>Tile elevation</h3><div class="offroad-fields"><label>Tile sea level · ft
+	<input data-or="waterLevel" data-unit="ft" type="number" step="any" min="-10000" max="10000" required></label>
+	<button type="button" data-or="presetSea">Use preset sea level</button></div>
+	<p class="terrain-note">All tiles share one water surface. Lower this value to raise the selected land relative to the water.</p>
+	<div data-or="seams" aria-live="polite"></div>` + roadGeometry() : ''}
 	<div class="offroad-tools"><button type="button" data-or="build">${rally ? 'Generate road' : 'Generate race'}</button><button type="button" data-or="cancel" hidden>Cancel</button>
 	<button type="button" data-or="drive">Drive from start</button><button type="button" data-or="watch">Watch CPU</button></div>
 	<div class="offroad-tools"><button type="button" data-or="open">Load ${rally
@@ -87,8 +91,9 @@ function mount(frame, push, signal, mode = 'offroad', units)
 	let pins = null, selectedPin = -1;
 	let plan = null, working = false, note = '', drag = null, active = false, pending = null, serial = rally ? -1 : 0;
 	const images = new Map();
+	let presets = {}, edges = null, seamError = '';
 
-	const key = t => JSON.stringify([layout.span,t.preset,t.seed,t.flip]);
+	const key = t => JSON.stringify([layout.span,t.preset,t.seed,t.flip,t.waterLevel]);
 
 	const at = (col, row) => layout.tiles.findIndex(t => t.col===col && t.row===row);
 
@@ -293,6 +298,55 @@ function mount(frame, push, signal, mode = 'offroad', units)
 		return summary;
 	}
 
+	function tileSea(i)
+	{
+		const t = layout.tiles[i];
+		return t.waterLevel ?? presets[t.preset]?.waterLevel;
+	}
+
+	function showSeams()
+	{
+		const box = field('seams');
+		box.replaceChildren();
+		if(seamError) box.textContent = seamError;
+		for(const edge of edges ?? [])
+		{
+			if(!edge.warning && (Math.abs(edge.gap)<.3 || ![edge.a,edge.b].includes(selected))) continue;
+			const target = selected===edge.b ? edge.b : selected===edge.a && selected!==0 ? edge.a : edge.b;
+			const neighbor = target===edge.b ? edge.a : edge.b;
+			const gap = target===edge.b ? edge.gap : -edge.gap;
+			const suggested = tileSea(target) + gap;
+			const targetTile = layout.tiles[target], other = layout.tiles[neighbor];
+			const name = t => t.preset + ' (' + t.col + ', ' + t.row + ')';
+			const row = document.createElement('p');
+			row.className = 'terrain-note';
+			row.textContent = (edge.warning ? 'Steep join. ' : '') + name(targetTile) + ' sits '
+				+ Math.round(Math.abs(gap)/units.FOOT) + ' ft ' + (gap>0 ? 'above ' : 'below ') + name(other)
+				+ (edge.crossed ? ' at the planned crossing.' : ' at the middle of their shared edge.');
+			box.append(row);
+			const button = document.createElement('button');
+			button.type = 'button';
+			button.setAttribute(attr, 'matchSea');
+			button.dataset.tile = target;
+			button.dataset.level = String(suggested);
+			button.disabled = working || !Number.isFinite(suggested) || Math.abs(suggested)>10000;
+			button.textContent = 'Set ' + targetTile.preset + ' sea level to ' + Math.round(suggested/units.FOOT) + ' ft';
+			box.append(button);
+		}
+	}
+
+	// Only spans crossing tile boundaries are needed by the PHP edge survey.
+	function crossingSegments()
+	{
+		const g = geometry();
+		const line = plan ? plan.line.map(([x,z]) => [g.cx+x/layout.span,g.cz+z/layout.span]) : routePoints();
+		const segments = [];
+		for(let i=1;i<line.length;i++)
+			if(Math.round(line[i][0])!==Math.round(line[i-1][0]) || Math.round(line[i][1])!==Math.round(line[i-1][1]))
+				segments.push([line[i-1],line[i]]);
+		return segments;
+	}
+
 	function update()
 	{
 		const t = layout.tiles[selected];
@@ -309,6 +363,9 @@ function mount(frame, push, signal, mode = 'offroad', units)
 		if(rally)
 		{
 			field('example').disabled = working;
+			units.setFieldValue(field('waterLevel'),tileSea(selected));
+			field('presetSea').disabled = working || t.waterLevel===undefined;
+			showSeams();
 
 			for(const {key} of roadFields) units.setFieldValue(field(key), road[key]);
 		}
@@ -328,7 +385,13 @@ function mount(frame, push, signal, mode = 'offroad', units)
 		paint();
 	}
 
-	function change() {plan = null;note = '';update();}
+	function invalidateSeams()
+	{
+		edges = null;
+		seamError = '';
+		if(pending?.seams) pending = null;
+	}
+	function change() {plan = null;note = '';invalidateSeams();update();}
 
 	function build(pins)
 	{
@@ -344,6 +407,12 @@ function mount(frame, push, signal, mode = 'offroad', units)
 			}
 		);
 	}
+
+	if(rally) field('waterLevel').addEventListener('change', () => {
+		const input = field('waterLevel');
+		if(input.reportValidity()) layout.tiles[selected].waterLevel = units.metricValue(input);
+		change();
+	}, {signal});
 
 	if(rally)
 	for(const {key} of roadFields)
@@ -380,6 +449,16 @@ function mount(frame, push, signal, mode = 'offroad', units)
 		const action = e.target.closest('button')?.getAttribute(attr);
 
 		if(action==='build') build();
+		if(action==='presetSea') {
+			delete layout.tiles[selected].waterLevel;
+			change();
+		}
+		if(action==='matchSea') {
+			const button = e.target.closest('button');
+			selected = Number(button.dataset.tile);
+			layout.tiles[selected].waterLevel = Number(button.dataset.level);
+			change();
+		}
 
 		if(action==='example')
 		{
@@ -606,6 +685,8 @@ function mount(frame, push, signal, mode = 'offroad', units)
 
 	return {
 
+		setPresets(values) { presets = values; update(); },
+
 		resolved(doc) {
 			if(doc && (doc.format==='phonics-rally')!==rally)
 			{
@@ -615,6 +696,7 @@ function mount(frame, push, signal, mode = 'offroad', units)
 				return;
 			}
 
+			invalidateSeams();
 			plan = doc;
 			working = false;
 			active = !!doc;
@@ -668,8 +750,15 @@ function mount(frame, push, signal, mode = 'offroad', units)
 
 
 		, survey(){
-			if(panel.hidden || !panel.closest('details')?.open || working || pending) return null;
+			if(panel.hidden || !panel.closest('details')?.open || working) return null;
 
+			// An actionable join warning takes priority over an unfinished map thumbnail.
+			if(rally && layout.tiles.length>1 && edges===null && !pending?.seams) {
+				pending = {id: serial -= 2,seams: true};
+				return {id: pending.id,rallySeams: {tiles: layout.tiles,span: layout.span,segments: crossingSegments()}};
+			}
+
+			if(pending) return null;
 			const t = layout.tiles.find(t => !images.has(key(t)));
 
 			if(!t)return null;
@@ -685,6 +774,14 @@ function mount(frame, push, signal, mode = 'offroad', units)
 
 		, receive(result){
 			if(pending?.id!==result.id)return;
+
+			if(pending.seams) {
+				edges = result.edges ?? [];
+				seamError = result.error ?? '';
+				pending = null;
+				showSeams();
+				return;
+			}
 
 			const k = pending.key;
 			pending = null;

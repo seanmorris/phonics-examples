@@ -47,14 +47,11 @@ final class OffroadRace
 
 			$this->tiles["$x,$z"] = $i;
 			$clean[] = ['col' => $x,'row' => $z,'preset' => $preset,'seed' => $seed,'flip' => $c['flip'] ?? false];
+			if(array_key_exists('waterLevel',$c)) $clean[$i]['waterLevel']=$c['waterLevel'];
 			$forms[] = [
 				'col' => $x
 				, 'row' => $z
-				, 'recipe' => [
-					'worldSize' => $span
-					, 'seed' => $seed
-					, 'flipNorthSouth' => $c['flip'] ?? false
-				] + Recipe::showcase($preset)
+				, 'recipe' => self::tileRecipe($c,$span)
 			];
 		}
 
@@ -90,6 +87,20 @@ final class OffroadRace
 		$this->land = new Landscape(count($forms) === 1 ? $forms[0]['recipe'] : ['grid' => $grid]);
 		$this->step = min(192, max(32, intdiv($span, 32)));
 		$this->region = new DriveRegion($this->land, $this->land->recipe()['waterLevel'], ['x' => 0.,'z' => 0.,'y' => 0.]);
+	}
+
+	/** Both the tile thumbnail and the assembled grid use this exact landform. */
+	public static function tileRecipe(array $tile,int $span): array
+	{
+		$recipe=['seed'=>$tile['seed'],'worldSize'=>$span,'flipNorthSouth'=>$tile['flip'] ?? false]
+			+Recipe::showcase($tile['preset']);
+		if(array_key_exists('waterLevel',$tile)) {
+			$sea=$tile['waterLevel'];
+			if((!is_float($sea) && !is_int($sea)) || !is_finite((float)$sea) || abs($sea)>10000.)
+				throw new \InvalidArgumentException('Tile sea level is outside the landscape range.');
+			$recipe['waterLevel']=(float)$sea;
+		}
+		return $recipe;
 	}
 
 	private function visit(int $i, array &$cells, array &$seen): void

@@ -1043,6 +1043,7 @@ export function activate({module, canvas, session, services})
 
 	shell.bridge('terrainSurface', json => {
 		surface = JSON.parse(json);
+		rally.setPresets(surface.presets);
 		materials.configure(surface);
 		air.configure(surface.air);
 		const query = new URL(location.href).searchParams;
@@ -1803,7 +1804,13 @@ export function activate({module, canvas, session, services})
 			offroad.interruptSurvey();
 			rally.interruptSurvey();
 		}
-		else if(!analyze.disabled && !racing) surveyRequest = offroad.survey() ?? rally.survey();
+		else if(!analyze.disabled && !racing)
+		{
+			// PHP runs one survey at a time. The other tab can resume its thumbnails when reopened.
+			surveyRequest = offroad.survey();
+			if(surveyRequest) rally.interruptSurvey();
+			else if((surveyRequest = rally.survey())) offroad.interruptSurvey();
+		}
 
 		if(!racing && viewport === previousViewport && hudInset === previousHudInset
 			&& padsSame && !actions.length && !editLab

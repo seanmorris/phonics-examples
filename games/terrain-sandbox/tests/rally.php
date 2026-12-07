@@ -3,8 +3,8 @@ declare(strict_types=1);
 require_once dirname(__DIR__,3).'/packages/terrain-phonics/autoload.php';
 require_once dirname(__DIR__).'/autoload.php';
 
-use TerrainPhonics\Landscape;
-use TerrainSandbox\{Course,JourneySurvey,OffroadRace,Race,RallyStage,Session};
+use TerrainPhonics\{Landscape,Recipe};
+use TerrainSandbox\{Course,JourneySurvey,OffroadRace,Race,RallySeams,RallyStage,Session};
 
 function check(bool $ok, string $message): void
 {
@@ -201,6 +201,7 @@ check(count($route['gates'])>2,'The desert pass must have timed splits.');
 foreach([$route['line'][0],end($route['line'])] as [$x,$z])
 	check(abs($grid->land->height($x,$z)-$natural->height($x,$z))<.5,'A rally gate was lifted or sunk away from the natural ground.');
 $previous=null; $distance=$borderSamples=$approachSamples=0;
+$benches=[]; $bedWidth=$route['road']['width']+2.*$route['road']['shoulder'];
 foreach($grid->land->roads() as $road) foreach($road['_road']['samples'] as [$x,$y,$z]) {
 	if($previous) $distance+=hypot($x-$previous[0],$z-$previous[1]);
 	$previous=[$x,$z]; $error=abs($y-$natural->height($x,$z));
@@ -211,10 +212,60 @@ foreach($grid->land->roads() as $road) foreach($road['_road']['samples'] as [$x,
 	if(abs($x)<220.) {
 		check($error<21.,'The pavement crosses the tile border on an artificial shelf.');
 		$borderSamples++;
+		// Compare different traverses, skipping neighboring stations on the same bend.
+		if(!$benches || $distance-end($benches)[2]>8.) {
+			foreach($benches as [$u,$v,$station]) {
+				if($distance-$station>3.*$bedWidth)
+					check(hypot($x-$u,$z-$v)>=$bedWidth,'Two switchbacks share a roadbed.');
+			}
+			$benches[]=[$x,$z,$distance];
+		}
 	}
 }
 check($approachSamples>30 && $borderSamples>100,'Expected measurements on the actual grid and border pavement.');
+// Both tires and several feet of unpainted ground should remain level with the bed.
+foreach($grid->land->roads() as $section) foreach($section['_road']['samples'] as $i=>[$x,$y,$z,$tx,$tz]) {
+	if($i%6 || abs($x)>220.) continue;
+	foreach([-1.,1.] as $side) {
+		$offset=$side*($route['road']['width']/2.+2.5);
+		check(abs($grid->land->height($x-$tz*$offset,$z+$tx*$offset)-$y)<2.,
+			'A switchback shoulder intrudes on the neighboring terrace.');
+	}
+}
 $natural->close();
+
+// The large-tile blend is wider, but a road still cannot descend a 400 m step directly.
+$dunes['span']=16384;
+$large=new OffroadRace($dunes); $natural=$large->land->fork();
+$build=(new RallyStage($large))->build($pins,['turnRadius'=>3.048]);
+foreach($build as $_) {}
+$peak=0.; $count=0;
+foreach($large->land->roads() as $section) foreach($section['_road']['samples'] as [$x,$y,$z]) {
+	if(abs($x)>1638.4) continue;
+	$peak=max($peak,abs($y-$natural->height($x,$z))); $count++;
+}
+check($count>300 && $peak<48.,'The large-tile rally lost its pass across the border.');
+$natural->close(); $large->land->close();
+
+// A recommendation changes one datum only when accepted. Test both directions of
+// the join and verify that the actual generated fields use the authored level.
+foreach([2048,16384] as $span) foreach([false,true] as $north) {
+	$tiles=[tile(0,0,'amber-dunes'),tile($north?0:1,$north?-1:0,'painted-badlands')];
+	$segment=$north ? [[0.,0.],[0.,-1.]] : [[0.,0.],[1.,0.]];
+	$survey=RallySeams::survey($tiles,$span,[$segment]); foreach($survey as $_) {}
+	$edge=$survey->getReturn()['edges'][0];
+	check($edge['crossed'] && $edge['warning'],'A large sea-relative terrain step needs a warning.');
+	$recipe=(new Recipe(OffroadRace::tileRecipe($tiles[1],$span)))->values();
+	$tiles[1]['waterLevel']=$recipe['waterLevel']+$edge['gap'];
+	$survey=RallySeams::survey($tiles,$span,[$segment]); foreach($survey as $_) {}
+	$matched=$survey->getReturn()['edges'][0];
+	check(abs($matched['gap'])<.001 && !$matched['warning'],'Accepting the suggested level did not match the crossing.');
+	$grid=new OffroadRace(['span'=>$span,'tiles'=>$tiles]);
+	$forms=$grid->land->recipe()['grid']['tiles'];
+	check($grid->layout['tiles']===$tiles && $forms[1]['recipe']['waterLevel']===$tiles[1]['waterLevel']
+		&& $grid->land->recipe()['waterLevel']===$forms[0]['recipe']['waterLevel'],'The built mosaic lost its chosen tile level or common water.');
+	$grid->land->close();
+}
 
 // The exit from the U is west of the start and the finish is east. A forward-only
 // survey must cross the obstruction. Test both a cut through a ridge and fill over a trench.

@@ -74,3 +74,39 @@ test('the three-tile rally example opens for driving across the two landscape se
 	expect(state.course.gates).toHaveLength(34);
 	for(const gate of state.course.gates) expect(gate.height).toBeCloseTo(2 * state.gateSizes.road.height, 4);
 });
+
+test('the Rally Lab warns about a tile join and only applies the suggested sea level on request', async({page}) => {
+	test.setTimeout(slow(150_000));
+	await page.goto('/games/terrain-sandbox/?menu&lab=rally');
+	const panel = page.locator('[data-tab-panel=rally]');
+	const field = name => panel.locator(`[data-rally="${name}"]`);
+	await expect(field('preset')).toBeVisible({timeout: slow(60_000)});
+	await field('preset').selectOption('amber-dunes');
+	const map = panel.locator('canvas');
+	// First empty square east of the only tile.
+	await map.click({position: await map.evaluate(el => ({x:el.clientWidth*.69,y:el.clientHeight*.5}))});
+	await field('preset').selectOption('painted-badlands');
+	await expect(field('seams')).toContainText('Steep join.', {timeout: slow(35_000)});
+	await expect(field('presetSea')).toBeDisabled();
+
+	const save = async() => {
+		const pending = page.waitForEvent('download');
+		await field('save').click();
+		return JSON.parse(await fs.readFile(await (await pending).path(), 'utf8'));
+	};
+	expect((await save()).layout.tiles.every(tile => tile.waterLevel===undefined)).toBe(true);
+	await field('matchSea').click();
+	await expect(field('seams')).not.toContainText('Steep join.');
+	const applied = await save();
+	expect(applied.layout.tiles[1].waterLevel).toBeCloseTo(-800.0813, 2);
+	expect(applied.layout.tiles[0].waterLevel).toBeUndefined();
+	await field('waterLevel').fill('-2500');
+	await field('waterLevel').press('Tab');
+	expect((await save()).layout.tiles[1].waterLevel).toBeCloseTo(-762, 5);
+	await field('presetSea').click();
+	await expect(field('seams')).toContainText('Steep join.', {timeout: slow(35_000)});
+
+	await field('file').setInputFiles({name:'matched-rally.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(applied))});
+	await expect(field('drive')).toBeEnabled({timeout: slow(90_000)});
+	expect((await save()).layout.tiles).toEqual(applied.layout.tiles);
+});

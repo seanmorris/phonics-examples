@@ -360,10 +360,13 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 		$survey = null;
 		$request = $input['landformSurvey'];
 		$surveyId = $request['id'];
-		if(isset($request['thumbnail'])) {
+		if(isset($request['rallySeams'])) {
+			$d=$request['rallySeams'];
+			$survey=TerrainSandbox\RallySeams::survey($d['tiles'],$d['span'],$d['segments']);
+		} elseif(isset($request['thumbnail'])) {
 			try {
 				$tile=$request['thumbnail'];
-				$r=['seed'=>$tile['seed'],'worldSize'=>$tile['span'],'flipNorthSouth'=>$tile['flip']]+TerrainPhonics\Recipe::showcase($tile['preset']);
+				$r=TerrainSandbox\OffroadRace::tileRecipe($tile,$tile['span']);
 				$r=(new Recipe($r))->values();
 				$survey=(new TerrainPhonics\LandformPreview($r,$r['waterLevel'],32))->survey();
 			} catch(\Throwable $error) {
@@ -384,10 +387,15 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 		}
 	}
 	if($survey !== null) {
-		$deadline = hrtime(true)+600000;
-		do { $survey->next(); } while($survey->valid() && hrtime(true)<$deadline);
-		if(!$survey->valid()) {
-			(vrzno_env('terrainSurveyResult'))(json_encode(['id'=>$surveyId]+$survey->getReturn(),JSON_THROW_ON_ERROR));
+		try {
+			$deadline = hrtime(true)+600000;
+			do { $survey->next(); } while($survey->valid() && hrtime(true)<$deadline);
+			if(!$survey->valid()) {
+				(vrzno_env('terrainSurveyResult'))(json_encode(['id'=>$surveyId]+$survey->getReturn(),JSON_THROW_ON_ERROR));
+				$survey=null;
+			}
+		} catch(\Throwable $error) {
+			(vrzno_env('terrainSurveyResult'))(json_encode(['id'=>$surveyId,'error'=>$error->getMessage()],JSON_THROW_ON_ERROR));
 			$survey=null;
 		}
 	}

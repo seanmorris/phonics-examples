@@ -103,6 +103,16 @@ final class JourneySurvey
 		if($surveyLevel===self::CONTOUR_DETOURS) {
 			[$cost,$peak]=yield from $this->rallyCost($baseline,$road,$startGrid,$finishGrid);
 			if($peak>self::DETOUR_ERROR) {
+				$step=abs($this->height(...$end)-$this->height(...$start));
+				// On a cliff, the elevation difference across a single graded bed can
+				// exceed the budget for a hairpin. Also survey around the upper tile.
+				if($candidate!==$path && $step*($road['width']+2.*$road['shoulder'])>.12*$span*self::DETOUR_ERROR*2.) {
+					$rim=yield from $this->flankPass($start,$end,$bounds,$axis,$span,$road,$startGrid,$finishGrid);
+					if($rim) {
+						[$rimCost]=yield from $this->rallyCost($rim,$road,$startGrid,$finishGrid);
+						if($rimCost<$cost) { $baseline=$rim;$cost=$rimCost; }
+					}
+				}
 				$detour=yield from $this->terrainDetour($start,$end,$bounds,$road,$startGrid,$finishGrid);
 				if($detour) {
 					[$newCost]=yield from $this->rallyCost($detour,$road,$startGrid,$finishGrid);
@@ -113,12 +123,141 @@ final class JourneySurvey
 		return $baseline;
 	}
 
+	/** Try following a continuous contour around either flank of the higher square. */
+	private function flankPass(array $start,array $end,array $bounds,int $axis,float $span,array $road,bool $startGrid,bool $finishGrid): \Generator
+	{
+		$reverse=$this->height(...$start)<$this->height(...$end);
+		[$high,$low]=$reverse ? [$end,$start] : [$start,$end];
+		$sign=$low[$axis]>$high[$axis] ? 1.:-1.;
+		$h0=$this->height(...$high);
+		$side=1-$axis; $margin=.5*$road['width']+$road['shoulder']+3.;
+		$best=[]; $bestCost=INF;
+		$endPin=$low;
+		foreach([-.42,.42] as $exitSide) {
+			$low[$axis]=.5*($bounds[$axis]+$bounds[$axis+2])+$sign*.13*$span;
+			$low[$side]=.5*($bounds[$side]+$bounds[$side+2])+$exitSide*$span;
+			$dh=$this->height(...$low)-$h0;
+			$box=$bounds;
+			if($sign>0) $box[$axis]=min($low[$axis],$endPin[$axis]); else $box[$axis+2]=max($low[$axis],$endPin[$axis]);
+			$exit=yield from $this->crossCountry($endPin,$low,$box,$road,true,$reverse ? $startGrid : $finishGrid);
+			if(!$exit) continue;
+			$exit=yield from self::roundPass($exit);
+			foreach([.35,.52] as $offset) {
+				$cx=.5*($bounds[$axis]+$bounds[$axis+2])-$sign*$span*$offset;
+				$cz=.5*($bounds[$side]+$bounds[$side+2]);
+				$ta=atan2($high[$side]-$cz,$sign*($high[$axis]-$cx));
+				$tb=atan2($low[$side]-$cz,$sign*($low[$axis]-$cx));
+				$hand=$exitSide>0?1.:-1.;
+				$angle=$tb-$ta;
+				while($hand*$angle<=.01) $angle+=$hand*2.*M_PI;
+				$count=max(48,(int)ceil(abs($angle)*$span*.6/22.));
+				$ra=hypot($high[$side]-$cz,$high[$axis]-$cx); $rb=hypot($low[$side]-$cz,$low[$axis]-$cx);
+				$previous=$ra; $path=[$high];
+				for($i=1;$i<$count;$i++) {
+					$t=$i/$count; $theta=$ta+$angle*$t;
+					$dx=$sign*cos($theta);$dz=sin($theta);
+					$rx=$dx>0 ? $bounds[$axis+2]-$margin-$cx : $bounds[$axis]+$margin-$cx;
+					$rz=$dz>0 ? $bounds[$side+2]-$margin-$cz : $bounds[$side]+$margin-$cz;
+					$limit=min(abs($dx)>.0001 ? $rx/$dx : INF,abs($dz)>.0001 ? $rz/$dz : INF);
+					$target=$h0+$t*$dh;$hint=$ra*(1.-$t)+$rb*$t;
+					$n=max(4,(int)ceil($limit/24.));$pick=$previous;$cost=INF;$old=null;$oldR=0.;
+					for($j=1;$j<=$n;$j++) {
+						$r=$limit*$j/$n;$x=$cx+$r*$dx;$z=$cz+$r*$dz;
+						$h=$axis===0 ? $this->height($x,$z) : $this->height($z,$x);
+						$v=abs($h-$target); $rad=$r;
+						if($old!==null && ($old-$target)*($h-$target)<=0 && $old!=$h) {
+							$rad=$oldR+($r-$oldR)*($target-$old)/($h-$old);$v=0.;
+						}
+						$v+=.1*abs($rad-$previous)+.008*abs($rad-$hint);
+						if($v<$cost) { $cost=$v;$pick=$rad; }
+						$old=$h;$oldR=$r;
+						if(($j&63)===0) yield;
+					}
+					$previous=$pick;$x=$cx+$pick*$dx;$z=$cz+$pick*$dz;
+					$path[]=$axis===0 ? [$x,$z] : [$z,$x];
+					yield;
+				}
+				$path[]=$low; array_push($path,...array_slice(array_reverse($exit),1)); if($reverse)$path=array_reverse($path);
+				$path=yield from self::fitRallyPath($path,$road);
+				if($reverse ? $finishGrid : $startGrid) {
+					if($reverse) $path=array_reverse($path);
+					$path=yield from $this->fitDeparture($path,$road);
+					if($reverse) $path=array_reverse($path);
+				}
+				[$cost]=yield from $this->rallyCost($path,$road,$startGrid,$finishGrid);
+				if($cost<$bestCost) { $best=$path; $bestCost=$cost; }
+			}
+		}
+		return $best;
+	}
+
+	/** Fit a level grid onto the high approach before the flank turns onto the slope. */
+	private function fitDeparture(array $path,array $road): \Generator
+	{
+		// Evaluate the same anchored profile used to bake the grid. A smooth curve
+		// leaving the pin can still bury the runout on its other side.
+		$gradeError=function(array $curve) {
+			[$x,$z]=$curve[0]; [$u,$v]=$curve[1];
+			$len=hypot($x-$u,$z-$v);
+			if($len<.001) return INF;
+			$grid=[$x+RallyStage::RUNOUT*($x-$u)/$len,$z+RallyStage::RUNOUT*($z-$v)/$len];
+			array_unshift($curve,$grid);$curve[]=end($curve);
+			$raw=[]; foreach($curve as $p) $raw[]=max($this->sea+2.,$this->height(...$p));
+			$y=JourneyRoad::landingProfile($curve,$raw,true,false);
+			$error=$d=0.;
+			foreach($curve as $i=>$p) {
+				if($i) $d+=hypot($p[0]-$curve[$i-1][0],$p[1]-$curve[$i-1][1]);
+				if($d>280.) break;
+				$error=max($error,abs($y[$i]-$raw[$i]));
+			}
+			return $error;
+		};
+		$bestPath=$path; $best=$gradeError($path);
+		if($best<4.) return $path;
+		foreach([200.,340.,480.] as $reach) {
+			$at=min((int)ceil($reach/max(8.,min(18.,$road['turnRadius']))),count($path)-2);
+			if($at<3) continue;
+			[$x,$z]=$path[0]; [$u,$v]=$path[$at];
+			$chord=hypot($u-$x,$v-$z); $heading=atan2($u-$x,$v-$z);
+			$tangent=atan2($path[$at+1][0]-$u,$path[$at+1][1]-$v);
+			foreach([0.,-.20,.20,-.40,.40,-.60,.60,-.8,.8,-1.,1.] as $angle) {
+				$dx=$chord*sin($heading+$angle); $dz=$chord*cos($heading+$angle);
+				$curve=[$path[0]];
+				for($i=1;$i<$at;$i++) {
+					$t=$i/$at; $w=1.-$t; $blend=$t*$t*(3.-2.*$t);
+					$curve[]=[$x+$blend*($u-$x)+$t*$w*($w*$dx-$t*$chord*sin($tangent)),
+						$z+$blend*($v-$z)+$t*$w*($w*$dz-$t*$chord*cos($tangent))];
+				}
+				array_push($curve,...array_slice($path,$at));
+				$cost=$gradeError($curve);
+				if($cost<$best) { $bestPath=$curve; $best=$cost; }
+				yield;
+			}
+		}
+		return $bestPath;
+	}
+
 	private function terrainDetour(array $start,array $end,array $bounds,array $road,bool $startGrid,bool $finishGrid): \Generator
 	{
 		$detour=yield from $this->crossCountry($start,$end,$bounds,$road,true,$startGrid,$finishGrid);
 		if(!$detour) return [];
+		// A lattice edge may lead into an almost complete reversal before taking a
+		// longer stride back past itself. Trim the spike when the chord is driveable.
+		for($i=count($detour)-2;$i>0;$i--) {
+			[$ax,$az]=$detour[$i-1]; [$bx,$bz]=$detour[$i]; [$cx,$cz]=$detour[$i+1];
+			$ab=hypot($bx-$ax,$bz-$az); $bc=hypot($cx-$bx,$cz-$bz);
+			if(($bx-$ax)*($cx-$bx)+($bz-$az)*($cz-$bz)>-.82*$ab*$bc) continue;
+			$run=hypot($cx-$ax,$cz-$az);
+			$ha=$this->height($ax,$az); $hc=$this->height($cx,$cz);
+			$hm=$this->height(.5*($ax+$cx),.5*($az+$cz));
+			if(abs($hc-$ha)<=.16*$run && abs($hm-.5*($ha+$hc))<self::DETOUR_ERROR)
+				array_splice($detour,$i,1);
+		}
 		$detour=yield from self::roundPass($detour);
-		return yield from self::fitRallyPath($detour,$road);
+		$detour=yield from self::fitRallyPath($detour,$road);
+		if($startGrid) $detour=yield from $this->fitDeparture($detour,$road);
+		if($finishGrid) $detour=array_reverse(yield from $this->fitDeparture(array_reverse($detour),$road));
+		return $detour;
 	}
 
 	private static function fitRallyPath(array $candidate,array $road): \Generator
@@ -217,7 +356,7 @@ final class JourneySurvey
 		}
 		$points[]=$endAt;
 		// Plan the turns in road distance. A half-circle separates the incoming and returning arms.
-		$guide=[[$startAt,0.,0.]]; $station=0.;
+		$guide=[[$startAt,0.,0.,0]]; $station=0.;
 		for($i=1;$i<count($points);$i++) {
 			$start=$points[$i-1]; $finish=$points[$i]; $leg=abs($finish-$start);
 			$steps=max(1,(int)ceil($leg/22.)); $sign=$finish>$start ? 1. : -1.;
@@ -225,13 +364,13 @@ final class JourneySurvey
 				$d=$leg*$j/$steps;
 				$lead=$i>1 ? max(0.,1.-$d/(6.*$radius)) : 0.;
 				$tail=$i<count($points)-1 ? max(0.,1.-($leg-$d)/(6.*$radius)) : 0.;
-				$guide[]=[$start+$sign*$d,$radius*($lead*$lead-$tail*$tail),$station+$d];
+				$guide[]=[$start+$sign*$d,$radius*($lead*$lead-$tail*$tail),$station+$d,$i-1];
 			}
 			$station+=$leg;
 			if($i===count($points)-1) break;
 			for($j=1;$j<=8;$j++) {
 				$t=M_PI*$j/8.;
-				$guide[]=[$finish+$sign*$radius*sin($t),-$radius*cos($t),$station+$radius*$t];
+				$guide[]=[$finish+$sign*$radius*sin($t),-$radius*cos($t),$station+$radius*$t,$j===8 ? $i : null];
 			}
 			$station+=$radius*M_PI;
 		}
@@ -250,27 +389,29 @@ final class JourneySurvey
 		$from=$path[$a]; $to=$path[$b];
 		$h0=$this->height(...$from); $h1=$this->height(...$to);
 		$rise=abs($h1-$h0);
-		if($rise<max(45.,.30*abs($to[$axis]-$from[$axis]))) return $path;
+		if($rise<max(45.,self::TARGET_GRADE*abs($to[$axis]-$from[$axis]))) return $path;
 		$old=array_slice($path,$a,$b-$a+1);
 		[, $bestCost,$bestPeak]=yield from $this->earthworks($old,.5*$road['width']);
 		if($bestPeak<self::DETOUR_ERROR) return $path;
 		$best=$old;
 		$cross=1-$axis;
-		// Compare the original broad hairpins with narrower turns and different amounts
-		// of climbing distance. Each profile can start in either direction.
-		$profiles=[[.70,.09,.085]];
-		if($priceEarth) {
-			$profiles[]=[.54,.09,.085];
-			$profiles[]=[.58,.08,.095];
-			[$bestCost]=yield from $this->rallyCost($old,$road);
-		}
-		foreach($profiles as [$radiusFactor,$inset,$grade]) {
-			$radius=max($radiusFactor*$road['width'],2.5*$road['turnRadius']);
-			$lo=$bounds[$cross]+$inset*$span+$radius; $hi=$bounds[$cross+2]-$inset*$span-$radius;
+		// Allow the full graded footprint of both arms plus a strip of undisturbed ground.
+		// Vary the turnaround stations and climbing distance in either direction.
+		$pitch=$road['width']+2.*$road['shoulder']+max(4.,.3*$road['width']);
+		$profiles=$priceEarth ? [[.09,.085],[.06,.095],[.16,.085]] : [[.09,.085]];
+		if($priceEarth) [$bestCost]=yield from $this->rallyCost($old,$road);
+		foreach($profiles as [$inset,$grade]) {
+			$radius=max(.65*$pitch,2.5*$road['turnRadius']);
+			// Use enough hillside to lose the elevation. On large squares the opposite
+			// edge can be several miles beyond the end of a useful traverse.
+			$reach=max(4.*$radius,.48*$rise/$grade);
+			$lo=max($bounds[$cross]+$inset*$span+$radius,min($from[$cross],$to[$cross])-$reach);
+			$hi=min($bounds[$cross+2]-$inset*$span-$radius,max($from[$cross],$to[$cross])+$reach);
 			if($hi-$lo<6.*$radius || min($from[$cross],$to[$cross])<=$lo || max($from[$cross],$to[$cross])>=$hi) continue;
 			foreach([true,false] as $towardHigh) {
 				$guide=self::traverseStations($from[$cross],$to[$cross],$lo,$hi,$radius,$rise/$grade,$towardHigh);
 				$proposed=yield from $this->followContours($from,$to,$axis,$guide);
+				$proposed=yield from RallyTerrace::spread($proposed,$guide,$axis,$direction,$pitch);
 				if($priceEarth) {
 					[$cost,$peak]=yield from $this->rallyCost($proposed,$road);
 				} else {
