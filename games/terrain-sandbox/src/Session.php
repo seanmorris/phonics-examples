@@ -77,8 +77,8 @@ final class Session
 		$this->restartRace(); $this->dirty=true;
 	}
 
-	/** Downward acceleration in m/s² for driving and riding. */
-	public const DRIVING_GRAVITY = 9.81;
+	/** Downward acceleration in m/s² for driving and riding. The car declares it, where online races fingerprint it. */
+	public const DRIVING_GRAVITY = Car::GRAVITY;
 	/** Seconds per solar day with Animate the sun enabled. */
 	private const SOLAR_DAY_SECONDS = 750.;
 	private const OPTIONAL_NUMBERS = ['circuitStartHeight','circuitMinLap','circuitMinArea'];
@@ -99,6 +99,26 @@ final class Session
 	public ?CircuitTrial $trial = null;
 	public ?int $trialCountdown = null;
 	private float $trialBeatAge = 0.;
+
+	/** Whole seconds left on the countdown an online race runs once one driver has finished, or null for none. */
+	private ?int $suddenDeath = null;
+	/** Seconds the countdown has been showing, which times the wipe that brings it in. */
+	private float $suddenDeathAge = 0.;
+	/** Seconds a driver's own finish stays up before the countdown for the other driver takes its place. */
+	private const FINISH_BEFORE_COUNTDOWN = 2.5;
+
+	/**
+	 * Show the countdown that ends an online race once one driver has finished, move it on, or take it down.
+	 * @param int|null $seconds Whole seconds left, or null for no countdown.
+	 * @return void
+	 */
+	public function showSuddenDeath(?int $seconds): void
+	{
+		if($seconds === $this->suddenDeath) return;
+		if($this->suddenDeath === null) $this->suddenDeathAge = 0.;
+		$this->suddenDeath = $seconds;
+		$this->dirty = true;
+	}
 
 	public function showTrialBeat(int $beat): void
 	{
@@ -1778,6 +1798,7 @@ final class Session
 			$shared = $this->lapWeather->shared($laps);
 			if($shared) $world['circuitWeather'] = $shared;
 			else unset($world['circuitWeather']);
+			unset($world['circuitWeatherSpread']);
 		}
 		if(isset($world['course']['gates'][0])) $world['course']['gates'][0]['laps'] = $laps;
 		$world['settings']['gateLaps'] = $laps;
@@ -1806,7 +1827,7 @@ final class Session
 		$this->trial = $trial;
 		$this->trialLine = $this->rivalMapLeg = $this->spectatorMapLeg = $this->rivalPose = $this->spectatorPose = null;
 		$this->trialStationHints = [-1,-1];
-		$this->trialCountdown = null;
+		$this->trialCountdown = $this->suddenDeath = null;
 		$this->car = $trial->car;
 		$this->race = $trial->race;
 		$this->mode = 'car';
@@ -1818,7 +1839,7 @@ final class Session
 	public function leaveTrial(): void
 	{
 		$this->trial = null;
-		$this->trialCountdown = null;
+		$this->trialCountdown = $this->suddenDeath = null;
 		$this->trialLine = $this->rivalMapLeg = $this->spectatorMapLeg = $this->rivalPose = $this->spectatorPose = null;
 		$this->trialRecover = false;
 		$this->car = $this->systems->registry->get($this->vehicles['car'],Car::class);
@@ -1830,6 +1851,11 @@ final class Session
 	private function driveTrialStep(float $seconds): void
 	{
 		$trial = $this->trial;
+		if($this->suddenDeath !== null) {
+			// The countdown wipes in on real time, also for a driver who has finished and no longer steps.
+			if($this->suddenDeathAge < self::FINISH_BEFORE_COUNTDOWN + 1.) $this->dirty = true;
+			$this->suddenDeathAge += $seconds;
+		}
 		if(!$trial->running) {
 			if($this->trialCountdown !== null) $this->trialBeatAge = min(1.,$this->trialBeatAge+$seconds);
 			return;
@@ -4624,6 +4650,12 @@ final class Session
 		$signal = $events['duelClock']['standing'] ?? '';
 		$remaining = isset($events['duelClock']['green']) ? $events['duelClock']['green'] - $this->time : null;
 		$sinceGreen = $remaining === null ? ($events['duelClock']['time'] ?? 0.) : max(0.,-$remaining);
+		if($events === null && $this->trial && $this->suddenDeath !== null) {
+			// A driver who has finished sees the finish first. The countdown for the other driver follows it.
+			$wait = $this->trial->race->state === 'finished' ? self::FINISH_BEFORE_COUNTDOWN : 0.;
+			if($this->suddenDeathAge >= $wait)
+				return ['title'=>'SUDDEN DEATH','numeral'=>$this->suddenDeath,'banner'=>true,'age'=>$this->suddenDeathAge-$wait];
+		}
 		if($events === null && $this->trial) {
 			if(!$this->trial->running && $this->trialCountdown !== null) {
 				$signal = 'READY '.$this->trialCountdown;

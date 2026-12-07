@@ -11,7 +11,7 @@ let x = padding, y = padding, rowHeight = 0;
 const labels
 	= 'CHECKPOINTFINISH LAP#0123456789 READY GO POS OF YOU WIN CPU WINS TIE DNF stndrh PACKAGE ACQUIRED LOST STOLEN DELIVERED';
 
-for(const [name, letters] of [['small', labels], ['font', '0123456789:.GO!YOU WIN/FINAL LAP']])
+for(const [name, letters] of [['small', labels], ['font', '0123456789:.GO!YOU WIN/FINAL LAP SUDDEN DEATH']])
 {
 	const file = 'cruisin-php-menu-' + name;
 	const font = JSON.parse(await readFile(new URL(file + '.json', root)));

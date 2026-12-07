@@ -71,6 +71,11 @@ export class LiveCircuit
 		this.poses = new Map();
 		this.pings = new Map();
 		this.clockSamples = [];
+		// A table runs one race or several. Each has its own start, inputs and poses.
+		this.round = 0;
+		this.armed = null;
+		this.peerReady = null;
+		this.launch = null;
 		this.controller = new AbortController();
 
 		this.onSignal = event => { void this.signal(event.detail).catch(e => this.fail(e)); };
@@ -100,6 +105,53 @@ export class LiveCircuit
 			this.fail(new Error('Could not connect both drivers. Leave the table to retry.'));
 		}, 120000
 		);
+	}
+
+	/**
+	 * Take up one race of the table. A driver calls this with the race's course loaded and the car on the grid, and
+	 * the two drivers then agree a start. Inputs and poses from an earlier race are dropped from here on.
+	 * @param {number} round The race's index in the table, from zero.
+	 * @param {boolean} drive False to follow the race without starting in it: a spectator, or a driver whose
+	 *     result for this race is already known.
+	 */
+	arm(round, drive = true)
+	{
+		clearTimeout(this.timer);
+
+		this.round = round;
+		this.armed = drive && this.driver ? round : null;
+		this.launch = null;
+
+		this.inputs = new Map();
+		this.poses = new Map();
+		this.localInputs = '';
+		this.last = null;
+		this.negotiate();
+	}
+
+	/** Move the start along as far as this side can: the guest measures the host's clock, then says it is ready. */
+	negotiate()
+	{
+		if(!this.driver || this.armed === null || this.launch || !this.links.get(this.peer)?.open) return;
+
+		if(this.me === this.host) this.offerStart();
+		else if(Number.isFinite(this.offset)) this.send(this.peer, 'control', {type: 'ready',round: this.armed});
+		else if(!this.pings.size) this.ping(this.peer);
+	}
+
+	/** The host names the start once both drivers are on the same race's grid. */
+	offerStart()
+	{
+		if(this.me !== this.host || this.armed === null || this.peerReady !== this.armed) return;
+
+		if(!this.launch)
+		{
+			this.launch = now()+3500;
+			this.schedule(this.launch);
+		}
+
+		// A guest that asks again, as after a reconnection, gets the same start.
+		this.send(this.peer, 'control', {type: 'start',round: this.armed,at: this.launch});
 	}
 
 	async signal({from,payload})
@@ -159,7 +211,8 @@ export class LiveCircuit
 			if(this.driver && seated)
 			{
 				if(this.me === this.host) this.callbacks.notice('Both drivers connected. Synchronizing the start…');
-				else this.ping(id);
+
+				this.negotiate();
 			}
 		});
 
@@ -177,7 +230,7 @@ export class LiveCircuit
 				this.send(
 					id
 					, 'control'
-					, {type: 'resync',token: link.repair,from: (this.inputs.get(id) ?? '').length/4}
+					, {type: 'resync',round: this.round,token: link.repair,from: (this.inputs.get(id) ?? '').length/4}
 				);
 			}
 		});
@@ -229,9 +282,12 @@ export class LiveCircuit
 
 		if(!driver || !m || typeof m !== 'object') return;
 
+		// Poses and inputs belong to one race of the table. Late ones from the race before are dropped.
+		const current = (m.round ?? 0) === this.round;
+
 		if(channel === 'realtime')
 		{
-			if(m.type !== 'pose' || !Number.isSafeInteger(m.tick) || m.tick < 0 || !Array.isArray(m.pose)
+			if(!current || m.type !== 'pose' || !Number.isSafeInteger(m.tick) || m.tick < 0 || !Array.isArray(m.pose)
 				|| !(m.pose.length === 6 || (m.pose.length === 7 && m.pose[6] >= 0 && m.pose[6] <= 1.5)) || !m.pose.every(v => Number.isFinite(v) && Math.abs(v)<1000000)
 			) return;
 
@@ -246,6 +302,8 @@ export class LiveCircuit
 
 		if(m.type === 'inputs')
 		{
+			if(!current) return;
+
 			if(!Number.isSafeInteger(m.from) || m.from < 0 || typeof m.data !== 'string' || m.data.length>65536
 				|| m.data.length%4 || !/^[A-Za-z0-9+/]*$/.test(m.data)
 			) return;
@@ -259,19 +317,24 @@ export class LiveCircuit
 
 			if(m.from*4 <= have.length && m.from*4+m.data.length <= 864000*4)
 				this.inputs.set(id, have+m.data.slice(Math.max(0, overlap)));
-			else if(have.length/4 < m.from) this.send(id, 'control', {type: 'resync',from: have.length/4});
+			else if(have.length/4 < m.from)
+				this.send(id, 'control', {type: 'resync',round: this.round,from: have.length/4});
 
 			return;
 		}
 
 		if(!this.driver || id !== this.peer) return;
 
-		if(m.type === 'resync' && Number.isSafeInteger(m.from) && m.from >= 0)
+		if(m.type === 'resync' && current && Number.isSafeInteger(m.from) && m.from >= 0)
 		{
 			const data = this.localInputs ?? '';
 
 			for(let pos = m.from*4; pos<data.length; pos += 16384)
-				this.send(id, 'control', {type: 'inputs',from: pos/4,data: data.slice(pos, pos+16384)});
+			{
+				const part = data.slice(pos, pos+16384);
+
+				this.send(id, 'control', {type: 'inputs',round: this.round,from: pos/4,data: part});
+			}
 
 			if(typeof m.token === 'string' && m.token.length <= 64)
 				this.send(id, 'control', {type: 'repaired',token: m.token,ticks: data.length/4});
@@ -299,23 +362,27 @@ export class LiveCircuit
 			else
 			{
 				this.offset = this.clockSamples.sort((a, b) => a.rtt-b.rtt)[0].offset;
-				this.send(id, 'control', {type: 'ready'});
+				this.negotiate();
 			}
 		}
 
-		if(this.me === this.host && m.type === 'ready' && !this.launch)
+		if(this.me === this.host && m.type === 'ready' && Number.isSafeInteger(m.round ?? 0))
 		{
-			this.launch = now()+3500;
-			this.send(id, 'control', {type: 'start',at: this.launch});
-			this.schedule(this.launch);
+			this.peerReady = m.round ?? 0;
+			this.offerStart();
 		}
 
-		if(this.me !== this.host && m.type === 'start' && !this.launch && Number.isFinite(this.offset))
+		if(this.me !== this.host && m.type === 'start' && (m.round ?? 0) === this.armed && !this.launch)
 		{
-			const at = m.at-this.offset;
+			let at = m.at-this.offset;
 
+			// Each driver's time is counted from their own start, so a start signal that arrives late, or a
+			// clock reading that cannot be right, still starts this driver. Refusing it left them on the grid.
 			if(!Number.isFinite(at) || at-now() < -50 || at-now() > 10000)
-			throw new Error('The shared start expired. Rematch to retry.');
+			{
+				at = now()+3000;
+				this.callbacks.notice('The start signal arrived late. Starting now.');
+			}
 
 			this.launch = at;
 			this.schedule(at);
@@ -332,7 +399,7 @@ export class LiveCircuit
 	{
 		if(!this.driver) return;
 
-		this.last = {tick: frame.tick,pose: frame.pose,mapLeg: frame.mapLeg};
+		this.last = {round: this.round,tick: frame.tick,pose: frame.pose,mapLeg: frame.mapLeg};
 
 		if(frame.data) this.localInputs = (this.localInputs ?? '') + frame.data;
 
@@ -342,7 +409,7 @@ export class LiveCircuit
 			this.send(id, 'realtime', {type: 'pose',...this.last});
 
 			if(frame.data && id === this.peer)
-			this.send(id, 'control', {type: 'inputs',from: frame.from,data: frame.data});
+			this.send(id, 'control', {type: 'inputs',round: this.round,from: frame.from,data: frame.data});
 		}
 	}
 

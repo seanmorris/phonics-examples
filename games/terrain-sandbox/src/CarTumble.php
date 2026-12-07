@@ -118,7 +118,7 @@ final class CarTumble
 
 	private function integrate(float $dt, Landscape $land, float $water, float $rollInput, float $spinRetention): void
 	{
-		$this->up -= Session::DRIVING_GRAVITY*$dt;
+		$this->up -= Car::GRAVITY*$dt;
 		$vx = $this->cosYaw*$this->side + $this->sinYaw*$this->ahead;
 		$vz = -$this->sinYaw*$this->side + $this->cosYaw*$this->ahead;
 		$edge = $land->recipe()['worldSize']/2 - 2.6;

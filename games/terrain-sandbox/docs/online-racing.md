@@ -4,9 +4,21 @@ Place road gates or generate a dry circuit, then choose **Online racing** under 
 
 ## Race live
 
-Sign in with Matrix. **Open a table** invites anyone in the room. **Challenge** invites a particular driver. You can preview another driver's course before joining. Both drivers download the same landscape, edits, resolved route and gates. The countdown starts after both drivers are on the grid and their browsers have connected.
+Sign in with Matrix. **Start a race** invites anyone in the room. **Challenge** invites a particular driver. Either one first asks what to race:
 
-Drive with the ordinary car controls. Both cars start in the same place and pass through each other. Checkpoints, road recovery and penalties use the same rules on both machines. The result shows both times. **Rematch** invites the same driver to the same course. **Watch** opens a seat as a spectator. A brief network interruption lets both browsers reconnect and fill in missing inputs. Closing the driving page mid-run ends that continuous attempt. A completed drive can be resubmitted after a reload when browser storage is available.
+- **Length** is a single race, a best of 3 or a best of 5.
+- Each race has its own circuit: one of the circuits the game comes with, or **The circuit I have open**, which is sent to the other driver.
+- **Laps on packaged circuits** sets every packaged circuit to 1, 2, 3 or 5 laps, or leaves each at the laps it was saved with. The circuit you have open races over its own laps.
+
+You can preview a race's first course before joining. A race started by a version of the game with different race physics, or one that names a circuit your version lacks, is listed with the reason and cannot be joined. Reloading both games fixes the first.
+
+The countdown starts after both drivers are on the grid and their browsers have connected. Drive with the ordinary car controls. Both cars start in the same place and pass through each other. Checkpoints, road recovery and penalties use the same rules on both machines.
+
+Once one driver finishes, the other has 30 seconds to finish too. **SUDDEN DEATH** and the seconds left show at the top of both screens. A driver who runs out of time, or whose car cannot recover, has not finished and loses that race to a driver who did. Each driver's time is counted from their own start, so a late start costs nothing.
+
+In a match the next race loads by itself once both results are checked. The bar shows which race you are on and the score, with your wins first. The match ends as soon as one driver has won more than half the races: two of three, or three of five. A drawn race gives neither driver a win. The result lists every race with both times. **Rematch** invites the same driver to the same match.
+
+**Watch** opens a seat as a spectator. A brief network interruption lets both browsers reconnect and fill in missing inputs. Closing the driving page mid-race counts as not finishing that race; the match goes on from the next one. A completed drive is sent again after a reload when browser storage is available.
 
 ## Leave a ghost for later
 
@@ -14,8 +26,18 @@ Choose **Record a challenge** and finish the course. **Save recorded run** downl
 
 Select a ghost and choose **Preview ghost** to download it and replay the drive through the car physics. **Race selected ghost** puts both cars on the grid. The clock shows how your checkpoint times compare. A faster finish unlocks **Post my ghost**. Each reply keeps a link to the run it beat. Drivers who beat the same record can both publish. If the homeserver removes the uploaded media, **Restore missing media** accepts an exact saved copy.
 
-**Open saved run** imports a competitive recording for verification. Ordinary sandbox demos, including branched recordings, remain available in the demo player. A verified result establishes that the recorded inputs drove a car through the required gates.
+**Stop checking** drops the replay of a long recording. **Open saved run** imports a competitive recording for verification. Ordinary sandbox demos, including branched recordings, remain available in the demo player. A verified result establishes that the recorded inputs drove a car through the required gates.
 
 ## Connect a room
 
-The default race room is `#terrain-sandbox:matrix.org`. A room administrator can create that public room and add it to the Phonics discovery Space. Hosts can point the terrain sandbox's Matrix configuration at their own room. Local recording and saving work without a Matrix account.
+The default race room is `#cruisin-php:matrix.org`. A room administrator can add it to the Phonics discovery Space. Hosts can point the terrain sandbox's Matrix configuration at their own room. Local recording and saving work without a Matrix account.
+
+## Keep published races replayable
+
+A race is replayed from its inputs, so every build must drive a recorded race exactly as the build that recorded it did. `CircuitTrial::simulator()` identifies a build's race physics: a digest of the car, course and terrain sources, the gate shapes and a revision number. Builds with different digests refuse each other's races unless `CircuitOnline` lists them as the same physics.
+
+`tests/races` holds races recorded on real circuits, with a tumble and recoveries. `tests/online-table.php` replays them in native PHP and `tests/browser/terrain-race.spec.mjs` replays them in the browser. Both must reach the recorded finish tick.
+
+- A change to a digested file changes the digest even when the physics is the same. If the recorded races still replay, add the new digest to `CircuitOnline::GYRO_BUILDS`.
+- A change that fails the recorded races changed the physics. It needs its own compatibility entry in `CircuitOnline`, and new recordings from `scripts/record-terrain-race.php`.
+- A change outside the digested files that fails the recorded races also needs `CircuitTrial::REVISION` raised, so that builds either side of it stop accepting each other.

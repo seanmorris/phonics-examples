@@ -451,4 +451,19 @@ $journeyRun->timedRun = null;
 $finishJourney->invoke($journeyRun);
 check($journeyRun->takeFinishedRuns() === [], 'A journey the menu did not start hands over nothing');
 
+// A lobby that opens from a challenge or ghost link, without the menu's doing, moves the menu to its multiplayer
+// screen. The title screen would start its demo there, and a demo playing under the lobby refuses the race.
+$linked = new TerrainSandbox\FrontMenu(static function(string $command) {}, []);
+$lobbyWorld = new Session;
+$screen = static fn(): string => (new ReflectionProperty($linked, 'screen'))->getValue($linked);
+$linked->lobbyOpened($lobbyWorld);
+check(!$linked->shown, 'A lobby opened without the front menu leaves it away');
+$linked->open($lobbyWorld, 'title');
+check($screen() === 'title', 'The menu waits on its title');
+$linked->lobbyOpened($lobbyWorld);
+check($linked->shown && $screen() === 'lobby', 'A lobby opened from a link moves the menu to its multiplayer screen');
+$linked->lobbyOpened($lobbyWorld);
+check($screen() === 'lobby' && $lobbyWorld->demo->playhead === null, 'It stays there, with no demo playing');
+$lobbyWorld->close();
+
 echo "$checks front menu checks passed.\n";

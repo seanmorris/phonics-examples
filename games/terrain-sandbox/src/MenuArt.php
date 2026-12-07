@@ -25,7 +25,8 @@ final class MenuArt
 	 * diagonals and overhangs leave three times the gap of straight-sided pairs. The narrow 1 stands in a digit's full
 	 * width, so it closes up to whatever comes before it and after it.
 	 */
-	private const KERN = ['LT' => -.24, 'AT' => -.25, 'RY' => -.11];
+	/** Letter pairs that close up, in capital heights. The race HUD draws the same face and kerns it the same. */
+	public const KERN = ['LT' => -.24, 'AT' => -.25, 'RY' => -.11];
 	private const ONE_AFTER = -.30, ONE_BEFORE = -.15;
 	/** The period's and colon's width, and the gap from the letter before to their dot, as fractions of a capital. */
 	private const DOT_WIDTH = .23, DOT_LEAD = .08;

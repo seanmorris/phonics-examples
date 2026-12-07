@@ -81,7 +81,7 @@ final class CarSuspension
 			$reboundDamping = 10.0 + 3.0*$this->landingTimeLeft/self::LANDING_SECONDS;
 			$this->landingTimeLeft = max(0.0, $this->landingTimeLeft - $h);
 			[$rise,$bank,$normalUp] = $this->plane();
-			$lift = -Session::DRIVING_GRAVITY; $pitchAccel = $rollAccel = 0.0;
+			$lift = -Car::GRAVITY; $pitchAccel = $rollAccel = 0.0;
 			$supported = false;
 			foreach(self::ALONG as $i => $along)
 			{
@@ -104,7 +104,7 @@ final class CarSuspension
 					- $side*(1/($normalUp*max(.18,cos($this->roll))))*$this->rollRate;
 				$rate = ($roadSpeed[$i]-$bodySpeed)*$normalUp;
 				$stroke = min($compression,self::BUMP);
-				$spring = Session::DRIVING_GRAVITY*(1+$stroke/self::SAG);
+				$spring = Car::GRAVITY*(1+$stroke/self::SAG);
 				// Let the rebound damper pull an unloading tire toward a crest. Its allowance peaks
 				// halfway through droop and fades to zero at ride height and full extension.
 				$droop = max(0., -$stroke/self::SAG);
@@ -157,12 +157,12 @@ final class CarSuspension
 			$rate = $roadSpeed-$verticalSpeed;
 			$damping = $rate > 0 ? 5.0 : 10.0 + 3.0*$landing/self::LANDING_SECONDS;
 			$force = max(-self::DROOP_PULL*4*$droop*(1-$droop),
-				Session::DRIVING_GRAVITY*(1+$stroke/self::SAG) + 90*max(0.0, $stroke-.085) + $damping*$rate);
+				Car::GRAVITY*(1+$stroke/self::SAG) + 90*max(0.0, $stroke-.085) + $damping*$rate);
 			$landing = max(0.0, $landing-$dt);
 		}
 		else $landing = self::LANDING_SECONDS;
 		$gap = max(0., -$compression-self::SAG);
-		$lift = $force-Session::DRIVING_GRAVITY-$downforce*max(0., 1.-$gap/self::BOOST_REACH);
+		$lift = $force-Car::GRAVITY-$downforce*max(0., 1.-$gap/self::BOOST_REACH);
 		$y += $dt*($verticalSpeed+.5*$lift*$dt);
 		$verticalSpeed += $dt*$lift;
 		$overrun = $next+.02 - ($y+self::BUMP);
