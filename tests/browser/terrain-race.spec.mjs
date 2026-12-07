@@ -4,6 +4,25 @@ import {readFile} from 'node:fs/promises';
 import {gunzipSync} from 'node:zlib';
 import {MatrixFixture} from './fixtures/terrain-race-room.mjs';
 
+test('the mouse can highlight and open front menu items', async({page}) => {
+	await page.goto('/games/terrain-sandbox/?menu');
+	const canvas = page.locator('.terrain-stage canvas').first();
+	const row = page.locator('[data-menu-live]');
+	await expect(row).toContainText('Press any key', {timeout: 60000});
+	await canvas.click({position: {x: 10, y: 10}});
+	await expect(row).toHaveText('Main Menu: Single Player');
+
+	// The menu is centered on a 1280 by 720 design surface, including on a letterboxed canvas.
+	const box = await canvas.boundingBox();
+	const scale = Math.min(box.width / 1280, box.height / 720);
+	const x = box.x + box.width / 2 + (352 - 640) * scale;
+	const y = box.y + box.height / 2 + (386 - 360) * scale;
+	await page.mouse.move(x, y);
+	await expect(row).toHaveText('Main Menu: Multiplayer');
+	await page.mouse.click(x, y);
+	await expect(page.getByRole('button', {name: 'Continue with Matrix'})).toBeVisible();
+});
+
 test('Multiplayer in the front menu opens Matrix sign-in for a new driver', async({page}) => {
 	const errors = [];
 	page.on('pageerror', error => errors.push(error.message));

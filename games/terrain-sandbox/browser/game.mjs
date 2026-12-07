@@ -1385,8 +1385,8 @@ export function activate({module, canvas, session, services})
 		const touch = event.pointerType === 'touch';
 		useTheme(touch ? 'touch' : 'keyboard');
 
-		// Let SDL receive the mouse events synthesized from a click or tap while the menu owns input.
-		if(latest?.menu) return;
+		// Both canvas menus need the native mouse events synthesized from this press for SDL.
+		if(latest?.menu || frame.classList.contains('terrain-front-menu')) return;
 
 		if(event.button === 2 || touch)
 		{
