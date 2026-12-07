@@ -89,6 +89,8 @@ final class Session
 	/** Shared physical atmospheric parameters. */
 	public Atmosphere $atmosphere;
 	public Weather $weather;
+	/** Authored wetness and snow cover to restore at the start of a new run. */
+	private array $startingGround = [0., 0.];
 	/** Perspective camera used for flight and vehicle chase views. */
 	public Camera $camera;
 	/** Controllable physical watercraft. */
@@ -813,7 +815,7 @@ final class Session
 	private ?array $journeyBuildProgress = null;
 	private ?string $boardingStage = null;
 	private ?array $boardingCheckpoint = null;
-	private bool $boardingFork = false, $boardingCPU = false;
+	private bool $boardingFork = false, $boardingCPU = false, $boardingRestart = false;
 	private array $journeyEntrances = [], $journeyViews = [], $preparedViews = [];
 	private ?string $journeyBuildPhase = null;
 	private ?JourneyNetwork $network = null, $buildingNetwork = null;
@@ -1019,7 +1021,8 @@ final class Session
 				$this->preparing = false;
 				$pose=null;
 				if($this->boardingCheckpoint) [$this->journeySigns,$pose]=$this->boardingCheckpoint;
-				$this->driveJourney($this->boardingFork,$this->boardingCPU,$pose);
+				$this->driveJourney($this->boardingFork,$this->boardingCPU,$pose,$this->boardingRestart);
+				$this->boardingRestart=false;
 				$this->boardingCheckpoint=null;
 				$this->boardingCPU=false;
 				$this->boardingStage=null; $this->boardingFork=false;
@@ -1403,24 +1406,31 @@ final class Session
 		return null;
 	}
 
-	private function restartRace(): void
+	private function restoreStartingGround(): void
+	{
+		[$wet, $snow] = $this->startingGround;
+		$this->weather->soak($wet, $this->time);
+		$this->weather->cover($snow, $this->time);
+	}
+
+	private function restartRace(): bool
 	{
 		$this->offroad?->reset();
 		$gate = $this->course->start();
 		if($gate === null) {
 			$this->race->reset();
 			$this->message = 'Race reset. Place a start gate to race.';
-			return;
+			return false;
 		}
-		if($this->delivery !== null) { $this->message = 'End the package run before restarting a race.'; return; }
+		if($this->delivery !== null) { $this->message = 'End the package run before restarting a race.'; return false; }
 		$water = $this->water->level();
 		if($this->mode !== 'fly' && ($problem = $this->race->reach($this->course,$gate,$this->mode,$water))) {
 			$this->message = $problem['message'];
-			return;
+			return false;
 		}
 		if($this->mode === 'car') {
 			$site = $this->startingCarSite($this->car,$gate);
-			if($site === null) { $this->message = 'No safe, dry grid position behind the start gate.'; return; }
+			if($site === null) { $this->message = 'No safe, dry grid position behind the start gate.'; return false; }
 			$this->car->spawn($site,$this->landscape,$water);
 			$this->driver?->restart($site[0],$site[1]);
 			$this->airPatrol = new AirPatrol;
@@ -1453,7 +1463,7 @@ final class Session
 				$placed = true;
 				break;
 			}
-			if(!$placed) { $this->message = 'No clear grid position behind the start gate.'; return; }
+			if(!$placed) { $this->message = 'No clear grid position behind the start gate.'; return false; }
 		}
 		$this->carSearch = null;
 		$this->duck = null;
@@ -1461,6 +1471,7 @@ final class Session
 		$this->boarding++;
 		if(($id = $this->viewedRacer()) !== null) $this->systems->registry->get($id,RacerMotion::class)->take();
 		$this->message = 'Race reset. Pass through the start gate to start the clock.';
+		return true;
 	}
 
 	/**
@@ -1523,11 +1534,11 @@ final class Session
 		for($i = 0; $i <= count($this->field); $i++) for($j = $i+1; $j <= count($this->field); $j++) $this->fieldContacts[$i][$j] = new CarContact;
 	}
 
-	private function gridBothCars(): void
+	private function gridBothCars(): bool
 	{
-		if(!$this->canRaceCpu()) return;
+		if(!$this->canRaceCpu()) return false;
 		$grid = CircuitDuel::grid($this->car,$this->circuit,$this->course,$this->landscape,$this->water->heightRange()[1],$this->aspect);
-		if(!$grid) { $this->message = 'No dry grid row wide enough for both cars.'; return; }
+		if(!$grid) { $this->message = 'No dry grid row wide enough for both cars.'; return false; }
 		if(!$this->duel) {
 			$this->duel = new CircuitDuel($this->circuit,$this->course,$this->landscape,$this->cpuDifficulty);
 			$d = $this->duel;
@@ -1549,6 +1560,7 @@ final class Session
 		$this->chase->board($this->camera,$this->car->state(),$this->landscape);
 		$this->message = 'Race CPU. Get ready!';
 		$this->dirty = true;
+		return true;
 	}
 
 	private function endCpuRace(): void
@@ -2454,15 +2466,18 @@ final class Session
 				$controls = $action['controls'] ?? [];
 				if(isset($action['preset'])) $controls = Weather::PRESETS[$action['preset']] ?? throw new \InvalidArgumentException('Unknown weather preset.');
 				$this->weather->edit($controls,$this->time,($action['resetGround'] ?? false) === true);
+				if(($action['resetGround'] ?? false) === true) $this->startingGround = [0., 0.];
 				if(isset($action['cover']))
 				{
 					if(!is_int($action['cover']) && !is_float($action['cover'])) throw new \InvalidArgumentException('Expected a snow cover percentage.');
 					$this->weather->cover($action['cover'] / 100,$this->time);
+					$this->startingGround[1] = $action['cover'] / 100;
 				}
 				if(isset($action['wet']))
 				{
 					if(!is_int($action['wet']) && !is_float($action['wet'])) throw new \InvalidArgumentException('Expected a wetness percentage.');
 					$this->weather->soak($action['wet'] / 100,$this->time);
+					$this->startingGround[0] = $action['wet'] / 100;
 				}
 				// Fireworks leave from a site on the ground. "here" moves it 350 meters ahead of the camera, and a show
 				// started or a shell fired before any site was chosen starts there too.
@@ -2632,7 +2647,7 @@ final class Session
 						if($pose!==null) $this->driveJourney(false,false,$pose);
 						else $this->message='That checkpoint has changed.';
 					} elseif($type==='journey-cpu' && $this->mode==='car') $this->startJourneyDriver();
-					elseif(isset($this->journeyEntrances[$fork?'fork':'west'])) $this->driveJourney($fork,$cpu);
+					elseif(isset($this->journeyEntrances[$fork?'fork':'west'])) $this->driveJourney($fork,$cpu,restart:$restart);
 					break;
 				}
 				$this->discardOnward();
@@ -2640,7 +2655,7 @@ final class Session
 				$next=new Landscape($highways->recipe($stage));
 				$this->buildingNetwork=$this->network; $this->buildingClimate=$this->climate;
 				$this->buildingWestbound=$this->atmosphere->reverseNorth;
-				$this->boardingStage=$stage; $this->boardingFork=$fork; $this->boardingCPU=$cpu;
+				$this->boardingStage=$stage; $this->boardingRestart=$restart; $this->boardingFork=$fork; $this->boardingCPU=$cpu;
 				$this->preparing=true;
 				$this->message="Opening stage {$stage}…";
 				$this->roadWork=(function() use($next,$highways,$stage,$checkpoint) {
@@ -2688,6 +2703,7 @@ final class Session
 				$this->switchPresetLook($previous, $preset);
 				// A new landscape starts with clear weather under its own cloud deck.
 				$this->weather->restore((new Weather)->snapshot(),$this->time);
+				$this->startingGround = [0., 0.];
 				$this->weather->edit(['altitude' => self::presetCloudFeet($preset)], $this->time);
 				$this->resetCamera();
 				$this->message = 'Generated ' . $recipe['preset'] . ' terrain. Detail streams in as you fly.';
@@ -2738,8 +2754,8 @@ final class Session
 				$this->recoverCar(false);
 				break;
 			case 'race-reset':
-				if($this->duel) $this->gridBothCars();
-				else $this->restartRace();
+				$placed = $this->duel ? $this->gridBothCars() : $this->restartRace();
+				if($placed) $this->restoreStartingGround();
 				break;
 			case 'road-editor':
 				$road = $this->roadEditor->action($this,$action);
@@ -3478,7 +3494,7 @@ final class Session
 		return [$x,$ground,$z,max(110.,($eye[1]+$depth*$slope-$ground)/$heightScale)];
 	}
 
-	private function driveJourney(bool $fork,bool $cpu=false,?array $checkpoint=null): void
+	private function driveJourney(bool $fork,bool $cpu=false,?array $checkpoint=null,bool $restart=false): void
 	{
 		$pose = $checkpoint ?? $this->journeyEntrances[$fork ? 'fork' : 'west'] ?? null;
 		$site = $pose === null ? null : $this->car->checkedSite($this->landscape,$this->water->heightRange()[1],
@@ -3502,6 +3518,7 @@ final class Session
 		$this->mode = 'car'; $this->paused = false; $this->boarding++;
 		$this->chase->board($this->camera,$this->car->state(),$this->landscape);
 		$this->sampleClimate();
+		if($restart) $this->restoreStartingGround();
 		$entry=$this->atmosphere->reverseNorth ? 'east' : 'west';
 		$toward=$this->atmosphere->reverseNorth ? 'west' : 'east';
 		$this->message = $checkpoint ? 'Driving from the selected checkpoint.' : ($fork ? 'Choose either branch at the fork.' : ($this->square===null
@@ -3891,7 +3908,7 @@ final class Session
 		} catch(\Throwable $error) {
 			$this->roadWork = null;
 			$this->journeyBuildPhase = null; $this->journeyBuildProgress=null;
-			$this->boardingCheckpoint=null; $this->boardingStage=null; $this->boardingFork=$this->boardingCPU=false;
+			$this->boardingCheckpoint=null; $this->boardingStage=null; $this->boardingFork=$this->boardingCPU=$this->boardingRestart=false;
 			$this->buildingNetwork = null; $this->buildingClimate=null;
 			$this->preparing = false;
 			$this->roadEditor->applyResult($error->getMessage());
@@ -4237,6 +4254,7 @@ final class Session
 		$this->lapWeather = $lapWeather;
 		$this->balloons = $balloons;
 		$this->weather->restore($weather,$this->time);
+		$this->startingGround = $this->weather->ground($this->time);
 		$this->atmosphere->setLayers($air->rows);
 		$this->atmosphereOrigin = $airOrigin;
 		$this->setWaterAppearance($appearance);

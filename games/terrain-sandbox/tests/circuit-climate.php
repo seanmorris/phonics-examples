@@ -72,7 +72,11 @@ $branch->input(['actions'=>[['type'=>'demo-seek','seconds'=>2.2],'demo-take-cont
 drive($branch,2);
 check($branch->weather->controls()['kind'] === 'snow' && $branch->circuitWeather()->ambient()['kind'] === $base['kind'],
 	'Taking control of a recording retains its visible weather and its pre-race conditions.');
+$branch->input(['actions'=>[['type'=>'weather','wet'=>25,'cover'=>12]]],0.,1.);
+$branch->weather->soak(.9,$branch->time);
+$branch->weather->cover(.7,$branch->time);
 $branch->input(['actions'=>['race-reset']],0.,1.);
+check($branch->weather->ground($branch->time) === [.25,.12], 'Restart restores the authored wetness and snow cover.');
 drive($branch,1);
 check($branch->weather->controls()['kind'] === $base['kind'],'A divergent run restores the original sky on restart.');
 $save = $session->save();
@@ -139,7 +143,11 @@ $rival = $registry->get($opponent,Race::class);
 for($i=0; $i<8 && ($rival->runningClock('car',$duel->time)['lap'] ?? 0)<2; $i++) $crossNext($opponent);
 drive($duel,145);
 check($duel->cpuRace()['place'] === 2 && $duel->weather->controls()['kind'] === 'rain','A CPU taking the lead restores regular weather on the same lap.');
+$duel->input(['actions'=>[['type'=>'weather','wet'=>25,'cover'=>12]]],0.,1.);
+$duel->weather->soak(.9,$duel->time);
+$duel->weather->cover(.7,$duel->time);
 $duel->input(['actions'=>['race-reset']],0.,1.);
+check($duel->weather->ground($duel->time) === [.25,.12], 'Restart restores the authored wetness and snow cover.');
 drive($duel,1);
 check($duel->race->state === 'idle' && $duel->weather->controls()['kind'] === $base['kind'],'Restarting from the grid restores the ambient conditions.');
 unset($file['circuitWeather']);

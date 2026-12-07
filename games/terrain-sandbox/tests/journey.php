@@ -264,7 +264,11 @@ foreach([[16384,['mountain']],[32768,['mountain']],[65536,['canyon','coast']]] a
 	$s->input(['actions'=>[$split ? 'journey-fork' : 'journey-drive']],0,1.);
 	expectJourney($s->mode==='car' && $s->status()['journeyForkAhead']===$split,'The saved highway offers its actual entrances.');
 	if($split) expectJourney(abs($s->car->state()['x']-$road['points'][0][0]+140.)<6.,'Drive from the saved fork.');
+	$s->input(['actions'=>[['type'=>'weather','wet'=>25,'cover'=>12]]],0.,1.);
+	$s->weather->soak(.9,$s->time);
+	$s->weather->cover(.7,$s->time);
 	$s->input(['actions'=>['journey-restart']],0,1.);
+	expectJourney($s->weather->ground($s->time) === [.25,.12], 'Restart restores the authored wetness and snow cover.');
 	$car=$s->car->state();
 	expectJourney(hypot($car['x']-$entrances['west'][0],$car['z']-$entrances['west'][1])<.01
 		&& !$s->watchingJourney() && $s->landscape->roadRecords()===$moved,'Restart boards the player at the original entrance on the edited highway.');

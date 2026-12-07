@@ -534,11 +534,15 @@ $s->weather->startFinale($s->time,100.,100.,100.,80.,true);
 $menu=new TerrainSandbox\SandboxMenu(static fn()=>100,static fn()=>true,static fn()=>'Unavailable');
 $menu->open($s);
 networkCheck(array_keys($menu->menu->rows())[1]==='journey-restart','Restart Journey appears directly below Resume.');
+$s->input(['actions'=>[['type'=>'weather','wet'=>25,'cover'=>12]]],0.,1.);
+$s->weather->soak(.9,$s->time);
+$s->weather->cover(.7,$s->time);
 $menu->menu->select('journey-restart');
 $menu->menu->activate();
 $menu->finish($s);
 $s->input($menu->takePending(),0.,1.);
 settleNetwork($s);
+networkCheck($s->weather->ground($s->time) === [.25,.12], 'Returning from another stage restores the starting wetness and snow cover.');
 [$x,$z]=JourneyRoad::entrances($s->landscape,true)['west'];
 $car=$s->car->state();
 networkCheck($s->journeySquare()==='A' && hypot($car['x']-$x,$car['z']-$z)<.01
