@@ -92,6 +92,17 @@ final class CircuitOnline
 	/** The lobby's circuit maps, which the game draws between its frames. */
 	public readonly RaceChart $chart;
 
+	/** Set when leaving a race puts the sandbox back. */
+	private bool $left = false;
+
+	/** Whether a race was left and the sandbox put back since this was last asked. */
+	public function takeLeft(): bool
+	{
+		[$left, $this->left] = [$this->left, false];
+
+		return $left;
+	}
+
 	/** The builds this one can race against and replay, itself first. */
 	public static function accepted(): array
 	{
@@ -314,6 +325,7 @@ final class CircuitOnline
 			// Loading clears the run the front menu was timing. The race the player left is the one they come back to.
 			$this->game->timedRun = $this->parkedRun;
 			$this->parked = $this->parkedRun = null;
+			$this->left = true;
 		}
 		return true;
 	}

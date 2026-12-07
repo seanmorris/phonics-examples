@@ -136,6 +136,8 @@ final class FrontMenu
 	private bool $garageReady = false;
 	/** The screen the menu showed before the car selection screen, to go back to, or null when it was hidden. */
 	private ?string $beforeGarage = null;
+	/** Whether the race being driven started from the Multiplayer screen, which comes back when the race is left. */
+	private bool $raceFromLobby = false;
 	/** The two car pictures on the selection screen sit in panels side by side. */
 	private const GARAGE_PANEL = ['w' => 560., 'h' => 300., 'y' => 268.], GARAGE_X = ['left' => 336., 'right' => 944.];
 	private ?array $chosenRivals = null;
@@ -179,7 +181,7 @@ final class FrontMenu
 	{
 		$this->shown = true;
 		$session->parkForJourneyShow = false;
-		$this->raced = false;
+		$this->raced = $this->raceFromLobby = false;
 		$this->curtain = $this->risen = null;
 		$this->launch = null;
 		$this->blocked = null;
@@ -485,6 +487,19 @@ final class FrontMenu
 	}
 
 	/**
+	 * An online race was left and the sandbox put back as it was. A race that started from the Multiplayer screen
+	 * goes back to that screen, so the lobby keeps the menu's wallpaper behind it and not the sandbox.
+	 * @param Session $session The sandbox.
+	 * @return void
+	 */
+	public function raceLeft(Session $session): void
+	{
+		if(!$this->raceFromLobby || $this->shown || $session->trial !== null) return;
+
+		$this->open($session, 'lobby');
+	}
+
+	/**
 	 * Show, update or take down the car selection screen before an online match.
 	 * @param array|null $state 'side', 'names', 'seconds' and the other side's 'picks', as for $garage; null to take
 	 *        the screen down.
@@ -498,7 +513,11 @@ final class FrontMenu
 		{
 			if($this->garage === null) return;
 			$this->garage = null;
-			if($this->beforeGarage === null || $session->trial !== null) $this->hide();
+			if($this->beforeGarage === null || $session->trial !== null)
+			{
+				$this->raceFromLobby = $session->trial !== null && $this->beforeGarage === 'lobby';
+				$this->hide();
+			}
 			else $this->go($this->beforeGarage);
 
 			return;
@@ -605,7 +624,14 @@ final class FrontMenu
 		}
 
 		// A race agreed in the lobby starts without the menu.
-		if($session->trial !== null && $this->screen !== 'garage') { $session->paused = false; $this->hide(); return true; }
+		if($session->trial !== null && $this->screen !== 'garage')
+		{
+			$this->raceFromLobby = $this->screen === 'lobby';
+			$session->paused = false;
+			$this->hide();
+
+			return true;
+		}
 
 		// The pictures are built while the menu waits, but not under the card, which needs its frames.
 		if(!in_array($this->screen,['lobby','delivery','logo','attract','garage'],true)) $this->buildPictures($elapsed);

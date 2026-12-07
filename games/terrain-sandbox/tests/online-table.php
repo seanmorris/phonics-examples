@@ -175,8 +175,28 @@ $queued = $id;
 check($online->verifying() && $ask('cancel')['value'] === true && !$online->verifying()
 	&& ($replies[$queued][0]['error'] ?? '') === 'Verification cancelled.' && $session->trial !== null,'A replay can be cancelled, and the drive goes on.');
 
+// A match agreed in the lobby goes through the car selection screen, which the menu's Multiplayer screen opened and
+// which comes down as the race starts.
+$said = [];
+$menu = new TerrainSandbox\FrontMenu(static function(string $command) use (&$said) { $said[] = $command; },
+	json_decode(file_get_contents(dirname(__DIR__).'/assets/vehicles/cars.json'),true));
+$menu->open($session,'title');
+$menu->lobbyOpened($session);
+$menu->garage(['side'=>'left','names'=>['ANNA','BEN'],'seconds'=>20,'picks'=>[]],$session,'srt-viper');
+$menu->garage(null,$session,'srt-viper');
+check(!$menu->shown,'The menu stands aside for the race.');
+$menu->raceLeft($session);
+check(!$menu->shown,'It stays aside while the race goes on.');
+
 // Leaving the table restores the landscape and the race the front menu was timing.
 check($ask('leave')['value'] === true && $session->trial === null && $session->course->count() === 2
 	&& $session->timedRun === ['kind'=>'circuit','level'=>'kept'],'Leaving restores the player\'s landscape and its timed run.');
+// The lobby stays over the menu's wallpaper, not the landscape the player left for the race.
+check($online->takeLeft() && !$online->takeLeft(),'The game hears once that the race was left.');
+$menu->raceLeft($session);
+check($menu->shown && (new ReflectionProperty($menu,'screen'))->getValue($menu) === 'lobby' && end($said) === 'front-menu:on',
+	'Leaving a race that started from the Multiplayer screen goes back to it.');
+$ask('leave');
+check(!$online->takeLeft(),'Leaving with no race to leave changes nothing.');
 $session->close();
 echo "Recorded races, packaged circuits, retirement, the sudden-death banner and cancellation passed.\n";

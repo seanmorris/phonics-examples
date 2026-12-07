@@ -713,6 +713,8 @@ export function activate({module,session,canvas,signal})
 		await dismissAttempt();
 		await lobby.open();
 		open = true;
+		// The drive's countdown also went to the live race card, which has no race to tell of now.
+		say(notice, '');
 
 		// A solo or ghost drive came from the dialog, which comes back with how it went.
 		openSolo();
@@ -1827,8 +1829,23 @@ export function activate({module,session,canvas,signal})
 					}));
 				}
 			}
-			else announce(outcome.reason??'Race ended.');
+			else
+			{
+				// Nothing to tell a driver who left. The others hear who left, and who wins by it.
+				const me = state.detail.localPlayer;
+				const gone = outcome.loser ?? state.detail.players.find(player => player !== outcome.winner);
 
+				results.replaceChildren();
+
+				const wins = outcome.winner === me ? 'you win' : outcome.winner + ' wins';
+				const winner = outcome.winner ? ' · ' + wins : '';
+				const reason = String(outcome.reason ?? '');
+
+				if(reason === 'left' && gone === me) say(notice, '');
+				else if(reason === 'left') announce(gone + ' left the race' + winner);
+				else if(reason === 'timeout') announce(gone + ' ran out of time' + winner);
+				else announce(reason ? reason[0].toUpperCase() + reason.slice(1) : 'Race ended.');
+			}
 		})
 	});
 

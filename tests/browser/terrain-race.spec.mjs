@@ -200,6 +200,26 @@ test('a best of three is won in two races, the first by sudden death',async({bro
 	}
 });
 
+test('a driver who forfeits a race leaves no news behind, and the other hears they won',async({browser,baseURL},info)=>{
+	test.setTimeout(600000);
+	const {player,close}=await raceRoom(browser,baseURL,info);
+	try {
+		const host=await player('leader'), challenger=await player('racer');
+		await click(host,'Start a race');
+		await host.getByRole('dialog').getByRole('button',{name:'Start race',exact:true}).click();
+		await click(challenger,'Join');
+		await Promise.all([start(host),start(challenger)]);
+		// Leaving a race under way asks first: the race is forfeit.
+		await click(challenger,'Return to lobby');
+		await click(challenger,'Forfeit and leave?');
+		await expect(notice(host)).toHaveText('@racer:example.test left the race · you win',{timeout:90000});
+		await expect(challenger.locator('.terrain-race-live')).toBeHidden();
+		await expect(challenger.locator('.terrain-race-bar')).toBeHidden();
+	} finally {
+		await close();
+	}
+});
+
 test('races recorded by an earlier build replay in the browser',async({browser,baseURL},info)=>{
 	test.setTimeout(600000);
 	const {player,close}=await raceRoom(browser,baseURL,info);

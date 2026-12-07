@@ -313,6 +313,7 @@ $engine->setInputHandler(static function(Engine $engine, float $elapsed) use (
 	// The lobby can open from a link, over whatever the front menu was showing.
 	if(!empty($input['onlineOpen'])) { $frontMenu->lobbyOpened($session); $dirty = true; }
 	$online->update($input['onlineCommand'] ?? null);
+	if($online->takeLeft()) { $frontMenu->raceLeft($session); $dirty = true; }
 	if($online->verifying() && $verificationTimer === null) $verificationTimer = $window->setInterval($advanceVerification,10);
 	if($session->trial !== null && !$session->trial->running && in_array($input['onlineCountdown'] ?? null,[1,2,3],true)) {
 		$session->showTrialBeat($input['onlineCountdown']);
