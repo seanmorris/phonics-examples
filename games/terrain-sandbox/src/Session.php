@@ -415,6 +415,9 @@ final class Session
 	private ?Atmosphere $arrivalSky = null;
 	private ?JourneyClimate $climate = null, $buildingClimate = null;
 	private ?CircuitClimate $lapWeather = null;
+	/** The lap whose first-place weather has been decided, and whether the player was in first as it began. */
+	private ?int $leadLap = null;
+	private bool $ledLap = false;
 	public function circuitWeather(): ?CircuitClimate { return $this->lapWeather; }
 
 	private function currentConditions(): array
@@ -424,6 +427,7 @@ final class Session
 
 	private function stopLapWeather(): void
 	{
+		$this->leadLap = null;
 		if($ambient = $this->lapWeather?->stop()) $this->applyConditions($ambient);
 	}
 
@@ -433,9 +437,15 @@ final class Session
 		if($lap === null && $this->race->state === 'finished')
 			$lap = $this->race->lastCrossing($this->mode)['lap'] ?? null;
 		if($lap === null) { $this->stopLapWeather(); return; }
-		$first = $singlePlayer && $this->lapWeather->hasFirst($lap)
-			&& (!$this->duel || $this->cpuRace()['place'] === 1);
-		$state = $this->lapWeather->sample($lap,$first,$this->time,$this->currentConditions(...));
+		$laps = $this->course->laps() ?? Course::ENDLESS;
+		// First-place weather is decided as the lap begins and holds for the whole lap, so the sky does not change
+		// back and forth as the lead changes hands.
+		if($lap !== $this->leadLap) {
+			$this->leadLap = $lap;
+			$this->ledLap = $singlePlayer && $this->lapWeather->hasFirst($lap,$laps)
+				&& (!$this->duel || $this->cpuRace()['place'] === 1);
+		}
+		$state = $this->lapWeather->sample($lap,$this->ledLap,$this->time,$this->currentConditions(...),$laps);
 		if($state !== null) $this->applyConditions($state);
 	}
 	private array $journeyArrivals = [];
@@ -2607,9 +2617,12 @@ final class Session
 				break;
 			case 'circuit-weather':
 				if(($action['generation'] ?? null) !== $this->generation) break;
-				$next = CircuitClimate::read($action['laps'] ?? null,$this->lapWeather,$this->weather->controls() + $this->settings);
+				$spread = $action['spread'] ?? null;
+				if($spread !== null && !is_bool($spread)) break;
+				$next = CircuitClimate::read($action['laps'] ?? null,$this->lapWeather,$this->weather->controls() + $this->settings,$spread);
 				if(!$next) $this->stopLapWeather();
 				$this->lapWeather = $next;
+				$this->leadLap = null;
 				$this->dirty = true;
 				break;
 			case 'journey-climate':
@@ -3991,6 +4004,7 @@ final class Session
 		if($balls=$this->balloons->beachBalls->states()) $document['beachBalls']=$balls;
 		if($this->lapWeather) {
 			$document['circuitWeather'] = $this->lapWeather->plan();
+			if($this->lapWeather->spread()) $document['circuitWeatherSpread'] = true;
 			if($ambient = $this->lapWeather->ambient()) {
 				$document['settings'] = array_intersect_key($ambient,JourneyClimate::SKY) + $document['settings'];
 				$document['weather']['controls'] = array_diff_key($ambient,JourneyClimate::SKY) + $document['weather']['controls'];
@@ -4214,7 +4228,9 @@ final class Session
 				if(!$network && !isset($r['join'])) throw new \InvalidArgumentException('Journey weather requires a journey.');
 				$climate=new JourneyClimate($data['journeyClimate'],self::climateIds($network,count($r['join']['destinations'] ?? [])),$weather['controls'] + $settings);
 			}
-			$lapWeather = CircuitClimate::read($data['circuitWeather'] ?? [],fallback:$weather['controls'] + $settings);
+			$spread = $data['circuitWeatherSpread'] ?? false;
+			if(!is_bool($spread)) throw new \InvalidArgumentException('Spreading lap weather over the race is true or false.');
+			$lapWeather = CircuitClimate::read($data['circuitWeather'] ?? [],fallback:$weather['controls'] + $settings,spread:$spread);
 			$arrivals=JourneyClimate::checkedArrivals($data['journeyNetwork']['arrivals'] ?? [],$network);
 			$yaw = $data['camera']['yaw'] ?? 0; $pitch = $data['camera']['pitch'] ?? -.25;
 			if(!is_numeric($yaw) || !is_numeric($pitch) || !is_finite((float)$yaw) || !is_finite((float)$pitch))
@@ -4241,6 +4257,7 @@ final class Session
 		$this->journeyArrivals=$arrivals;
 		$this->installClimate($climate);
 		$this->lapWeather = $lapWeather;
+		$this->leadLap = null;
 		$this->balloons = $balloons;
 		$this->weather->restore($weather,$this->time);
 		$this->startingGround = $this->weather->ground($this->time);

@@ -45,6 +45,20 @@ $c->sample(35,true,9.,$ambient);
 check($c->sample(35,true,11.,$ambient)['kind'] === 'snow','An endless course supports authored laps beyond the finite race limit.');
 $c->sample(36,true,12.,$ambient);
 check($c->sample(36,true,15.,$ambient) === $base && $c->ambient() === null,'A gap in the schedule restores the ambient settings.');
+$day = ['elevation'=>20.]+$base; $dusk = ['elevation'=>0.]+$base; $night = ['elevation'=>-30.,'aurora'=>0.]+$base;
+$spread = CircuitClimate::read([1=>['regular'=>$day],2=>['regular'=>$dusk],3=>['regular'=>$night,'first'=>['aurora'=>80.]+$night]],spread:true);
+check($spread->row(1,3)['regular']['elevation'] === 20. && $spread->row(3,3)['regular']['elevation'] === -30.
+	&& $spread->row(3,3)['first']['aurora'] === 80.,'A spread schedule plays as written in a race of its own length.');
+check($spread->row(1,1)['regular']['elevation'] === 20. && $spread->row(2,2)['regular']['elevation'] === -30.
+	&& $spread->hasFirst(2,2) && !$spread->hasFirst(1,2),'A shorter race opens on the first lap set and closes on the last.');
+check($spread->row(2,5)['regular']['elevation'] === 10. && $spread->row(3,5)['regular']['elevation'] === 0.
+	&& $spread->row(4,5)['regular']['elevation'] === -15. && $spread->row(4,5)['first']['aurora'] === 40.
+	&& $spread->row(5,5)['regular']['elevation'] === -30.,'A longer race blends between the laps set either side.');
+check($spread->row(2)['regular']['elevation'] === 0. && $spread->row(4) === null,'An endless race takes laps by number.');
+check(array_keys($spread->shared(5)) === [1,2,3,4,5] && $spread->shared(2)[2]['regular']['elevation'] === -30.
+	&& !isset($spread->shared(2)[2]['first']),'A shared race carries the schedule as stretched to its laps.');
+check(CircuitClimate::read($spread->plan(),$spread)->spread() && !CircuitClimate::read($spread->plan(),$spread,spread:false)->spread(),
+	'An edit keeps the spread unless it says otherwise.');
 foreach([[-1=>['regular'=>$rain]],[1=>['first'=>$rain]],[1=>['regular'=>['elevation'=>91]+$snow]]] as $bad) {
 	try { CircuitClimate::read($bad); throw new RuntimeException('Accepted invalid circuit weather.'); }
 	catch(InvalidArgumentException) {}
@@ -127,6 +141,7 @@ $file = json_decode($duel->save(),true);
 $file['circuit'] = ['route'=>$circuit->export(),'variant'=>'dry'];
 $file['course'] = $circuit->course($duel->landscape,$duel->gateShapes,3,false)->export();
 $file['circuitWeather'] = $rows;
+$file['circuitWeather'][2]['first'] = $snow;
 $duel->load(json_encode($file));
 $duel->input(['actions'=>['cpu-race']],0.,1.);
 drive($duel,190);
@@ -142,7 +157,15 @@ check($duel->cpuRace()['place'] === 1 && $duel->weather->controls()['kind'] === 
 $rival = $registry->get($opponent,Race::class);
 for($i=0; $i<8 && ($rival->runningClock('car',$duel->time)['lap'] ?? 0)<2; $i++) $crossNext($opponent);
 drive($duel,145);
-check($duel->cpuRace()['place'] === 2 && $duel->weather->controls()['kind'] === 'rain','A CPU taking the lead restores regular weather on the same lap.');
+check($duel->cpuRace()['place'] === 2 && $duel->weather->controls()['kind'] === 'snow','A lap begun in first keeps its first-place weather after a CPU takes the lead.');
+$crossNext($opponent);
+for($i=0; $i<8 && ($duel->race->runningClock('car',$duel->time)['lap'] ?? 0)<2; $i++) $crossNext($player);
+drive($duel,145);
+check($duel->cpuRace()['place'] === 2 && $duel->weather->controls()['kind'] === 'rain','A lap begun behind the CPU has the regular weather.');
+$crossNext($player);
+$crossNext($player);
+drive($duel,145);
+check($duel->cpuRace()['place'] === 1 && $duel->weather->controls()['kind'] === 'rain','Taking the lead mid-lap keeps the regular weather until the next lap.');
 $duel->input(['actions'=>[['type'=>'weather','wet'=>25,'cover'=>12]]],0.,1.);
 $duel->weather->soak(.9,$duel->time);
 $duel->weather->cover(.7,$duel->time);
