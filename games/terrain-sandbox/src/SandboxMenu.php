@@ -26,6 +26,10 @@ final class SandboxMenu
 	public const WIDTH = 960;
 	/** The menu face, a BMFont the front menu's lettering also comes from. Its small size is drawn nearest one to one. */
 	private const FONT = 'cruisin-php-menu-small.json';
+	/** Height of a menu line in logical pixels; the engine's 20 holds the lettering with little room around it. */
+	public const ROW_HEIGHT = 26;
+	/** Media symbols drawn to the menu face's metrics, for the music row: play, pause, skips and the note. */
+	private const MEDIA = 'cruisin-php-menu-small-media.json';
 	/** Headings for each mode's controls. */
 	private const MODES = ['fly' => 'Free flight', 'car' => 'Car', 'craft' => 'Watercraft', 'jet' => 'F5'];
 	/** Grass detail levels in the order the session numbers them. */
@@ -172,6 +176,11 @@ final class SandboxMenu
 		$session->menuRow = $this->menu->isOpen && $id !== null
 			? ['page' => $this->menu->title, 'id' => $id, 'label' => (string)($rows[$id]['label'] ?? $id)]
 			: null;
+		// On a row of buttons the button is what is chosen; the row's label says what they act on.
+		$column = $this->menu->column;
+		if($session->menuRow !== null && $column !== null && isset($rows[$id]['columns'][$column]))
+			$session->menuRow = ['page' => $this->menu->title, 'id' => $column
+				, 'label' => $rows[$id]['columns'][$column]['label'] . ', ' . $rows[$id]['label']];
 		if($session->menuRow !== null && $id === 'fullscreen')
 			$session->menuRow['label'] .= ', ' . $rows[$id]['value'];
 	}
@@ -237,6 +246,7 @@ final class SandboxMenu
 			$items['demos'] = ['label' => 'Demos', 'children' => $demos];
 		}
 
+		$items['music'] = $this->musicRow();
 		$items['options'] = ['label' => 'Options', 'children' => $this->optionsItems($session)];
 		$items['screenshot'] = $this->screenshotRow($session);
 		$items['lab'] = [
@@ -250,6 +260,45 @@ final class SandboxMenu
 		$items['leave'] = ['label' => 'Leave', 'children' => $this->leaveItems($lost)];
 
 		return $items;
+	}
+
+	/**
+	 * The music row: the song playing, then buttons for the previous song, play or pause, and the next song.
+	 * @return array A row of columns, one stop on the page, whose buttons are chosen across it.
+	 */
+	private function musicRow(): array
+	{
+		$playing = fn(): bool => (bool)($this->audioGet)('playing');
+
+		return [
+			'label' => function() use ($playing): string {
+				// The menu face has Latin letters only, so a title's other scripts would show as question marks.
+				$title = trim((string)preg_replace('/\s+/u', ' ', (string)preg_replace('/[^\x20-\x7E]+/u', ' '
+					, (string)($this->audioGet)('title'))));
+
+				return '♪ ' . ($playing() && $title !== '' ? $title : ($playing() ? 'Music' : 'Music paused'));
+			}
+			, 'columns' => [
+				'music-previous' => [
+					'glyph' => '⏮'
+					, 'label' => 'Previous song'
+					, 'subtext' => 'Back to the song before.'
+					, 'callback' => fn() => ($this->page)('music-previous')
+				]
+				, 'music-play' => [
+					'glyph' => fn(): string => $playing() ? '⏸' : '▶'
+					, 'label' => fn(): string => $playing() ? 'Pause the music' : 'Play the music'
+					, 'subtext' => 'The soundtrack picks up where it stopped.'
+					, 'callback' => fn() => ($this->audioSet)('playing', !$playing())
+				]
+				, 'music-next' => [
+					'glyph' => '⏭'
+					, 'label' => 'Next song'
+					, 'subtext' => 'On to the next song.'
+					, 'callback' => fn() => ($this->page)('music-next')
+				]
+			]
+		];
 	}
 
 	/**
@@ -680,8 +729,12 @@ final class SandboxMenu
 			return true;
 		}
 
-		$shown = json_encode([$this->menu->selected, $this->menu->depth(), $this->menu->title, $this->menu->text !== null,
-			array_map(static fn(array $row): mixed => $row['value'] ?? null, $this->menu->rows())], JSON_PARTIAL_OUTPUT_ON_ERROR);
+		// A row of buttons redraws as its chosen button, its label or a button's icon changes.
+		$shown = json_encode([$this->menu->selected, $this->menu->column, $this->menu->depth(), $this->menu->title,
+			$this->menu->text !== null, array_map(static fn(array $row): mixed => isset($row['columns'])
+				? [$row['label'], array_map(static fn(array $column): array => [$column['label'], $column['glyph']]
+					, $row['columns'])]
+				: $row['value'] ?? null, $this->menu->rows())], JSON_PARTIAL_OUTPUT_ON_ERROR);
 
 		// Scrolling eases for a moment after the selection moves.
 		if($shown !== $this->shown) $this->settle = .5;
@@ -757,8 +810,10 @@ final class SandboxMenu
 		{
 			$this->renderer = new MenuRenderer(self::font());
 			$this->renderer->style['width'] = self::WIDTH;
-			// The panel takes at most half the screen's height, and longer pages scroll.
-			$this->renderer->style['maxHeight'] = .5;
+			// The panel takes at most seven tenths of the screen's height, and longer pages scroll.
+			$this->renderer->style['maxHeight'] = .7;
+			// Each line has a little room above and below it.
+			$this->renderer->style['rowHeight'] = self::ROW_HEIGHT;
 		}
 
 		$this->renderer->font->theme = $theme === 'touch' ? 'keyboard' : $theme;
@@ -788,7 +843,8 @@ final class SandboxMenu
 			new Loader
 			, dirname(__DIR__) . '/assets/fonts/' . self::FONT
 			, [Resource::framework('resources/buttons.tsj')]
-			, ['capHeight' => 12, 'fill' => [Resource::framework('resources/font.tsj')]]
+			, ['capHeight' => 12
+				, 'fill' => [dirname(__DIR__) . '/assets/fonts/' . self::MEDIA, Resource::framework('resources/font.tsj')]]
 		);
 	}
 

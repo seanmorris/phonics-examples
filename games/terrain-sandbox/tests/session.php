@@ -2627,7 +2627,8 @@ expect(in_array('❸ ❶ Speed', TerrainSandbox\ControlHints::entries('jet', 'xb
 	'Expert F5 speed is on Y and B, and balloon cycling shows only when there are balloons');
 
 // The pause menu offers what suits the mode, sends choices through the session's checks, and hands the world back.
-$audio = ['master' => 80, 'music' => 40, 'engine' => 100, 'tires' => 100, 'thunder' => 100, 'track' => 'Off'];
+$audio = ['master' => 80, 'music' => 40, 'engine' => 100, 'tires' => 100, 'thunder' => 100, 'track' => 'Off', 'playing' => false
+	, 'title' => 'Drive  東京'];
 $pageCommands = [];
 $fullscreen = 'Off';
 $paused = new Session(['worldSize'=>256,'heightScale'=>0,'detailAmplitude'=>0]);
@@ -2648,8 +2649,25 @@ expect($paused->menuRequested && !$paused->menu && !$paused->paused, 'Escape or 
 $pauseMenu->open($paused);
 $rows = array_keys($pauseMenu->menu->rows());
 expect($paused->menu && $paused->paused && $paused->status()['menu'] === true
-	&& $rows === ['resume', 'activities', 'vehicle', 'demos', 'options', 'screenshot', 'lab', 'leave'],
-	'In free flight the top page is Resume, then Race, Vehicle, Demos, Options, the screenshot view, the Lab and Leave');
+	&& $rows === ['resume', 'activities', 'vehicle', 'demos', 'music', 'options', 'screenshot', 'lab', 'leave'],
+	'In free flight the top page is Resume, then Race, Vehicle, Demos, music, Options, the screenshot view, the Lab and Leave');
+$music = $pauseMenu->menu->rows()['music'];
+expect($music['label'] === '♪ Music paused' && array_keys($music['columns']) === ['music-previous', 'music-play', 'music-next']
+	&& $music['columns']['music-play']['glyph'] === '▶', 'The music row names the song or says the music is paused');
+$pauseMenu->menu->select('music');
+expect($pauseMenu->menu->column === 'music-previous', 'The music row starts on its first button');
+$pauseMenu->menu->step(1);
+$pauseMenu->menu->activate();
+$music = $pauseMenu->menu->rows()['music'];
+expect($audio['playing'] === true && $music['label'] === '♪ Drive' && $music['columns']['music-play']['glyph'] === '⏸'
+	&& $music['columns']['music-play']['label'] === 'Pause the music', 'Play starts the music, and the row shows the song');
+$pauseMenu->menu->press('music-next');
+$pauseMenu->menu->press('music-previous');
+expect(array_slice($pageCommands, -2) === ['music-next', 'music-previous'], 'The skip buttons ask the page for the next or previous song');
+$pauseMenu->menu->press('music-play');
+expect($audio['playing'] === false, 'Pause stops the music');
+$pageCommands = [];
+$pauseMenu->menu->select('resume');
 $top = $pauseMenu->items($paused);
 expect(array_keys($top['vehicle']['children']) === ['car', 'craft', 'jet']
 	&& isset($top['activities']['children']['delivery']) && array_key_last($top['activities']['children']) === 'online'

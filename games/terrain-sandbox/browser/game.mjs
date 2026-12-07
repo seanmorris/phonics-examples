@@ -162,6 +162,18 @@ function musicMenu(music)
 
 			if(name === 'tracks') return JSON.stringify([...trackChoices().keys()]);
 
+			if(name === 'playing') return !music.playbackPaused;
+
+			// The song the player plays or would resume, by the name the track list gives it.
+			if(name === 'title')
+			{
+				const id = music.playlistTrack?.id;
+
+				for(const [title, trackId] of trackChoices()) if(trackId !== null && trackId === id) return title;
+
+				return '';
+			}
+
 			if(name === 'track' && !music.playbackPaused)
 			{
 				const id = music.playlistTrack?.id;
@@ -173,6 +185,13 @@ function musicMenu(music)
 		}
 
 		, set(name, value) {
+			if(name === 'playing')
+			{
+				music.setPlaybackPaused(!value);
+
+				return true;
+			}
+
 			if(name === 'track')
 			{
 				if(value !== 'Off' && !music.select(trackChoices().get(value))) return false;

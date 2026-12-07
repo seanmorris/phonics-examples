@@ -121,7 +121,9 @@ export function startEngine(context, recording, tone, output = context.destinati
 export const AUDIO_DEFAULTS = {master: 80, engine: 100, tires: 100, thunder: 100, burstDelay: false};
 
 /** Settings the soundtrack owns. The pause menu reaches them through the same bridge. */
-const MUSIC_SETTINGS = ['tracks', 'track', 'music'];
+const MUSIC_SETTINGS = ['tracks', 'track', 'music', 'playing', 'title'];
+/** What the pause menu reads for the music while the soundtrack is not loaded. */
+const MUSIC_DEFAULTS = {tracks: '["Off"]', track: 'Off', music: 0, playing: false, title: ''};
 
 const AUDIO_PREFERENCE = 'terrain-sandbox.audio';
 
@@ -682,7 +684,7 @@ export function activate({module, canvas, archive, signal})
 	 */
 	module.terrainAudioGet = name => {
 		if(MUSIC_SETTINGS.includes(name))
-		return module.terrainMusic?.get(name) ?? {tracks: '["Off"]', track: 'Off', music: 0}[name];
+		return module.terrainMusic?.get(name) ?? MUSIC_DEFAULTS[name];
 
 		return mix[name];
 	};
