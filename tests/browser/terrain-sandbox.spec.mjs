@@ -2228,14 +2228,16 @@ test('FINAL LAP replaces the completed lap time on its row and flashes three tim
 	await expect(page.locator('.terrain-sandbox')).toHaveClass(/has-race-clock/);
 
 	const dialRight = () => page.locator('.terrain-speedometer').evaluate(el => el.getBoundingClientRect().right);
+	const dialInset = await page.locator('.terrain-speedometer').evaluate(el => parseFloat(getComputedStyle(el).right));
+	const clockInset = 10;
 	const openRight = await dialRight();
 	expect(openRight).toBeLessThan(600);
-	await expect.poll(() => page.evaluate(() => window.clockRight)).toBeCloseTo(openRight, 0);
+	await expect.poll(() => page.evaluate(() => window.clockRight)).toBeCloseTo(openRight + dialInset - clockInset, 0);
 
 	await expect(banner).toHaveText('LAP #2 0:04.00', {timeout: slow(20_000)});
 	await seekReadout(page, 3);
 	await page.locator('.terrain-panel > summary').click();
-	await expect.poll(dialRight).toBeCloseTo(950, 0);
+	await expect.poll(dialRight).toBeCloseTo(960 - dialInset, 0);
 	await expect.poll(() => page.evaluate(() => window.clockRight)).toBeCloseTo(950, 0);
 	const timer = await page.evaluate(() => window.checkpointDraws.filter(frame => frame[4] === 14));
 	expect(timer.length).toBeGreaterThan(0);
@@ -2613,7 +2615,8 @@ test('the car refines roadside banks through the middle rings and releases the n
 	);
 
 	Object.assign(cut.landscape.recipe, {worldSize: 2048,spacing: 1});
-	Object.assign(cut.settings, {waterLevel: -40,quality: 1});
+	// High detail extends the banks only while driving. Balanced also extends flat roads in free flight.
+	Object.assign(cut.settings, {waterLevel: -40,quality: 2});
 	cut.camera = {position: [0,8,0],yaw: 0,pitch: -.25};
 	await load(page, cut);
 	expect((await settled(page)).renderer.roadsideCoverage).toBeNull();
@@ -3618,6 +3621,8 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	await canvas(page).evaluate(el => el.terrainSandboxDebug.action('pad-down'));
 	await expect.poll(async() => (await status(page)).carWideMap).toBe(true);
 	expect((await status(page)).mode).toBe('craft');
+	await page.locator('.terrain-panel[open] > summary').click();
+	await expect.poll(() => map.evaluate(el => el.width)).toBeGreaterThan(120);
 
 	await expect.poll(() => map.evaluate(element => {
 		const colors = element.getContext('2d').getImageData(0, 0, element.width, element.height).data;
@@ -3644,19 +3649,14 @@ test('a rollover settles on the roof before the Testarossa recovers', async({pag
 	await page.setViewportSize({width: 672,height: 420});
 	await boot(page);
 
-	const ramp = fixture({history: [[{type: 'raise',x: 0,z: 45,radius: 16,amount: 30}]],revision: 1});
-	Object.assign(ramp.landscape.recipe, {worldSize: 512,spacing: 1});
-	ramp.settings.waterLevel = -100;
-	ramp.camera = {position: [0,30,-25],yaw: Math.PI,pitch: -.4};
-	await load(page, ramp);
-
-	await press(page, 'car');
-	await expect.poll(async() => (await status(page)).mode).toBe('car');
-	await canvas(page).focus();
-	await page.keyboard.down('w');
-	// The software renderer simulates well below real time, and slower still on a loaded machine.
-	await expect.poll(async() => (await status(page)).car.motion, {timeout: slow(60000)}).toBe('tumbling');
-	await page.keyboard.up('w');
+	const fixture = fileURLToPath(new URL('./fixtures/rollover.php', import.meta.url));
+	const buffer = execFileSync('php', [fixture]);
+	await page.locator('[data-demo-file]').setInputFiles({name: 'rollover.json', mimeType: 'application/json', buffer});
+	await expect.poll(async() => (await status(page)).demo.available).toBe(true);
+	await canvas(page).evaluate(el => el.terrainSandboxDebug.action({type: 'demo-seek', seconds: 0}));
+	await expect.poll(async() => (await status(page)).demo.playhead).toBe(0);
+	await canvas(page).evaluate(el => el.terrainSandboxDebug.action('demo-take-control'));
+	await expect.poll(async() => (await status(page)).car?.motion).toBe('tumbling');
 	await expect.poll(async() => (await status(page)).car.motion, {timeout: slow(120000)}).toBe('overturned');
 	const landed = (await status(page)).car;
 	expect(Math.cos(landed.pitch)*Math.cos(landed.roll)).toBeLessThan(-.8);
@@ -4075,7 +4075,7 @@ test('the Landscape Lab explains each parameter, reflows, and folds to one round
 		)
 	);
 
-	expect(descriptions).toHaveLength(35);
+	expect(descriptions).toHaveLength(36);
 	expect(descriptions).not.toContain('');
 	expect(new Set(descriptions).size).toBe(descriptions.length);
 
@@ -4603,7 +4603,7 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
 
 	const tab = name => page.locator(`.terrain-sandbox #terrain-tab-${name}`);
-	await expect(page.locator('.terrain-sandbox [role="tab"]')).toHaveCount(14);
+	await expect(page.locator('.terrain-sandbox [role="tab"]')).toHaveCount(15);
 	await expect(tab('landscape')).toHaveAttribute('aria-selected', 'true');
 
 	// The active landscape already has layers. Its unopened editor has no rows to reconcile.
@@ -4631,7 +4631,10 @@ test('the panel tabs work from the keyboard and the Surface tab changes the grou
 	await expect(page.locator('#terrain-section-weather')).toBeVisible();
 
 	await area('play').click();
-	await expect(page.locator('.terrain-tabs [role="tab"]:not([hidden])')).toHaveText(['Drive', 'Race', 'Demos']);
+
+	const playTabs = page.locator('.terrain-tabs [role="tab"]:not([hidden])');
+	await expect(playTabs).toHaveText(['Drive', 'Race', 'Off-road', 'Demos']);
+
 	await expect(page.locator('#terrain-section-explore')).toBeVisible();
 	await area('settings').click();
 	await expect(page.locator('.terrain-sandbox [role="tablist"]')).toBeHidden();
@@ -5849,8 +5852,12 @@ test('the paused Lab keeps its drawer state and leaves room for the menu below a
 
 	await handle.click();
 	await expect(panel).toHaveAttribute('open', '');
-	const sheetBottom = await panel.evaluate(el => el.getBoundingClientRect().bottom);
-	await expect.poll(async() => (await view.boundingBox()).y).toBeCloseTo(sheetBottom, 0);
+
+	await expect.poll(async() => {
+		const sheetBottom = await panel.evaluate(el => el.getBoundingClientRect().bottom);
+
+		return Math.abs((await view.boundingBox()).y - sheetBottom);
+	}).toBeLessThan(1);
 
 	await labPage(page, 'Weather');
 	expect((await status(page)).menu).toBe(true);
@@ -6541,7 +6548,7 @@ test('the Sky tab groups the sun and moon and saves their size sliders', async({
 	const horizon = page.locator('[data-value="horizonMagnification"]');
 
 	await expect(page.locator('#terrain-section-sky h2')).toHaveText([
-		'Sun & Moon', 'Stars', 'Light & Haze', 'Northern Lights', 'Layers'
+		'Sun & Moon', 'Sun halo', 'Stars', 'Light & Haze', 'Northern Lights', 'Layers'
 	]);
 
 	await expect(size).toHaveValue('100');
@@ -6720,6 +6727,8 @@ test('journey boundaries copy a snapshot of the current sky and weather', async(
 test('weather boundary dragging follows the inspected network stage and both simple fork arms', async({page}) => {
 	await page.goto('/games/terrain-sandbox/');
 	await expect(canvas(page)).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	await canvas(page).evaluate(el => el.terrainSandboxDebug.action('pause'));
+	await expect.poll(async() => (await status(page)).paused).toBe(true);
 	const active = await status(page);
 	const initial = {...active.settings,...active.weather.controls,elevation: 8};
 

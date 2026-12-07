@@ -344,9 +344,11 @@ test('draw a manual lap circuit with the editor controls', async({page}) => {
 	await page.getByText('Road dimensions',{exact:true}).click();
 	const width = page.locator('[data-road-field=width]');
 	for(const feet of [12,150]) {
+		const revision = (await status()).revision;
 		await width.fill(String(feet));
 		await width.press('Tab');
 		await page.getByRole('button', {name:'Apply road',exact:true}).click();
+		await expect.poll(async() => (await status()).revision, {timeout:slow(60_000)}).toBe(revision + 1);
 		await expect.poll(async() => Math.min(...(await status()).course.gates.map(gate => gate.width)),
 			{timeout:slow(60_000)}).toBeCloseTo(feet*.3048+1.5,1);
 		expect((await status()).circuit.active).toBe('dry');

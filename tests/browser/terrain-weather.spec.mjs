@@ -23,6 +23,27 @@ async function settled(page)
 
 const light = (image, at) => .2126*image.data[at] + .7152*image.data[at+1] + .0722*image.data[at+2];
 
+/** Use a dry, flat field for measuring light on the ground, including below the distant strike. */
+async function dryField(page)
+{
+	await page.addInitScript(() => {
+		localStorage.setItem('terrain-sandbox.grass', '0');
+		localStorage.setItem('terrain-sandbox.lab-open', '0');
+	});
+
+	await page.goto('/games/terrain-sandbox/');
+	const view = canvas(page);
+	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
+	await expect.poll(async() => (await status(page)).preparing).toBe(false);
+
+	const act = action => view.evaluate((element, value) => element.terrainSandboxDebug.action(value), action);
+	await act({type: 'generate', preset: 'coast', seed: 'dry-light-test', worldSize: 16384,
+		heightScale: 0, detailAmplitude: 0, waterLevel: -100});
+	await expect.poll(async() => (await status(page)).recipe.seed).toBe('dry-light-test');
+
+	return act;
+}
+
 /**
  * Open the sandbox on its first landscape with still cloud, hide everything but the canvas, stand 150 meters above
  * land looking east-northeast under the cloud, and freeze the world. A strike called from here lands about 1,400
@@ -32,18 +53,9 @@ async function stage(page, controls = {})
 {
 	await page.setViewportSize({width: 640, height: 400});
 
-	await page.addInitScript(() => {
-		if(localStorage.getItem('terrain-sandbox.grass') === null) localStorage.setItem('terrain-sandbox.grass', '0');
-	});
-
-	await page.goto('/games/terrain-sandbox/');
-	const view = canvas(page);
-	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
-
+	const act = await dryField(page);
 	await page.addStyleTag({content: 'body *{visibility:hidden!important}'
 		+ 'canvas[data-terrain-sandbox]{visibility:visible!important}'});
-
-	const act = action => view.evaluate((element, value) => element.terrainSandboxDebug.action(value), action);
 	await act({type: 'weather', controls: {coverage: 96, wind: 0, ...controls}});
 	await expect.poll(async() => (await status(page)).weather.controls.coverage).toBe(96);
 	await act({type: 'survey-view', camera: [5000, 0, 150, 60, -6]});
@@ -179,18 +191,10 @@ test('a fired shell bursts in front of the camera and lights the land, and the p
 	page.on('pageerror', error => errors.push(error.message));
 	await page.setViewportSize({width: 640, height: 400});
 
-	await page.addInitScript(() => {
-		if(localStorage.getItem('terrain-sandbox.grass') === null) localStorage.setItem('terrain-sandbox.grass', '0');
-	});
-
-	await page.goto('/games/terrain-sandbox/');
+	const act = await dryField(page);
 	const view = canvas(page);
-	await expect(view).toHaveAttribute('data-terrain-sandbox', /"recipe":/, {timeout: slow(60_000)});
-
 	const hidden = await page.addStyleTag({content: 'body *{visibility:hidden!important}'
 		+ 'canvas[data-terrain-sandbox]{visibility:visible!important}'});
-
-	const act = action => view.evaluate((element, value) => element.terrainSandboxDebug.action(value), action);
 
 	// Night, from 30 meters above the land and looking a little upward, with the horizon three fifths of the way
 	// down the view. A shell fired from here opens in the upper third of the view.
@@ -304,7 +308,7 @@ test('the Weather panel sets wetness and lightning and refuses a strike from a c
 	await expect(panel.locator('[data-weather="boltForks"]')).toBeHidden();
 	await more('cloud').locator('summary').click();
 	await more('lightning').locator('summary').click();
-	await expect(more('lightning').locator('[data-weather]')).toHaveCount(9);
+	await expect(more('lightning').locator('[data-weather]')).toHaveCount(15);
 
 	// Half the sunlight a deck stops comes back as even light unless the slider says otherwise.
 	await expect(panel.locator('[data-weather="cloudLight"]')).toHaveValue('50');

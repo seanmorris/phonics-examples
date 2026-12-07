@@ -2510,6 +2510,10 @@ export function activate({module, canvas, session, services})
 
 			showDetail(state, mode, x, y, z);
 
+			// Publish the newly loaded recipe to the open form before accepting the next edit.
+			if(lastGeneration !== state.generation && panel.open && selectedTab === 'landscape')
+				updateLab('landscape', state);
+
 			lastGeneration = state.generation;
 			queueLab();
 			planner.sync(state, activeNetwork, journeyRequest);

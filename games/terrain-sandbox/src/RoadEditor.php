@@ -16,7 +16,7 @@ final class RoadEditor
 	private ?int $publishingSection = null;
 	private array $draft = [], $original = [], $sketchOptions = [];
 	private int $selection = -1, $generation = -1, $revision = -1, $sequence = 0, $sent = -1;
-	private bool $catalog = true, $applying = false;
+	private bool $catalog = true, $applying = false, $lastBusy = false;
 	private ?\WeakReference $mapLand = null;
 	private int $mapRevision = -1;
 	public ?\Closure $prepareMap = null;
@@ -514,7 +514,10 @@ final class RoadEditor
 		if(!$this->open && !$s->journeySquare() && !isset($s->landscape->recipe()['join'])) return null;
 		$this->sync($s);
 		$defaults = $this->defaults($s);
-		if(!$this->catalog && $this->sent === $this->sequence && $this->lastSketch === $s->road && $this->lastDefaults === $defaults) return null;
+		$busy = $this->applying || $s->preparing || $s->picking;
+		if(!$this->catalog && $this->sent === $this->sequence && $this->lastSketch === $s->road
+			&& $this->lastDefaults === $defaults && $this->lastBusy === $busy) return null;
+		$this->lastBusy = $busy;
 		$road = $this->working($s);
 		$changed = $this->target === null ? (bool)$s->road : $road !== $this->original;
 		$fit = false;
@@ -526,7 +529,7 @@ final class RoadEditor
 		unset($road['_ground']);
 		$packet = ['id'=>$this->target,'road'=>$road,'selection'=>min($this->selection,count($road['points'])-1),
 			'hidden'=>array_keys($this->hidden), 'sketchPoints'=>count($s->road),
-			'changed'=>$changed,'fitOnApply'=>$fit,'proposed'=>$this->onCircuit(),
+			'busy'=>$busy,'changed'=>$changed,'fitOnApply'=>$fit,'proposed'=>$this->onCircuit(),
 			'generation'=>$s->generation,'revision'=>$s->landscape->revision(),'extent'=>$s->landscape->recipe()['worldSize'],
 			'camera'=>[$s->camera->position[0],$s->camera->position[2]],'message'=>$this->message];
 		if($this->catalog) {

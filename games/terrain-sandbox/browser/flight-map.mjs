@@ -384,7 +384,7 @@ export function activate({module, canvas, session})
 			ctx.beginPath();
 
 			if(objective.kind === 'pickup') ctx.rect(x-4, y-4, 8, 8);
-			else ctx.arc(x, y, objective.kind === 'drop' ? 7 : 4, 0, 2*Math.PI);
+			else ctx.arc(x, y, objective.kind === 'drop' ? 12 : 4, 0, 2*Math.PI);
 
 			// Leave the depot ring open around a car or box at the same position.
 			paintMarker(objective.color, objective.kind === 'drop' ? 2 : 0);

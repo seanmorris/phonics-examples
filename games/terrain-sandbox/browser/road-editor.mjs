@@ -557,7 +557,7 @@ export function activate({canvas, module, session})
 
 		for(const [key,input] of Object.entries(fields))
 		{
-			input.disabled = values[key]==null;
+			input.disabled = state.busy || values[key]==null;
 
 			if(input!==document.activeElement) setFieldValue(input, values[key]);
 		}
@@ -567,7 +567,7 @@ export function activate({canvas, module, session})
 		el('[data-point-action=ground]').disabled = !p;
 		el('[data-point-action=auto]').disabled = !current.handles?.[selected]?.[side];
 
-		const busy = api()?.state?.preparing;
+		const busy = state.busy;
 		el('[data-road-circuit]').disabled = busy || state.proposed || n<3;
 		el('[data-road-apply]').disabled = busy || (!state.changed && !state.proposed) || n<2;
 		el('[data-road-revert]').disabled = busy || !state.changed;
