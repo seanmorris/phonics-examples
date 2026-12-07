@@ -2583,8 +2583,8 @@ test('a package run marks its terrain-hidden pickup and reveals smoke above the 
 		, crown: 0
 	};
 
-	// Both exits cross a gentle crest above the crate. Its smoke clears the crest.
-	const crests = [-96, 96].map(x => ({type: 'raise', x, z: 0, radius: 44, amount: 6}));
+	// At 192 m each crest hides the crate but leaves the dense part of its mile-distant plume above the skyline.
+	const crests = [-192, 192].map(x => ({type: 'raise', x, z: 0, radius: 44, amount: 6}));
 	const dry = fixture({history: [[road, ...crests]], revision: 1});
 
 	dry.landscape.recipe.worldSize = 8192;
