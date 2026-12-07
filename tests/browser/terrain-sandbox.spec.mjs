@@ -3627,12 +3627,20 @@ test('preview, apply and switch between dry and flooded canyon circuits', async(
 	await expect(page.locator('.terrain-speedometer')).toBeVisible();
 	const map = page.getByRole('img', {name: 'Heading-up terrain elevation map'});
 	await expect(map).toBeVisible();
-	expect((await map.boundingBox()).width).toBe((await page.locator('.terrain-speedometer').boundingBox()).width);
+	await page.locator('.terrain-panel[open] > summary').click();
+	await expect.poll(() => map.evaluate(el => el.width)).toBeGreaterThan(120);
+
+	const sizes = await map.evaluate(el => {
+		const padding = parseFloat(getComputedStyle(el).getPropertyValue('--chart-padding'));
+		const speedometer = el.closest('.terrain-sandbox').querySelector('.terrain-speedometer');
+
+		return [el.getBoundingClientRect().width - 2*padding, speedometer.getBoundingClientRect().width];
+	});
+
+	expect(sizes[0]).toBe(sizes[1]);
 	await canvas(page).evaluate(el => el.terrainSandboxDebug.action('pad-down'));
 	await expect.poll(async() => (await status(page)).carWideMap).toBe(true);
 	expect((await status(page)).mode).toBe('craft');
-	await page.locator('.terrain-panel[open] > summary').click();
-	await expect.poll(() => map.evaluate(el => el.width)).toBeGreaterThan(120);
 
 	await expect.poll(() => map.evaluate(element => {
 		const colors = element.getContext('2d').getImageData(0, 0, element.width, element.height).data;
