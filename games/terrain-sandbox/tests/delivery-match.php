@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once (getenv('PHONICS_TERRAIN_ROOT') ?: dirname(__DIR__,3).'/packages/terrain-phonics').'/autoload.php';
 require_once dirname(__DIR__).'/autoload.php';
 
-use TerrainSandbox\{Car,CarContact,DeliveryMatch,DeliveryRun,DemoEvents,Session};
+use TerrainSandbox\{Car,CarContact,DeliveryDriver,DeliveryMatch,DeliveryRun,DemoEvents,Session};
 
 function check(bool $ok,string $reason): void { if(!$ok) throw new RuntimeException($reason); }
 $s = new Session(['worldSize'=>16384,'heightScale'=>0.,'detailAmplitude'=>0.,'waterLevel'=>-10.]);
@@ -289,6 +289,8 @@ $land=$coast->landscape; $water=$coast->water->level();
 $flag=static fn(string $kind,float $x,float $z)=>['kind'=>$kind,'x'=>$x,'z'=>$z,'y'=>$land->height($x,$z),'color'=>DeliveryRun::COLORS[$kind]];
 $run=DeliveryRun::resume($matchState(2,0),[$flag('drop',-1810,3631),$flag('pickup',1838,5935)]);
 $blue=$run->match;
+// Compare against the recorded time with four terrain survey steps per simulation tick on every runner.
+$blue->driver=new DeliveryDriver(4, competitive:true, surveyBudgetNs:null);
 $start=$blue->car->checkedSite($land,$water,-703.,3626.5,-1.62,[]);
 $blue->car->spawn($start,$land,$water);
 $pose=$blue->car->state(); $pose['nitrous']=.034;
