@@ -921,7 +921,7 @@ final class FrontMenu
 	 * @param int $height Canvas height in pixels.
 	 * @param bool $reducedMotion Whether to hold the slides, pulses and turning models still.
 	 */
-	public function render(int $width, int $height, bool $reducedMotion = false, bool $fireworks = false): void
+	public function render(int $width, int $height, bool $reducedMotion = false, bool $fireworks = false, float $hudInset = 0.): void
 	{
 		if(!$this->shown)
 		{
@@ -929,7 +929,11 @@ final class FrontMenu
 			$this->art ??= new MenuArt;
 			$this->art->begin($width, $height, 0.);
 			if($this->curtain !== null) $this->art->veil(($this->clock - $this->curtain) / self::FADE);
-			else $this->text('PRESS A OR ENTER FOR MENU', 640., 398., 14.);
+			else {
+				[, $top] = $this->art->corner();
+				$center = MenuArt::WIDTH / 2 - $width * $hudInset / (2 * $this->art->scale());
+				$this->text('Press A or Enter', $center, MenuArt::HEIGHT - $top - 28., 16.);
+			}
 			$this->art->flush();
 
 			return;

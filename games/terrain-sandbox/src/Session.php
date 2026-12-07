@@ -3405,27 +3405,12 @@ final class Session
 	/** Place the display once, beyond the finish boundary and above the skyline seen from the braking car. */
 	private function celebrateFinish(array $gate): void
 	{
-		[$x,$y,$z]=$gate['position'];
+		[$x,,$z]=$gate['position'];
 		[$fx,$fz]=$gate['heading'];
 		$edge=$this->landscape->recipe()['worldSize']*.5;
-		// The final approach runs east. The chase camera settles forward during braking.
-		$camera=$this->view(1.)[0];
-		[$forward]=$camera->basis();
-		$look=hypot($forward[0],$forward[2]);
-		if($look>0. && $forward[0]/$look>.75 && ($fx*$forward[0]+$fz*$forward[2])/$look>.9) {
-			$fx=$forward[0]/$look; $fz=$forward[2]/$look;
-		}
-		if($fx<.5) { $fx=1.; $fz=0.; }
-		$eye=$camera->position;
-		$best=INF;
-		foreach([0.,-.14,.14] as $angle) {
-			$dx=$fx*cos($angle)-$fz*sin($angle); $dz=$fx*sin($angle)+$fz*cos($angle);
-			$distance=max(950.,($edge+350.-$x)/$dx);
-			[$sx,$ground,$sz,$rise]=$this->finishSite($eye,$x+$dx*$distance,$z+$dz*$distance,.075,.8);
-			$depth=hypot($sx-$eye[0],$sz-$eye[2]);
-			$angleCost=($ground+$rise-$eye[1])/$depth+.04*abs($angle);
-			if($angleCost<$best) { $best=$angleCost; $site=[$sx,$ground,$sz,$rise]; }
-		}
+		$eye=$this->view(1.)[0]->position;
+		// Sight the skyline along the final road, including when it approaches the edge obliquely.
+		$site=$this->finishSite($eye,max($edge+60.,$x+950.*$fx),$z+950.*$fz,tan(deg2rad(28.)),1.);
 		$this->weather->startFinale($this->journeyClock->split['at'],...$site,directed:true);
 	}
 
@@ -3456,6 +3441,12 @@ final class Session
 			if($last!==null && $lo<=$visible[$last][1]) $visible[$last][1]=max($hi,$visible[$last][1]);
 			else $visible[]=[$lo,$hi];
 		}
+		// On an oblique approach the boundary can leave far more sky on one side of the road.
+		// Use the arc shared by both sides when it is wide enough for a volley.
+		if(!$this->manualLook()) foreach($visible as [$lo,$hi]) {
+			$spread=min(-$lo,$hi);
+			if($spread>=.12) { $visible=[[-$spread,$spread]]; break; }
+		}
 		$width=0.;
 		foreach($visible as [$lo,$hi]) $width+=$hi-$lo;
 		$look=Fireworks::shell($seed);
@@ -3470,7 +3461,9 @@ final class Session
 			}
 			$a=$bearing+$lo+$offset;
 			$x=$car['x']+$radius*cos($a); $z=$car['z']+$radius*sin($a);
-			$elevation=$camera->pitch+$camera->fov*(.18+.12*(($seed & 255)/255.));
+			$elevation=$camera->pitch+$camera->fov*.17;
+			if(!$this->manualLook()) $elevation=max(deg2rad(24.),$elevation);
+			$elevation+=$camera->fov*.13*(($seed & 255)/255.);
 			$site=$this->finishSite($camera->position,$x,$z,tan(min(1.35,$elevation)),$look['height']);
 			$height=$site[3]*$look['height'];
 			[$dx,$dz]=Fireworks::journeyDrift($seed,$height);
@@ -3489,7 +3482,7 @@ final class Session
 		for($i=1;$i<=16;$i++) {
 			$t=$i/16.;
 			$ground=max($this->water->level(),$this->landscape->sceneryHeight($eye[0]+$t*$dx,$eye[2]+$t*$dz));
-			$slope=max($slope,($ground-$eye[1])/($t*$depth)+.045);
+			$slope=max($slope,($ground-$eye[1])/($t*$depth)+.15);
 		}
 		return [$x,$ground,$z,max(110.,($eye[1]+$depth*$slope-$ground)/$heightScale)];
 	}
@@ -3639,23 +3632,19 @@ final class Session
 		if($this->mode !== 'fly') $eye=$this->gateView($eye,$pose);
 		if($this->mode==='car' && $this->settings['airPatrolEnabled'] && !$this->manualLook())
 			$eye=$this->airPatrol->glanceView($eye,$this->paused ? 1. : $alpha);
-		// Keep the burst inside the finish shot on a steep skyline or after an angled crossing.
+		// Lift the finish shot above the skyline while keeping the chase heading down the road.
 		// In the Lab, ease back to the chase view when the driver pulls away after the stop.
 		if($this->mode==='car' && !$this->manualLook() && ($show=$this->weather->finale()) && $this->time >= $show[0]) {
 			$age=$this->time-$show[0];
 			$parked=1.-min(1.,abs($pose['speed'])/2.);
 			$hold=max($parked,(JourneyClock::HOLD_SECONDS+.35-$age)/.35);
-			$weight=max(0.,min(1.,$age/.25,$hold,(Fireworks::JOURNEY_LIFE-$age)/.35));
+			$weight=max(0.,min(1.,$age/.85,$hold,(Fireworks::JOURNEY_LIFE-$age)/.35));
+			$weight=$weight*$weight*(3.-2.*$weight);
 			if($weight>0.) {
 				$eye=clone $eye;
 				$dx=$show[1]-$eye->position[0]; $dz=$show[3]-$eye->position[2];
-				$yaw=atan2($dx,-$dz)-$eye->yaw;
-				$yaw=atan2(sin($yaw),cos($yaw));
-				$margin=atan(tan($eye->fov/2)*$this->aspect)*.48;
-				$eye->yaw+=($yaw-max(-$margin,min($margin,$yaw)))*$weight;
-				$pitch=atan2($show[2]+$show[4]-$eye->position[1],hypot($dx,$dz))-$eye->pitch;
-				$margin=$eye->fov*.20;
-				$eye->pitch+=($pitch-max(-$margin,min($margin,$pitch)))*$weight;
+				$elevation=atan2($show[2]+$show[4]-$eye->position[1],hypot($dx,$dz));
+				$eye->pitch+=max(0.,$elevation-.29*$eye->fov-$eye->pitch)*$weight;
 			}
 		}
 		return [$eye,$pose];

@@ -490,6 +490,22 @@ foreach([['B','journey-fork'],['G','journey-cpu'],['C','journey-drive']] as [$st
 		while($s->time < $high[0]+12.) $s->step(1/60);
 		networkCheck($s->watchingJourneyFireworks() && $s->car->state()['speed']===0. && $s->view(1.)[0]->pitch > $s->camera->pitch + .02,
 			'The menu journey keeps the car parked and the fireworks in frame past the results, even with the throttle held.');
+		$eye=$s->view(1.)[0];
+		$shells=$s->weather->finaleShells($s->time);
+		networkCheck(count($shells)>=3,'The parked driver sees a volley overhead.');
+		foreach($shells as [$seed,,$site]) {
+			[$x,$y,$z,$rise]=$site;
+			$height=$rise*TerrainPhonics\Fireworks::shell($seed)['height'];
+			[$dx,$dz]=TerrainPhonics\Fireworks::journeyDrift($seed,$height);
+			$elevation=atan2($y+$height-$eye->position[1],hypot($x+$dx-$eye->position[0],$z+$dz-$eye->position[2]));
+			networkCheck($elevation>deg2rad(20.),'Even an inclined shell bursts high above the horizon.');
+		}
+		// An oblique crossing can put the original display site far to the right of the final chase heading.
+		[, $right]=$eye->basis();
+		$s->weather->startFinale($high[0],$eye->position[0]+950.*$right[0],$eye->position[1],
+			$eye->position[2]+950.*$right[2],500.,true);
+		networkCheck(abs($s->view(1.)[0]->yaw-$s->carView(1.)[0]->yaw)<1e-6,
+			'The fireworks lift the view without turning it away from the road.');
 		$s->parkForJourneyShow=false;
 
 		$s->load($s->save());

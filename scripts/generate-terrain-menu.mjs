@@ -4,7 +4,7 @@ import {PNG} from 'pngjs';
 
 // Pack what the front menu draws with one texture: its lettering at three sizes, the logos and PRESS START.
 const assets = new URL('../games/terrain-sandbox/assets/', import.meta.url);
-const width = 2048, padding = 2, letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789()-+&!';
+const width = 2048, padding = 2, letters = new Set('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789()-+&!' + 'Press A or Enter'.replaceAll(' ', ''));
 const glyphs = {}, metrics = {}, images = {}, placed = [];
 let x = padding, y = padding, rowHeight = 0;
 

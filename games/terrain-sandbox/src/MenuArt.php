@@ -439,7 +439,7 @@ GLSL;
 	}
 
 	/**
-	 * Queue a line of lettering. The atlas holds capitals, digits and a few marks; a period and a bullet are drawn.
+	 * Queue a line of lettering. The atlas holds menu and prompt lettering. The period and bullet are drawn as shapes.
 	 * @param float $x Its left, middle or right in page pixels, by align.
 	 * @param float $y The middle of its capitals.
 	 * @param float $size Height of its capitals.

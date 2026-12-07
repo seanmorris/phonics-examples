@@ -786,6 +786,7 @@ $engine->start(
 				$scene->appearance, $scene->dirty()] : null;
 		$captureChart = $chartKey !== null && $chartKey !== $editor->captured;
 		$dirty = $dirty || $captureChart || $journeyAtlas->needsChart;
+		$journeyPrompt = !$liveSession->menu && $liveSession->watchingJourneyFireworks();
 		$clock = $session->runningClock($sample === null ? null : $events);
 		$deliveryMatch = $sample === null ? $session->delivery?->match?->status($session->delivery->delivered)
 			: ($events['delivery']['match'] ?? null);
@@ -919,7 +920,7 @@ $engine->start(
 			}
 			// The pause menu draws last, over the frozen frame and its charts.
 			$pauseMenu->render($width, $height, $session->inputTheme);
-			$frontMenu->render($width, $height, $reducedMotion, !$liveSession->menu && $liveSession->watchingJourneyFireworks());
+			$frontMenu->render($width, $height, $reducedMotion, $journeyPrompt, $hudInset);
 			$engine->device->present();
 			if($sample && !$playback->ready) $playback->ready = $scene->stats()['visible'] > 0;
 			if($jet)
@@ -946,7 +947,7 @@ $engine->start(
 		}
 		if($urgentStatus || $statusPending && $now - $lastStatus >= .2)
 		{
-			$status = $session->status() + ['carModel' => $carModel, 'showRaceClock'=>$clock !== null, 'screenshotView' => $pauseMenu->screenshotView(), 'renderer' => $scene->stats() + ($session->course->count() > 0
+			$status = $session->status() + ['carModel' => $carModel, 'showRaceClock'=>$clock !== null, 'showJourneyPrompt'=>$journeyPrompt, 'screenshotView' => $pauseMenu->screenshotView(), 'renderer' => $scene->stats() + ($session->course->count() > 0
 					? ['gateDraws' => $gates->drawn, 'gateMs' => $gates->ms] : ['gateDraws' => 0, 'gateMs' => 0.0])
 					+ ['spotLights' => count($spotLights[0]),'curveSigns'=>$curveSigns->count,'curveSignsDrawn'=>$curveSigns->drawn,
 						'journeySigns'=>$journeySigns->count,'journeySignsDrawn'=>$journeySigns->drawn],
