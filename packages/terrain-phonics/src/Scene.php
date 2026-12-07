@@ -4679,9 +4679,20 @@ final class Scene
 	 * @param int $height Render target height in pixels.
 	 * @param int $size Side length of the requested grid.
 	 * @param array $waterColor Linear RGB used for water in the map.
+	 * @param array $center World X and Z at the middle of the map; the landscape's middle by default.
+	 * @param ?float $span Width of ground the map shows, in meters; the whole landscape by default. A smaller span
+	 * is drawn from a finer grid around the center, as the road editor's zoomed maps are.
 	 * @return ?float World width of the preview or null if the chart could not be drawn.
 	 */
-	public function drawRecipeChart(Landscape $draft, int $width, int $height, int $size, array $waterColor): ?float
+	public function drawRecipeChart(
+		Landscape $draft
+		, int $width
+		, int $height
+		, int $size
+		, array $waterColor
+		, array $center = [0.,0.]
+		, ?float $span = null
+	): ?float
 	{
 		$r = $draft->recipe();
 		$appearance = new TerrainAppearance(TerrainAppearance::PRESET_DEFAULTS[$r['preset']] ?? []);
@@ -4730,7 +4741,7 @@ final class Scene
 
 		return $this->recipeChart->chart(
 			$program
-			, [0.,0.]
+			, $center
 			, 0.
 			, false
 			, $width
@@ -4740,7 +4751,7 @@ final class Scene
 			, $west
 			, $appearance
 			, $size
-			, fixedSpan:$r['worldSize']
+			, fixedSpan:$span ?? $r['worldSize']
 			, origin:$origin
 			, sharedPalette:$joined
 		);

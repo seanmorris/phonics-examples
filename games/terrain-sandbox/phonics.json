@@ -36,7 +36,7 @@
       "src/CircuitDriver.php",
       "src/CircuitDuel.php",
       "src/CircuitOnline.php",
-      "src/CircuitRelief.php",
+      "src/RaceChart.php",
       "src/CircuitStation.php",
       "src/CircuitTrial.php",
       "src/DriverControls.php",
@@ -244,7 +244,7 @@
   },
   "integrity": {
     "LICENSE": "sha256-vs3gOjyLmy49WMe2XKf/2eGOmBYjlsw3QFKYPB+qpHw=",
-    "application.php": "sha256-o5/5jav+QVOBv0FDDl8AshN2dxCSRr6iKdUBCOfmpzo=",
+    "application.php": "sha256-bSsUBIZog4SyKB9o+lH1XzLJzEkZKahTLnP2tfHAFVA=",
     "assets/balloon/license.txt": "sha256-ob++2jsdjl/L1b12yi+FN1gI07TOsaCfqxkXGCWoox8=",
     "assets/balloon/mesh.bin.gz": "sha256-uznxgVVl2Wu+cWyCZUJaAZw1kFLmykiPAjkngfIgJSM=",
     "assets/beach-ball/license.txt": "sha256-xErfEyveHKWdOKptS69x0YrDQ6awp7GVrpClLwkY2n0=",
@@ -345,7 +345,7 @@
     "browser/journey-editor.mjs": "sha256-8Hc89gXsyKDUU+r4Bbo6ucZNrCfaxJ7mQpjcGe1yY4s=",
     "browser/offroad-editor.mjs": "sha256-b7RPbtwOg/2R6JJaYEvoBoo5lYGyUc1dRsvBQHBoaNc=",
     "browser/race-live.mjs": "sha256-Jp+CJP16vPIY3LgX/fN7QbsjBhLsgM9+qGaIdk/e1uk=",
-    "browser/race-lobby.mjs": "sha256-kYUP/7AWy21WYUxHPkcOeHH+smJg9UQXlruQQDvkX1g=",
+    "browser/race-lobby.mjs": "sha256-YXvUdy4ci1pmCF1GY4LhQe93tYZwCGqlrD6lvE/xzAc=",
     "browser/race-media.mjs": "sha256-hA/EP/rX5MW96veeG9/RgcD5VmcXNvy5wn4P6AjiI+M=",
     "browser/road-editor.mjs": "sha256-2dBsurF8qvSNnpZzTBL2EXxGZjrqn3nmLyCzmmOzQz4=",
     "browser/screen-awake.mjs": "sha256-g+CdRS2UqKtPfuG+y20Jlo0dt27ap7IZ8VDGE+oD4Sg=",
@@ -371,7 +371,7 @@
     "src/CircuitDriver.php": "sha256-1GsvGBzGA9K7R6BKC+rNa+ChX7xeAcYT6nq2q60xKnY=",
     "src/CircuitDuel.php": "sha256-M+xhlUCt8xzQHbiR/4Hi0tgghE7h74ShM+u4DwIe2/E=",
     "src/CircuitFinder.php": "sha256-PV9ylBPy6v6NDyMJYV99C5lVP5B3baPOrhjtZwY2M+M=",
-    "src/CircuitOnline.php": "sha256-fyyPQLF7p1LgbOUg4uqGzs999OY0CKLYs90ky5EtrKs=",
+    "src/CircuitOnline.php": "sha256-bJ46BdOg/Wlnbb1Tbib1lQk1XYeA3F3BoxxxkTH8oBw=",
     "src/CircuitRoad.php": "sha256-0x1JHfWU7a1vtaJNqsbEaZMUze7WWUDWbqZ47Z80IWk=",
     "src/CircuitTrial.php": "sha256-GHZRTsNUDolHKkI8Y1fXD5XcrfNhVBstH5j9tbgNoo4=",
     "src/ControlHints.php": "sha256-9UljlKKfkYxConu4E51v2Fqs4T6MVfeKQNWhlSlLkss=",
@@ -455,6 +455,6 @@
     "src/CircuitStation.php": "sha256-mkjdEA3p5OK/wkSnHaztC/hT1Djq1aqxbr++wRN8/JU=",
     "src/BestTimes.php": "sha256-WlzzpxAF/TmKVNq1KjTQiVJu9f9zTwPAFyAaiNeXWok=",
     "browser/race-series.mjs": "sha256-ZEKbNsY8+addYxV8914iuacQLoY7hVz3zTBclqjbsRU=",
-    "src/CircuitRelief.php": "sha256-T00flZLhtHysHm+fbh5YZ8kv9NwFGxSUZFG1Z94EMvc="
+    "src/RaceChart.php": "sha256-EOpIqy0TTwb3eX5ve7qPRL3htwm828QYauFYMo8jLiI="
   }
 }

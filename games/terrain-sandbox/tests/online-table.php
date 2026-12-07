@@ -155,24 +155,19 @@ check(isset($replies[$movedJob][count($replies[$movedJob])-1]['error']),'A run t
 check(isset($ask('prepare',['spec'=>$spec,'lane'=>'middle'])['error']),'A lane is left or right.');
 $laneSession->close();
 
-// A preview shows the land under its circuit: a picture of the window the page frames the circuit in, twice as wide as
-// it is tall, and only a finite window of that shape.
+// A preview maps the land under its circuit, framed by the page twice as wide as it is tall. The game draws it between
+// frames, which needs graphics, so here only the request is checked: a good window waits to be drawn, and only a
+// finite window of that shape is taken.
 $arctic = $ask('packaged',['circuit'=>'arctic-meltwater','laps'=>1])['value']['spec'];
 $online->update(['id'=>++$id,'type'=>'preview','spec'=>$arctic,'window'=>['x'=>2000.,'z'=>-1800.,'width'=>1200.,'height'=>600.]]);
-$previewJob = $id;
-$started = hrtime(true);
-while($online->verifying()) $online->advanceVerification();
-$land = end($replies[$previewJob])['value'] ?? null;
-check(($land['width'] ?? 0) === 192 && $land['height'] === 96 && strlen(base64_decode($land['rgb'])) === 192*96*3,
-	'A preview pictures its window in 192 by 96 cells.');
-check(count(array_unique(str_split(base64_decode($land['rgb']),3))) > 50,'The picture shows the shape of the land.');
-check((hrtime(true)-$started)/1e9 < 5.,'The survey is short.');
+check($online->chart->waiting() && !isset($replies[$id]),'A preview waits for the next frame to be drawn.');
 foreach([[],['x'=>0,'z'=>0,'width'=>1000,'height'=>1000],['x'=>INF,'z'=>0,'width'=>1000,'height'=>500],['x'=>0,'z'=>0,'width'=>5,'height'=>2.5]] as $bad) {
 	$online->update(['id'=>++$id,'type'=>'preview','spec'=>$arctic,'window'=>$bad]);
-	$badJob = $id;
-	while($online->verifying()) $online->advanceVerification();
-	check(isset(end($replies[$badJob])['error']),'A preview window must be finite and twice as wide as it is tall.');
+	check(isset($replies[$id][0]['error']),'A preview window must be finite and twice as wide as it is tall.');
 }
+for($i = 0; $i < 9; $i++) $online->update(['id'=>++$id,'type'=>'preview','spec'=>$arctic,'window'=>['x'=>0,'z'=>0,'width'=>800,'height'=>400]]);
+check(count(array_filter($replies, static fn(array $said): bool => ($said[0]['error'] ?? '') === 'Map cancelled.')) === 2,
+	'At most eight maps wait; the oldest give way.');
 
 // Checking a long recording can be dropped without leaving the table.
 $online->update(['id'=>++$id,'type'=>'verify','spec'=>$spec,'run'=>['ticks'=>1,'inputs'=>'AAAA']]);

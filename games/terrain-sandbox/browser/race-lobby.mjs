@@ -414,6 +414,23 @@ export function activate({module,session,canvas,signal})
 
 		pending.delete(id);
 
+		// A circuit map was drawn into the canvas's lower left corner a moment ago. Copy the middle half of its
+		// rows, the window twice as wide as tall, before the game draws its next frame over it.
+		if(response.chart)
+		{
+			const {size, inset} = response.chart, land = document.createElement('canvas');
+
+			const top = canvas.height - inset - size + size / 4;
+
+			land.width = size;
+			land.height = Math.round(size / 2);
+			land.getContext('2d').drawImage(canvas, inset, top, size, size / 2, 0, 0, land.width, land.height);
+
+			req.resolve(land);
+
+			return;
+		}
+
 		if(response.error) req.reject(new Error(response.error)); else req.resolve(response.value);
 	};
 
@@ -532,8 +549,8 @@ export function activate({module,session,canvas,signal})
 	}
 
 	/**
-	 * Show a circuit on its map at once, then again over the land under it once the game has surveyed that. Each
-	 * circuit's land is surveyed once; later previews of it draw at once.
+	 * Show a circuit on its map at once, then again over the land under it once the game has drawn that, colored as
+	 * the minimap colors it. Each circuit's land is drawn once; later previews of it show at once.
 	 * @param {HTMLCanvasElement} canvas Where to draw it.
 	 * @param {object} s The race.
 	 */
@@ -553,23 +570,8 @@ export function activate({module,session,canvas,signal})
 		{
 			if(landByCircuit.size >= 16) landByCircuit.delete(landByCircuit.keys().next().value);
 
-			pending = rpc('preview', {spec: s,window: view}).then(({width,height,rgb}) => {
-				const pixels = atob(rgb), land = document.createElement('canvas');
-				land.width = width;
-				land.height = height;
-
-				const ctx = land.getContext('2d'), data = ctx.createImageData(width, height);
-
-				for(let i = 0; i<width*height; i++)
-				{
-					for(let c = 0; c<3; c++) data.data[4*i+c] = pixels.charCodeAt(3*i+c);
-					data.data[4*i+3] = 255;
-				}
-
-				ctx.putImageData(data, 0, 0);
-
-				return land;
-			});
+			// The game draws it with the minimap's colors and hands it over as a picture.
+			pending = rpc('preview', {spec: s,window: view});
 
 			landByCircuit.set(key, pending);
 		}

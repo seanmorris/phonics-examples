@@ -84,7 +84,13 @@ final class CircuitOnline
 	 * @param \Closure $frame Reports the local drive to the page as JSON.
 	 * @param string|null $circuits The directory of packaged circuits, which a table may name instead of sending one.
 	 */
-	public function __construct(private Session $game, private \Closure $reply, private \Closure $frame, private ?string $circuits = null) {}
+	public function __construct(private Session $game, private \Closure $reply, private \Closure $frame, private ?string $circuits = null)
+	{
+		$this->chart = new RaceChart($reply);
+	}
+
+	/** The lobby's circuit maps, which the game draws between its frames. */
+	public readonly RaceChart $chart;
 
 	/** The builds this one can race against and replay, itself first. */
 	public static function accepted(): array
@@ -312,11 +318,10 @@ final class CircuitOnline
 		return true;
 	}
 
-	/** Survey the land under a race's circuit, in the window the page frames the circuit in. */
+	/** Map the land under a race's circuit, in the window the page frames the circuit in, as the minimap colors it. */
 	private function preview(int $id,array $spec,array $window): void
 	{
-		$world = CircuitTrial::document($spec);
-		$this->jobs[] = [$id,CircuitRelief::survey($world['landscape']['recipe'],(float)$world['settings']['waterLevel'],$window)];
+		$this->chart->request($id,$spec,$window);
 	}
 
 	private function verify(int $id,array $command): void

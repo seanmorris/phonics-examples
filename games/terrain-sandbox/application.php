@@ -695,7 +695,7 @@ $engine->start(
 		$liveSession, $liveScene, &$playback, &$hiddenGates, $drawOpaque, &$traffic, &$lightSources, &$flightLights, $gates, $curveSigns, $journeySigns, &$viewCamera, &$vehiclePose, &$width, &$height, &$dirty, &$lastStatus, &$lastJourneyPlan, &$lastClimate, &$lastLapWeather, &$lastArrivals, &$lastRender, &$drawIntervalMs, &$lastRenderedTime,
 		&$renderMs, &$frameSeconds, &$lastBudgetPose, &$statusPending, &$urgentStatus, &$inputMs, &$pickFrame, &$courseRevision, &$course,
 		&$carLamps, &$carModel, &$paintColors, &$spotLights, &$shotAlpha, &$trailRenderer, &$blastRenderer, &$roadMist, &$lampHalos, &$frameLight, &$skidRenderer, &$beacon, &$arrow, &$arrowBearing, &$visibleSites, &$hudShown, &$hudInset, &$checkpointHud, &$reducedMotion, $hud, $publish, $roadStatus, $roadCapture, $roadCamera, &$lastRoadCamera, $carSound, &$lastSound, $acoustics, $burstMode, $burstSound, $thunder, $thunderSound, &$prepareThunder,
-		$pauseMenu, $frontMenu, &$displayTerrain, $journeyAtlas, $atlasResult
+		$pauseMenu, $frontMenu, &$displayTerrain, $journeyAtlas, $atlasResult, $online
 	): void {
 		// While the front menu covers the canvas, nothing behind it is drawn. Once a race being set up reaches its
 		// paving, the scene must take up the new land, so the loading screen is drawn over the world's frames below.
@@ -714,6 +714,8 @@ $engine->start(
 				$playback = null;
 			}
 			$engine->device->resize($width, $height);
+			// The race lobby's circuit maps are drawn between frames, and the menu then drawn over them.
+			if($online->chart->waiting()) $online->chart->draw($liveScene, $width, $height);
 			try { $frontMenu->render($width, $height, $reducedMotion); }
 			catch(\Throwable $error)
 			{
@@ -852,7 +854,7 @@ $engine->start(
 				$session->settings['waterLevel'], $session->settings['waterColor'], $scene->layers, $scene->paint,
 				$scene->appearance, $scene->dirty()] : null;
 		$captureChart = $chartKey !== null && $chartKey !== $editor->captured;
-		$dirty = $dirty || $captureChart || $journeyAtlas->needsChart;
+		$dirty = $dirty || $captureChart || $journeyAtlas->needsChart || $online->chart->waiting();
 		$journeyPrompt = !$liveSession->menu && $liveSession->watchingJourneyFireworks();
 		$clock = $session->runningClock($sample === null ? null : $events);
 		$deliveryMatch = $sample === null ? $session->delivery?->match?->status($session->delivery->delivered)
@@ -886,6 +888,7 @@ $engine->start(
 				}
 			}
 			if($journeyAtlas->needsChart) $journeyAtlas->capture($scene,$session,$width,$height,$atlasResult);
+			if($online->chart->waiting()) $online->chart->draw($liveScene,$width,$height);
 			if(!$session->skidMarks->tiles && $skidRenderer) { $skidRenderer->close(); $skidRenderer=null; }
 			$engine->device->begin([.15,.25,.35,1]);
 			$traffic=[]; $lightSources=[]; $frameLight = null;
