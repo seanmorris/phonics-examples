@@ -108,9 +108,20 @@ export function activate({module,session,canvas,signal})
 	// The solo and ghost races: a card in the lobby's own style, under its section for live races. It has three
 	// parts, each with its own line for what happens: the drive just finished, the circuit to record a challenge
 	// on, and the ghosts other drivers have posted.
-	const card = el('section');
-	card.className = 'phonics-ui-card terrain-race-card';
-	card.setAttribute('aria-label', 'Solo and ghost races');
+	// Solo and ghost races open in a dialog of their own from the lobby, so the lobby keeps its room for live races
+	// and the chat. The dialog is styled as the lobby's other dialogs are.
+	const dialog = el('dialog'), dialogHead = el('header'), dialogTitle = el('h2', 'Solo & ghost races');
+	const dialogClose = el('button', '×'), card = el('div');
+
+	dialog.className = 'phonics-modal phonics-ui terrain-race-dialog';
+	dialog.setAttribute('aria-labelledby', 'terrain-race-dialog-title');
+	dialogTitle.id = 'terrain-race-dialog-title';
+	dialogClose.type = 'button';
+	dialogClose.className = 'is-quiet is-icon';
+	dialogClose.setAttribute('aria-label', 'Close Solo & ghost races');
+	dialogHead.append(dialogTitle, dialogClose);
+	card.className = 'terrain-race-card';
+	dialog.append(dialogHead, card);
 
 	const zone = (name, heading) => {
 		const part = el('div'), status = el('p');
@@ -125,12 +136,20 @@ export function activate({module,session,canvas,signal})
 		return [part, status];
 	};
 
-	// The drive just finished, and the course a live race is on.
-	const [resultsZone, notice] = zone('results', 'Your drive');
+	// The solo or ghost drive just finished.
+	const [resultsZone, driveStatus] = zone('results', 'Your drive');
+	const driveResults = el('div');
+	driveResults.className = 'terrain-race-results';
+	driveStatus.dataset.driveStatus = '';
+	resultsZone.insertBefore(driveResults, driveStatus.nextSibling);
+
+	// A live race's progress and result, in a small card of the lobby's own that shows only when it has news.
+	const [liveCard, notice] = zone('live', '');
 	const results = el('div');
+	liveCard.className = 'phonics-ui-card terrain-race-live';
 	results.className = 'terrain-race-results';
 	notice.dataset.raceStatus = '';
-	resultsZone.insertBefore(results, notice.nextSibling);
+	liveCard.insertBefore(results, notice.nextSibling);
 
 	// The circuit a challenge is recorded on: its relief and route, what it is, and the choices.
 	const [circuitZone, circuitStatus] = zone('circuit', 'Record a challenge');
@@ -189,7 +208,11 @@ export function activate({module,session,canvas,signal})
 	list.setAttribute('aria-label', 'Ghosts in the room');
 
 	const style = el('style', `
-	.terrain-race-card{margin:.5rem 0;gap:1rem}
+	.terrain-race-dialog{width:min(40rem,calc(100% - 2rem))}
+	.terrain-race-card{display:flex;flex-direction:column;gap:1rem;padding:1rem 1.1rem;overflow:auto;min-height:0}
+	.terrain-race-card>p{color:var(--ui-muted,#a9b5ad)}
+	.terrain-race-live{margin:.5rem 0}.terrain-race-live[hidden]{display:none!important}
+	.terrain-race-live .terrain-race-status{color:var(--ui-text,#f2efe6);font-size:1rem}
 	.terrain-race-card>[data-zone]{display:flex;flex-direction:column;gap:.6rem}
 	.terrain-race-card>[data-zone]+[data-zone]{border-top:1px solid var(--ui-line,#3a4a44);padding-top:1rem}
 	.terrain-race-card>[data-zone][hidden]{display:none!important}
@@ -214,10 +237,31 @@ export function activate({module,session,canvas,signal})
 	);
 
 	const intro = el('p', 'Race the clock on a circuit, then post your drive as a ghost for other drivers to chase.');
-	card.append(style, el('strong', 'Solo & ghost races'), intro, resultsZone, circuitZone, ghostZone);
+	card.append(intro, resultsZone, circuitZone, ghostZone);
 	resultsZone.hidden = true;
+	liveCard.hidden = true;
+	overlay.root.append(style, dialog);
+	(overlay.tableList?.closest('section') ?? overlay.waitingCard).after(liveCard);
 
-	(overlay.tableList?.closest('section') ?? overlay.waitingCard).after(card);
+	// The lobby's races section gains a button for the dialog, beside Start a race.
+	const soloButton = el('button', 'Solo & ghosts'), raceButtons = el('div');
+	soloButton.type = 'button';
+	raceButtons.className = 'phonics-ui-row';
+	overlay.openButton?.replaceWith(raceButtons);
+	raceButtons.append(soloButton);
+
+	if(overlay.openButton) raceButtons.append(overlay.openButton);
+
+	/** Open the dialog over the lobby. Its button also loads the open circuit afresh. */
+	function openSolo()
+	{
+		if(!dialog.open) dialog.showModal();
+	}
+
+	const closeSolo = () => { if(dialog.open) dialog.close(); };
+
+	soloButton.addEventListener('click', () => { openSolo(); void freshChallenge(); }, {signal});
+	dialogClose.addEventListener('click', closeSolo, {signal});
 
 	const bar = el('div'), clock = el('span');
 	bar.className = 'terrain-race-bar';
@@ -228,8 +272,11 @@ export function activate({module,session,canvas,signal})
 	// The part of the card that a button is working in. Its messages show beside it; others show with the drive.
 	let zoneStatus = null;
 
-	/** Show the drive's part of the card whenever it has something to say. */
-	const syncResults = () => { resultsZone.hidden = !notice.textContent && !results.childElementCount; };
+	/** Show the drive's part of the dialog, and the lobby's live race card, whenever they have something to say. */
+	const syncResults = () => {
+		resultsZone.hidden = !driveStatus.textContent && !driveResults.childElementCount;
+		liveCard.hidden = !notice.textContent && !results.childElementCount;
+	};
 
 	const announce = text => {
 		(zoneStatus ?? notice).textContent = text;
@@ -511,13 +558,15 @@ export function activate({module,session,canvas,signal})
 		liveState = null;
 		lastPoseKey = '';
 		bar.hidden = true;
+		// The next drive's bar starts empty, not on the last one's time.
+		clock.textContent = '';
 		await rpc('leave');
 		frame.classList.remove('terrain-online-driving');
 	}
 
 	function showResult()
 	{
-		results.replaceChildren();
+		driveResults.replaceChildren();
 
 		if(!run || !spec) return;
 
@@ -529,7 +578,7 @@ export function activate({module,session,canvas,signal})
 
 		const target = parent && verified ? ' · target ' + format(verified.ticks) : '';
 
-		announce(verdict + ' · ' + format(run.ticks) + target + ' · ' + where);
+		say(driveStatus, verdict + ' · ' + format(run.ticks) + target + ' · ' + where);
 
 		const splits = el('details');
 		splits.append(el('summary', 'Checkpoint splits'));
@@ -552,7 +601,7 @@ export function activate({module,session,canvas,signal})
 			);
 		}
 
-		results.append(splits, after);
+		driveResults.append(splits, after);
 
 		if(!parent || (parentLoaded && run.ticks<verified.ticks))
 		{
@@ -592,7 +641,10 @@ export function activate({module,session,canvas,signal})
 		await lobby.open();
 		open = true;
 
-		if(withResult) showResult(); else announce('Returned to the race lobby.');
+		// A solo or ghost drive came from the dialog, which comes back with how it went.
+		openSolo();
+
+		if(withResult) showResult(); else say(driveStatus, 'Returned from the drive.');
 	}
 
 	button(bar, 'Return to lobby', async() => {
@@ -613,7 +665,8 @@ export function activate({module,session,canvas,signal})
 	 */
 	async function beginGhost(s, source, reference, lane = null)
 	{
-		results.replaceChildren();
+		driveResults.replaceChildren();
+		say(driveStatus, '');
 		announce('Preparing starting grid…');
 
 		spec = s;
@@ -624,6 +677,7 @@ export function activate({module,session,canvas,signal})
 		parentLoaded = Boolean(source&&reference);
 
 		await rpc('prepare', {spec,lane: reference ? (lane === 'right' ? 'left' : 'right') : null});
+		closeSolo();
 		await lobby.close();
 		attempt = 'ghost';
 		localTick = 0;
@@ -926,8 +980,10 @@ export function activate({module,session,canvas,signal})
 		ghostCourse.hidden = false;
 		fit(ghostChart, 110);
 		chart(ghostChart, bundle.spec);
+		const [land, ...about] = descriptor(bundle.spec).split(' · ');
+
 		ghostFacts.textContent = 'Driven by ' + who(item.sender) + ' in ' + format(item.content.ticks) + ' · '
-			+ descriptor(bundle.spec);
+			+ [titled(land), ...about].join(' · ');
 
 		say(ghostStatus, '');
 		syncGhost();
@@ -955,13 +1011,13 @@ export function activate({module,session,canvas,signal})
 	}
 
 	/**
-	 * Race and Copy link need a ghost. The card waits for sign-in: before it, the lobby's one action is signing in,
-	 * and solo races are on the front menu.
+	 * Race and Copy link need a ghost. The dialog's button waits for sign-in: before it, the lobby's one action is
+	 * signing in, and solo races are on the front menu.
 	 */
 	function syncGhost()
 	{
 		const connected = lobby.protocol.snapshot().connected;
-		card.hidden = !connected;
+		soloButton.hidden = !connected;
 		raceGhost.disabled = copyLink.disabled = !list.value;
 
 		if(!selection)
@@ -1027,7 +1083,7 @@ export function activate({module,session,canvas,signal})
 
 	file.addEventListener('change', async() => {
 		// A saved run is checked and shown as a drive. Restoring a ghost's media belongs with the ghosts.
-		zoneStatus = repairing ? ghostStatus : null;
+		zoneStatus = repairing ? ghostStatus : driveStatus;
 
 		try
 		{
@@ -2003,6 +2059,7 @@ export function activate({module,session,canvas,signal})
 		'closed'
 		, () => {
 			open = false;
+			closeSolo();
 			clearInterval(padTimer);
 			padTimer = null;
 
@@ -2048,7 +2105,7 @@ export function activate({module,session,canvas,signal})
 
 		if(code === undefined) return;
 
-		const scope = overlay.root.querySelector('[role="dialog"]') ?? overlay.root;
+		const scope = overlay.root.querySelector('dialog[open], [role="dialog"]') ?? overlay.root;
 
 		const items = [...scope.querySelectorAll(
 			'button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href]'

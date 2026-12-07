@@ -1,6 +1,6 @@
 # Race another driver
 
-Choose **Online racing** under **Play → Race**, on the pause menu's **Race** page, or **Multiplayer** on the front menu, and sign in with Matrix. Live races are at the top of the lobby. Below them, **Solo & ghost races** has three parts: your last drive, **Record a challenge**, and **Race a ghost**.
+Choose **Online racing** under **Play → Race**, on the pause menu's **Race** page, or **Multiplayer** on the front menu, and sign in with Matrix. The lobby holds live races and the chat. **Solo & ghosts**, beside **Start a race**, opens **Solo & ghost races** in a dialog with three parts: your last drive, **Record a challenge**, and **Race a ghost**. The dialog closes when a drive starts and comes back with its result.
 
 ## Race live
 

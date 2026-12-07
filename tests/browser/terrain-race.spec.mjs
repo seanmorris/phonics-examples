@@ -20,7 +20,9 @@ test('Multiplayer in the front menu opens Matrix sign-in for a new driver', asyn
 	expect(errors).toEqual([]);
 });
 
-const notice=p=>p.locator('.terrain-race-card p[data-race-status]');
+// A live race's news shows in the lobby. A solo or ghost drive's shows in the Solo & ghost races dialog.
+const notice=p=>p.locator('p[data-race-status]');
+const drive=p=>p.locator('p[data-drive-status]');
 // Who drove the chosen ghost and in what time, shown as soon as it is chosen.
 const ghostFacts=p=>p.locator('.terrain-race-ghost .terrain-race-facts');
 const button=(p,name)=>p.getByRole('button',{name,exact:true}).first();
@@ -73,19 +75,24 @@ test('durable ghost, verified successor, live race, spectator, recovery and rema
 	const {file,player,close}=await raceRoom(browser,baseURL,info);
 	try {
 		const author=await player('pilot');
+		await click(author,'Solo & ghosts');
 		await author.locator('.terrain-race-card input[type=file]').setInputFiles(file);
 		await click(author,'Post my ghost');
 		await expect(author.locator('.terrain-race-ghost select option:not([disabled])')).toHaveCount(1);
 		await author.context().close();
 
 		const challenger=await player('racer');
+		await click(challenger,'Solo & ghosts');
 		await expect(ghostFacts(challenger)).toContainText('Driven by pilot',{timeout:90000});
 		await click(challenger,'Race ghost');
 		await start(challenger);
 		await accelerate(challenger);
-		await expect(notice(challenger)).toContainText('Faster',{timeout:90000});
+		// The dialog comes back with how the drive went.
+		await expect(drive(challenger)).toContainText('Faster',{timeout:90000});
+		await challenger.evaluate(()=>document.querySelector('canvas').terrainSandboxDebug.keys({}));
 		await click(challenger,'Post my ghost');
 		await expect(challenger.locator('.terrain-race-ghost select option:not([disabled])')).toHaveCount(2);
+		await click(challenger,'Close Solo & ghost races');
 
 		const host=await player('leader');
 		await expect(ghostFacts(host)).toContainText('Driven by racer',{timeout:90000});
@@ -166,7 +173,7 @@ test('a best of three is won in two races, the first by sudden death',async({bro
 		await accelerate(challenger);
 		await Promise.all([host,challenger].map(p=>expect(notice(p)).toContainText('@leader:example.test wins the match · 2–0',{timeout:180000})));
 		expect(await challenger.evaluate(()=>Object.keys(localStorage).filter(key=>key.startsWith('terrain.live.')))).toEqual([]);
-		await expect(host.locator('.terrain-race-card details')).toHaveCount(4);
+		await expect(host.locator('.terrain-race-live details')).toHaveCount(4);
 	} finally {
 		await close();
 	}
@@ -183,7 +190,7 @@ test('races recorded by an earlier build replay in the browser',async({browser,b
 			// What "Save recorded run" wrote on that build. Its finish must fall on the same tick in WebAssembly PHP.
 			const buffer=gunzipSync(await readFile(new URL(name+'.json.gz',races)));
 			await p.locator('.terrain-race-card input[type=file]').setInputFiles({name:name+'.json',mimeType:'application/json',buffer});
-			await expect(notice(p)).toContainText('Finished · '+clock(want.ticks),{timeout:240000});
+			await expect(drive(p)).toContainText('Finished · '+clock(want.ticks),{timeout:240000});
 			await expect(p.locator('.terrain-race-card details p')).toHaveCount(want.splits.length);
 		}
 	} finally {
