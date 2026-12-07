@@ -646,18 +646,29 @@ test('minimap centers contacts on its rim, turns north and keeps gates at their 
 		const close = activate({module, canvas: document.querySelector('canvas'), session: {terrainSandbox: {state}}});
 		const ctx = document.querySelector('.terrain-flight-map').getContext('2d');
 		const result = [];
-		const north = [];
-		const fillText = ctx.fillText.bind(ctx);
 
-		ctx.fillText = (label, x, y) => {
-			if(label === 'N')
+		// Locate the white ink itself. Its baseline and the arrow's rotation are independent.
+
+		function northCentered(x, y)
+		{
+			const left = Math.round(x) - 8, top = Math.round(y) - 8;
+			const rgba = ctx.getImageData(left, top, 17, 17).data;
+			let minX = 17, minY = 17, maxX = -1, maxY = -1;
+
+			for(let i = 0; i < rgba.length; i += 4)
 			{
-				const p = ctx.getTransform().transformPoint({x,y});
-				north.push([p.x, p.y].map(Math.round));
+				if(Math.min(rgba[i], rgba[i+1], rgba[i+2], rgba[i+3]) < 235) continue;
+
+				const col = i/4 % 17, row = Math.floor(i/68);
+				minX = Math.min(minX, col);
+				maxX = Math.max(maxX, col);
+				minY = Math.min(minY, row);
+				maxY = Math.max(maxY, row);
 			}
 
-			fillText(label, x, y);
-		};
+			return maxY-minY >= 8 && maxX-minX >= 5
+				&& Math.abs(left+(minX+maxX+1)/2-x) <= 1 && Math.abs(top+(minY+maxY+1)/2-y) <= 1;
+		}
 
 		for(const circular of [true, false])
 		{
@@ -735,10 +746,23 @@ test('minimap centers contacts on its rim, turns north and keeps gates at their 
 			map.journeyPassed = {'A/0.25': true};
 			module.drawTerrainMap(frame);
 			const after = [pixel(40, 100),pixel(70, 104)];
-			map.bearing = Math.PI/2;
-			module.drawTerrainMap(frame);
-			module.drawTerrainMap({...frame, westbound: true});
-			result.push({local, overview, before, after, anchored, outlines, dropCenter, north: north.slice(-2), pad});
+			const headings = [];
+
+			for(let i = 0; i < 8; i++)
+			{
+				map.bearing = i*Math.PI/4;
+				const dx = -Math.sin(map.bearing), dy = -Math.cos(map.bearing);
+				const radius = circular ? 100 : 100/Math.max(Math.abs(dx), Math.abs(dy));
+
+				for(const westbound of [false,true])
+				{
+					module.drawTerrainMap({...frame, westbound});
+					const reach = (radius+8)*(westbound ? -1 : 1);
+					headings.push(northCentered(pad+100+dx*reach, pad+100+dy*reach));
+				}
+			}
+
+			result.push({local, overview, before, after, anchored, outlines, dropCenter, headings});
 		}
 
 		close();
@@ -749,7 +773,7 @@ test('minimap centers contacts on its rim, turns north and keeps gates at their 
 
 	const yellow = '255,220,53,255', ivory = '245,241,223,255', black = '24,34,31,255', clear = '0,0,0,0';
 
-	for(const {local,overview,before,after,anchored,outlines,dropCenter,north,pad} of samples)
+	for(const {local,overview,before,after,anchored,outlines,dropCenter,headings} of samples)
 	{
 		expect(local).toEqual(['16,16,16,255'
 			, '24,24,24,255'
@@ -763,7 +787,7 @@ test('minimap centers contacts on its rim, turns north and keeps gates at their 
 		expect(anchored).toBe(true);
 		expect(outlines).toEqual([true,true,true,true]);
 		expect(dropCenter).toBe(clear);
-		expect(north).toEqual([[pad-8,pad+100],[pad+208,pad+100]]);
+		expect(headings).toEqual(Array(16).fill(true));
 	}
 });
 
