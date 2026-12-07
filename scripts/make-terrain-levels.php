@@ -23,12 +23,17 @@ const FOOT = .3048;
 /**
  * Circuits, by file name: the landscape preset, then whatever was changed from the Lab's defaults under
  * Roads → Circuit before finding. 'causeways' allows causeways. 'relief' is the minimum feature height difference
- * in feet. 'camera' is where the camera was moved to before finding, as the X and Z the Lab shows, in feet.
+ * in feet. 'camera' is where the camera was moved to before finding, as the X and Z the Lab shows, in feet. 'raceLaps'
+ * is Race laps, which a race begun by driving through the start gate runs; the front menu sets its own.
  *
  * A circuit's own sky and weather follow, as the Lab's Sky tab sets them once the road is paved. 'sky' holds the
  * settings changed there, with 'solarMinute' for Time of day in minutes after midnight. 'weather' holds the weather
  * controls changed. 'wet' and 'snow' are percentages of wetness and snow left on the ground, and 'layers' replaces
  * the landform's atmosphere layers.
+ *
+ * 'laps' sets the Lab's Lap sky and weather, by lap number. Each lap holds 'sky' and 'weather' changes from the
+ * circuit's own look, and may hold 'first' with further changes for a lap begun in first place. 'spread' fits those
+ * laps to the race actually run: the first opens it and the last closes it, whatever the number of laps chosen.
  */
 $circuits = [
 	'canyon' => ['preset' => 'canyon'],
@@ -259,7 +264,8 @@ foreach($circuits as $id => $circuit)
 		levelFrame($session, ['actions' => [['type' => 'survey-view', 'camera' => [$circuit['camera'][0] * FOOT, $circuit['camera'][1] * FOOT, 60., 0., -20.]]]]);
 
 	$values = (isset($circuit['causeways']) ? ['circuitCauseways' => (bool)$circuit['causeways']] : [])
-		+ (isset($circuit['relief']) ? ['circuitRelief' => $circuit['relief'] * FOOT] : []);
+		+ (isset($circuit['relief']) ? ['circuitRelief' => $circuit['relief'] * FOOT] : [])
+		+ (isset($circuit['raceLaps']) ? ['gateLaps' => $circuit['raceLaps']] : []);
 
 	if($values) levelFrame($session, ['values' => $values]);
 
@@ -286,6 +292,31 @@ foreach($circuits as $id => $circuit)
 	}
 
 	if(isset($circuit['layers'])) levelFrame($session, ['actions' => [['type' => 'atmosphere-layers', 'layers' => $circuit['layers']]]]);
+
+	if(isset($circuit['laps']))
+	{
+		// Each lap's conditions are the circuit's own look with the lap's changes made in the Lab's Sky tab, so the
+		// time of day sets the sun as the slider does. The circuit's own look is put back after.
+		$conditions = fn() => JourneyClimate::conditions($session->weather->controls() + $session->settings);
+		$own = $conditions();
+		$restore = fn() => (fn() => $this->applyConditions($own))->call($session);
+		$lapConditions = function(array $change) use ($session, $conditions): array {
+			if(isset($change['sky'])) levelFrame($session, ['values' => $change['sky']]);
+			if(isset($change['weather'])) levelFrame($session, ['actions' => [['type' => 'weather', 'controls' => $change['weather']]]]);
+			return $conditions();
+		};
+		$rows = [];
+
+		foreach($circuit['laps'] as $lap => $change)
+		{
+			$rows[$lap] = ['regular' => $lapConditions($change)];
+			if(isset($change['first'])) $rows[$lap]['first'] = $lapConditions($change['first']);
+			$restore();
+		}
+
+		levelFrame($session, ['actions' => [['type' => 'circuit-weather', 'generation' => $session->generation, 'laps' => $rows,
+			'spread' => (bool)($circuit['spread'] ?? false)]]]);
+	}
 
 	$files['circuits/' . $id . '.json.gz'] = $session->save();
 	fprintf(STDERR, "%s: %.1f miles\n", $id, $plan->length / 1609.344);

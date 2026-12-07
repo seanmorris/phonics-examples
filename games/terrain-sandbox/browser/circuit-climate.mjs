@@ -3,10 +3,12 @@ function mount(root, signal, schema, send, fields)
 	root.innerHTML = `<summary>Lap sky and weather</summary>
 	<fieldset class="terrain-grid" aria-label="Lap conditions"><label class="terrain-field">Lap number<input type="number" min="1" step="1" required value="1" data-lap></label>
 	<p class="terrain-note" data-summary></p>
+	<label class="terrain-check"><input type="checkbox" data-spread> Spread these laps over the race</label>
+	<p class="terrain-note" data-spread-note hidden>The first lap set here opens the race and the last closes it, whatever the race's length. Laps between take the conditions in between.</p>
 	<label class="terrain-check"><input type="checkbox" data-enable> Set weather for this lap</label>
 	<div class="terrain-grid" data-conditions hidden>
 	<label class="terrain-check"><input type="checkbox" data-first> Use different weather while in first place</label>
-	<p class="terrain-note">First-place weather applies in solo runs and while leading CPU racers. Live and ghost races use regular weather.</p>
+	<p class="terrain-note">First-place weather applies in solo runs and to a lap begun ahead of the CPU racers, for the whole lap. Live and ghost races use regular weather.</p>
 	<label class="terrain-field" data-which-row>Edit conditions<select data-which><option value="regular">Regular weather</option><option value="first">First-place weather</option></select></label>
 	<button type="button" data-copy-current>Copy current sky and weather</button>
 	${fields.markup('terrain-grid')}</div></fieldset>`;
@@ -15,7 +17,7 @@ function mount(root, signal, schema, send, fields)
 	const number = el('lap'), which = el('which');
 
 	const on = (element, type, listener) => element.addEventListener(type, listener, {signal});
-	let status, generation, limit, locked, ready, laps = {}, pending;
+	let status, generation, limit, locked, ready, laps = {}, spread = false, pending;
 
 	const row = () => laps[number.valueAsNumber];
 
@@ -23,8 +25,8 @@ function mount(root, signal, schema, send, fields)
 
 	function publish()
 	{
-		pending = JSON.stringify(laps);
-		send({type: 'circuit-weather', generation, laps: structuredClone(laps)});
+		pending = JSON.stringify([laps, spread]);
+		send({type: 'circuit-weather', generation, laps: structuredClone(laps), spread});
 		render();
 	}
 
@@ -41,6 +43,10 @@ function mount(root, signal, schema, send, fields)
 		el('enable').disabled = !valid;
 		el('enable').checked = Boolean(entry);
 		el('conditions').hidden = !entry;
+
+		el('spread').checked = spread;
+		el('spread').disabled = !Object.keys(laps).length;
+		el('spread-note').hidden = !spread;
 
 		const configured = Object.keys(laps).filter(lap => !limit || Number(lap) <= limit);
 		el('summary').textContent = configured.length
@@ -69,6 +75,11 @@ function mount(root, signal, schema, send, fields)
 		publish();
 	});
 
+	on(el('spread'), 'change', () => {
+		spread = el('spread').checked;
+		publish();
+	});
+
 	on(el('first'), 'change', () => {
 		if(el('first').checked) row().first = {...row().regular};
 		else delete row().first;
@@ -92,6 +103,7 @@ function mount(root, signal, schema, send, fields)
 		if(changed)
 		{
 			laps = {};
+			spread = false;
 			pending = null;
 			number.value = '1';
 			which.value = 'regular';
@@ -100,10 +112,12 @@ function mount(root, signal, schema, send, fields)
 		if('circuitWeather' in state)
 		{
 			const incoming = state.circuitWeather ?? {};
+			const incomingSpread = Boolean(state.circuitWeatherSpread);
 
-			if(!pending || JSON.stringify(incoming) === pending)
+			if(!pending || JSON.stringify([incoming, incomingSpread]) === pending)
 			{
 				laps = structuredClone(incoming);
+				spread = incomingSpread;
 				pending = null;
 			}
 		}

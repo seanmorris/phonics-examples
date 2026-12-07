@@ -974,6 +974,7 @@ $engine->start(
 			if($session->circuitWeather() !== $lastLapWeather) {
 				$lastLapWeather = $session->circuitWeather();
 				$status['circuitWeather'] = $lastLapWeather?->plan();
+				$status['circuitWeatherSpread'] = $lastLapWeather?->spread() ?? false;
 			}
 			if($session->journeyClimate() !== $lastClimate) {
 				$lastClimate = $session->journeyClimate();
