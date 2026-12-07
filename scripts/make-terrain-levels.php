@@ -96,10 +96,11 @@ $circuits = [
 	'autumn-folds' => ['preset' => 'autumn-folds', 'relief' => 100, 'causeways' => true
 		, 'sky' => ['elevation' => 18, 'exposure' => 1.05, 'haze' => 1.3, 'hazeColor' => '#f0cf8a', 'skyColor' => '#86a8cf']
 		, 'layers' => [['name' => 'Blue ridge haze', 'color' => '#e3c98f', 'bottom' => 0, 'top' => 4000 * FOOT, 'density' => .16 / 1.609344, 'enabled' => true]]],
-	// Snow falling from a broken sky in still air. The ground starts bare and whitens as the race goes on, and the road
-	// takes no more than 40 percent. The wind stays under the 8 mph at which snow starts to blow across the pavement.
+	// Snow falling from a broken sky in a 28 mph wind. The ground starts bare and whitens as the race goes on, and the
+	// road takes no more than 40 percent. The wind carries the first snow across the road while it is still bare, in
+	// faint wisps that grow as the cover builds.
 	'mountain-ridges' => ['preset' => 'mountain'
-		, 'weather' => ['coverage' => 65, 'kind' => 'snow', 'intensity' => 30, 'roadSnow' => 40, 'wind' => 6], 'snow' => 0],
+		, 'weather' => ['coverage' => 65, 'kind' => 'snow', 'intensity' => 30, 'roadSnow' => 40, 'wind' => 28], 'snow' => 0],
 	// Dusk, with the sun just down in the northwest: a bright twilight in heavy haze under a little cloud, the brightest
 	// stars twinkling hard, a shower of 300 shooting stars a minute, and a huge moon just past full.
 	'karst-bay' => ['preset' => 'karst-bay', 'causeways' => true, 'camera' => [6598, 76]
